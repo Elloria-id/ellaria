@@ -26,7 +26,7 @@ type ProfileData = {
 
 export default function EditProfilePage() {
   const router = useRouter()
-  const { data: session, status } = useSession()
+  const { data: session, status, update } = useSession()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [form, setForm] = useState({
@@ -123,7 +123,6 @@ export default function EditProfilePage() {
 
     if (!file) return
 
-    // Reset input agar file yang sama bisa dipilih kembali.
     event.target.value = ''
 
     const allowedTypes = [
@@ -244,6 +243,9 @@ export default function EditProfilePage() {
           result.message || 'Gagal memperbarui profil.'
         )
       }
+
+      // Perbarui sesi NextAuth dari data terbaru database.
+      await update()
 
       setMessage('Profil berhasil diperbarui.')
 
