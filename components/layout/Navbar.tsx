@@ -1,3 +1,4 @@
+
 'use client'
 
 import { useEffect, useState } from 'react'
@@ -64,24 +65,53 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
     }
   }, [])
 
+  // UNREAD NOTIFICATIONS
   useEffect(() => {
     if (!session) {
       setUnreadNotifications(0)
       return
     }
 
-    fetch('/api/notifications?unread=true&limit=1')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success) {
-          setUnreadNotifications(
-            data.data.notifications?.length ?? 0
+    const controller = new AbortController()
+
+    const loadUnreadNotifications = async () => {
+      try {
+        const res = await fetch(
+          '/api/notifications?unread=true&limit=1',
+          {
+            cache: 'no-store',
+            signal: controller.signal,
+          }
+        )
+
+        const data = await res.json()
+
+        if (!res.ok || !data.success) {
+          throw new Error(
+            data.message || 'Gagal mengambil notifikasi'
           )
         }
-      })
-      .catch(() => {
+
+        setUnreadNotifications(
+          Math.max(0, Number(data.unreadCount) || 0)
+        )
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.name === 'AbortError'
+        ) {
+          return
+        }
+
         setUnreadNotifications(0)
-      })
+      }
+    }
+
+    void loadUnreadNotifications()
+
+    return () => {
+      controller.abort()
+    }
   }, [session])
 
   if (hideOnHome && pathname === '/') {
@@ -479,6 +509,7 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
                 href="/notifications"
                 onClick={closeMenus}
                 className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5"
+                aria-label="Notifications"
               >
                 <Bell className="h-5 w-5 text-white/80" />
 
