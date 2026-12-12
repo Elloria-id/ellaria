@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { prisma } from '@/lib/db/prisma'
 import type { SeriesStatus, SeriesType } from '@prisma/client'
+import ReportSeriesButton from '@/components/series/ReportSeriesButton'
 import {
   Bookmark,
   BookOpen,
@@ -190,6 +191,11 @@ export default async function SeriesPage({
                   <Bookmark className="h-4 w-4" />
                   Bookmark
                 </button>
+
+                <ReportSeriesButton
+                  seriesId={series.id}
+                  seriesTitle={series.title}
+                />
               </div>
             </div>
           </div>
