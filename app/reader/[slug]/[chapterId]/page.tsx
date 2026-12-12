@@ -82,6 +82,7 @@ export default async function ReaderPage({
         />
       ) : (
         <MangaReader
+          seriesId={chapter.seriesId}
           chapterId={chapter.id}
           title={`${chapter.series.title} — Chapter ${chapter.chapterNumber}`}
           images={orderedImages}
