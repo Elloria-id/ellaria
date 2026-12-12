@@ -1,7 +1,7 @@
 
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
@@ -14,6 +14,8 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
+  Upload,
+  X,
 } from 'lucide-react'
 
 type ProfileData = {
@@ -25,6 +27,7 @@ type ProfileData = {
 export default function EditProfilePage() {
   const router = useRouter()
   const { data: session, status } = useSession()
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [form, setForm] = useState({
     username: '',
@@ -34,6 +37,7 @@ export default function EditProfilePage() {
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -106,6 +110,105 @@ export default function EditProfilePage() {
     setForm((current) => ({
       ...current,
       [field]: value,
+    }))
+
+    setMessage('')
+    setError('')
+  }
+
+  async function handleAvatarSelect(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0]
+
+    if (!file) return
+
+    // Reset input agar file yang sama bisa dipilih kembali.
+    event.target.value = ''
+
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]
+
+    if (!allowedTypes.includes(file.type)) {
+      setError('Gunakan gambar JPEG, PNG, atau WebP.')
+      return
+    }
+
+    if (file.size > 3 * 1024 * 1024) {
+      setError('Ukuran foto profil maksimal 3 MB.')
+      return
+    }
+
+    setUploadingAvatar(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const fileData = await new Promise<string>(
+        (resolve, reject) => {
+          const reader = new FileReader()
+
+          reader.onload = () => {
+            if (typeof reader.result === 'string') {
+              resolve(reader.result)
+            } else {
+              reject(new Error('Gagal membaca gambar.'))
+            }
+          }
+
+          reader.onerror = () => {
+            reject(new Error('Gagal membaca gambar.'))
+          }
+
+          reader.readAsDataURL(file)
+        }
+      )
+
+      const response = await fetch('/api/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          file: fileData,
+          fileName: file.name,
+          mimeType: file.type,
+          folder: 'avatars',
+        }),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success || !result.data?.url) {
+        throw new Error(
+          result.message || 'Gagal mengunggah foto profil.'
+        )
+      }
+
+      setForm((current) => ({
+        ...current,
+        avatar: result.data.url,
+      }))
+
+      setMessage('Foto profil berhasil diunggah.')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat mengunggah foto.'
+      )
+    } finally {
+      setUploadingAvatar(false)
+    }
+  }
+
+  function removeAvatar() {
+    setForm((current) => ({
+      ...current,
+      avatar: '',
     }))
 
     setMessage('')
@@ -239,36 +342,69 @@ export default function EditProfilePage() {
             </div>
 
             <div>
-              <label className="mb-2 flex items-center gap-2 text-sm font-medium text-white/80">
+              <label className="mb-3 flex items-center gap-2 text-sm font-medium text-white/80">
                 <ImageIcon className="h-4 w-4 text-[#A78BFA]" />
-                URL Avatar
+                Foto Profil
               </label>
 
-              <input
-                type="url"
-                value={form.avatar}
-                onChange={(event) =>
-                  updateField('avatar', event.target.value)
-                }
-                placeholder="https://example.com/avatar.jpg"
-                className="w-full rounded-xl border border-white/10 bg-[#080c11] px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-[#A78BFA]/50"
-              />
-
-              {form.avatar && (
-                <div className="mt-3 flex items-center gap-3">
-                  <img
-                    src={form.avatar}
-                    alt="Preview avatar"
-                    className="h-14 w-14 rounded-full border border-white/10 bg-white/5 object-cover"
-                    onError={(event) => {
-                      event.currentTarget.style.display = 'none'
-                    }}
-                  />
-                  <span className="text-xs text-white/40">
-                    Preview avatar
-                  </span>
+              <div className="flex flex-col items-center gap-4 rounded-xl border border-white/10 bg-[#080c11] p-5 sm:flex-row">
+                <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/5">
+                  {form.avatar ? (
+                    <img
+                      src={form.avatar}
+                      alt="Pratinjau foto profil"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <User className="h-10 w-10 text-white/20" />
+                  )}
                 </div>
-              )}
+
+                <div className="flex w-full flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingAvatar || saving}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/10 px-4 py-3 text-sm font-semibold text-[#C4B5FD] transition hover:bg-[#A78BFA]/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {uploadingAvatar ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Mengunggah foto...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-4 w-4" />
+                        Pilih dari Gallery
+                      </>
+                    )}
+                  </button>
+
+                  {form.avatar && (
+                    <button
+                      type="button"
+                      onClick={removeAvatar}
+                      disabled={uploadingAvatar || saving}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/20 px-4 py-2 text-xs text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Hapus foto
+                    </button>
+                  )}
+
+                  <p className="text-center text-xs text-white/30 sm:text-left">
+                    JPEG, PNG, atau WebP. Maksimal 3 MB.
+                  </p>
+                </div>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleAvatarSelect}
+                className="hidden"
+              />
             </div>
 
             <div>
@@ -296,7 +432,7 @@ export default function EditProfilePage() {
             <div className="border-t border-white/10 pt-5">
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || uploadingAvatar}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#A78BFA] px-5 py-3 font-semibold text-[#090710] transition hover:bg-[#b9a3ff] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? (
