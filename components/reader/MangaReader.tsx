@@ -929,15 +929,15 @@ dispatchSaveRef.current(
 
         ) : (
 
-          <div className="flex min-h-[80vh] items-center justify-center px-3">
+          <div className="flex min-h-[80vh] w-full items-center justify-center px-0">
 
-            <img
-              src={images[currentPage]}
-              alt={`${title} page ${currentPage + 1}`}
-              className="max-h-[80vh] max-w-full object-contain"
-            />
+  <img
+    src={images[currentPage]}
+    alt={`${title} page ${currentPage + 1}`}
+    className="max-h-[calc(100vh-140px)] w-full max-w-4xl object-contain"
+  />
 
-          </div>
+</div>
 
         )}
 
