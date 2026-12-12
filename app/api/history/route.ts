@@ -166,28 +166,51 @@ export async function POST(req: Request) {
       )
     }
 
-    const now = new Date()
+    
+const now = new Date()
 
-    const history = await prisma.readingHistory.upsert({
-      where: {
-        userId_chapterId: {
-          userId: session.user.id,
-          chapterId: chapter.id,
-        },
-      },
-      update: {
-        seriesId: chapter.seriesId,
-        progress,
-        lastReadAt: now,
-      },
-      create: {
-        userId: session.user.id,
-        seriesId: chapter.seriesId,
-        chapterId: chapter.id,
-        progress,
-        lastReadAt: now,
-      },
-    })
+await prisma.readingHistory.upsert({
+  where: {
+    userId_chapterId: {
+      userId: session.user.id,
+      chapterId: chapter.id,
+    },
+  },
+  update: {
+    seriesId: chapter.seriesId,
+    lastReadAt: now,
+  },
+  create: {
+    userId: session.user.id,
+    seriesId: chapter.seriesId,
+    chapterId: chapter.id,
+    progress,
+    lastReadAt: now,
+  },
+})
+
+// Progress hanya boleh naik, tidak boleh turun.
+await prisma.readingHistory.updateMany({
+  where: {
+    userId: session.user.id,
+    chapterId: chapter.id,
+    progress: {
+      lt: progress,
+    },
+  },
+  data: {
+    progress,
+  },
+})
+
+const history = await prisma.readingHistory.findUnique({
+  where: {
+    userId_chapterId: {
+      userId: session.user.id,
+      chapterId: chapter.id,
+    },
+  },
+})
 
     return NextResponse.json({
       success: true,
