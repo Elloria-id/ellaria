@@ -1,4 +1,3 @@
-
 import Link from 'next/link'
 
 type LatestItem = {
@@ -7,6 +6,7 @@ type LatestItem = {
   slug: string
   cover?: string | null
   chapter?: number
+  chapterId?: string | null
   type?: string
 }
 
@@ -20,7 +20,7 @@ export default function LatestRelease({
       <div className="pointer-events-none absolute -right-20 top-10 h-56 w-56 rounded-full bg-violet-600/10 blur-3xl" />
 
       <div className="relative z-10 mx-auto max-w-7xl">
-        <div className="mb-5 flex items-center justify-between">
+        <div className="mb-5 flex items-center justify-between gap-3">
           <div>
             <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.25em] text-violet-300/70">
               Fresh chapters
@@ -33,15 +33,15 @@ export default function LatestRelease({
 
           <Link
             href="/new-update"
-            className="rounded-full border border-violet-300/20 bg-white/[0.04] px-3 py-2 text-xs font-medium text-violet-200 backdrop-blur-xl transition hover:bg-violet-400/10"
+            className="shrink-0 rounded-full border border-violet-300/20 bg-white/[0.04] px-3 py-2 text-xs font-medium text-violet-200 backdrop-blur-xl transition hover:bg-violet-400/10"
           >
             Lihat semua →
           </Link>
         </div>
 
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {items.length === 0 ? (
-            <div className="rounded-2xl border border-violet-300/15 bg-white/[0.04] p-8 text-center shadow-xl backdrop-blur-2xl">
+            <div className="col-span-full rounded-2xl border border-violet-300/15 bg-white/[0.04] p-8 text-center shadow-xl backdrop-blur-2xl">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-violet-300/20 bg-violet-400/10 text-2xl">
                 ✦
               </div>
@@ -53,51 +53,57 @@ export default function LatestRelease({
               </p>
             </div>
           ) : (
-            items.map((item) => (
-              <Link
-                key={item.id}
-                href={`/series/${item.slug}`}
-                className="group flex items-center gap-3 rounded-2xl border border-violet-300/15 bg-white/[0.04] p-3 shadow-lg backdrop-blur-2xl transition duration-300 hover:border-violet-300/35 hover:bg-violet-400/[0.06]"
-              >
-                <div className="h-20 w-14 shrink-0 overflow-hidden rounded-xl border border-violet-300/15 bg-[#171024]">
-                  {item.cover ? (
-                    <img
-                      src={item.cover}
-                      alt={item.title}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-[10px] text-white/30">
-                      No Cover
-                    </div>
-                  )}
-                </div>
+            items.map((item) => {
+              const href = item.chapterId
+                ? `/reader/${item.slug}/${item.chapterId}`
+                : `/series/${item.slug}`
 
-                <div className="min-w-0 flex-1">
-                  <h3 className="line-clamp-2 text-sm font-semibold text-white/85 transition-colors group-hover:text-violet-200">
-                    {item.title}
-                  </h3>
+              return (
+                <Link
+                  key={item.id}
+                  href={href}
+                  className="group flex items-center gap-3.5 rounded-2xl border border-violet-300/15 bg-white/[0.04] p-3 shadow-lg backdrop-blur-2xl transition duration-300 hover:border-violet-300/35 hover:bg-violet-400/[0.06] active:scale-[0.99]"
+                >
+                  <div className="h-20 w-14 shrink-0 overflow-hidden rounded-xl border border-violet-300/15 bg-[#171024]">
+                    {item.cover ? (
+                      <img
+                        src={item.cover}
+                        alt={item.title}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-[10px] text-white/30">
+                        No Cover
+                      </div>
+                    )}
+                  </div>
 
-                  {item.type && (
-                    <p className="mt-1 text-[10px] font-medium uppercase tracking-wider text-white/40">
-                      {item.type}
-                    </p>
-                  )}
+                  <div className="min-w-0 flex-1">
+                    <h3 className="line-clamp-2 text-sm font-semibold text-white/85 transition-colors group-hover:text-violet-200">
+                      {item.title}
+                    </h3>
 
-                  {item.chapter !== undefined && (
-                    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-violet-300/15 bg-violet-400/10 px-2.5 py-1 text-[10px] font-semibold text-violet-200">
-                      <span className="h-1.5 w-1.5 rounded-full bg-violet-300" />
-                      Chapter {item.chapter}
-                    </p>
-                  )}
-                </div>
+                    {item.type && (
+                      <p className="mt-1 text-[10px] font-medium uppercase tracking-wider text-white/40">
+                        {item.type}
+                      </p>
+                    )}
 
-                <span className="text-lg text-white/25 transition group-hover:translate-x-1 group-hover:text-violet-200">
-                  ›
-                </span>
-              </Link>
-            ))
+                    {item.chapter !== undefined && (
+                      <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-violet-300/15 bg-violet-400/10 px-2.5 py-1 text-[10px] font-semibold text-violet-200">
+                        <span className="h-1.5 w-1.5 rounded-full bg-violet-300" />
+                        Chapter {item.chapter}
+                      </p>
+                    )}
+                  </div>
+
+                  <span className="shrink-0 text-lg text-white/25 transition group-hover:translate-x-1 group-hover:text-violet-200">
+                    ›
+                  </span>
+                </Link>
+              )
+            })
           )}
         </div>
       </div>
