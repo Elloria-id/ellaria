@@ -1,13 +1,17 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 type NovelReaderProps = {
+  seriesId: string
+  chapterId: string
   title?: string
   content?: string
 }
 
 export default function NovelReader({
+  seriesId,
+  chapterId,
   title = 'Novel',
   content = '',
 }: NovelReaderProps) {
@@ -16,6 +20,31 @@ export default function NovelReader({
   const [fontFamily, setFontFamily] = useState<
     'serif' | 'sans'
   >('serif')
+
+  useEffect(() => {
+    if (!seriesId || !chapterId) return
+
+    const controller = new AbortController()
+
+    fetch('/api/history', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        seriesId,
+        chapterId,
+        progress: 0,
+      }),
+      signal: controller.signal,
+    }).catch(() => {
+      // Abaikan kegagalan pencatatan riwayat agar tidak mengganggu pembacaan
+    })
+
+    return () => {
+      controller.abort()
+    }
+  }, [seriesId, chapterId])
 
   return (
     <main className="min-h-screen bg-[#05070a] text-white">
