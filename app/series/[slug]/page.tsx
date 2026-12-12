@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { prisma } from '@/lib/db/prisma'
 import type { SeriesStatus, SeriesType } from '@prisma/client'
+import BookmarkButton from '@/components/series/BookmarkButton'
 import ReportSeriesButton from '@/components/series/ReportSeriesButton'
 import {
   Bookmark,
@@ -183,14 +184,7 @@ export default async function SeriesPage({
                   </button>
                 )}
 
-                {/* TODO: hubungkan ke API bookmark saat sudah tersedia */}
-                <button
-                  type="button"
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] text-sm font-medium text-white/70 transition hover:bg-white/[0.08] hover:text-white"
-                >
-                  <Bookmark className="h-4 w-4" />
-                  Bookmark
-                </button>
+                <BookmarkButton seriesId={series.id} />
 
                 <ReportSeriesButton
                   seriesId={series.id}
