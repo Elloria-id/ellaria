@@ -1,99 +1,201 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { Role } from '@prisma/client'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
-const ALLOWED_ROLES: Role[] = [Role.MODERATOR, Role.ADMIN, Role.FOUNDER]
-const ALLOWED_REPORT_TYPES = ['REPORT', 'COMMENT_REPORT'] as const
-const ALLOWED_TARGET_STATUSES = ['REVIEWED', 'RESOLVED', 'REJECTED'] as const
-const FINAL_RESOLUTION_STATUSES = ['RESOLVED', 'REJECTED'] as const
+const ALLOWED_ROLES: Role[] = [
+  Role.MODERATOR,
+  Role.ADMIN,
+  Role.FOUNDER,
+]
 
-type ReportTypeInput = (typeof ALLOWED_REPORT_TYPES)[number]
-type TargetStatusInput = (typeof ALLOWED_TARGET_STATUSES)[number]
+const ALLOWED_REPORT_TYPES = [
+  'REPORT',
+  'COMMENT_REPORT',
+] as const
+
+const ALLOWED_TARGET_STATUSES = [
+  'REVIEWED',
+  'RESOLVED',
+  'REJECTED',
+] as const
+
+const ALLOWED_COMMENT_ACTIONS = [
+  'HIDE_COMMENT',
+  'UNHIDE_COMMENT',
+] as const
+
+const FINAL_RESOLUTION_STATUSES = [
+  'RESOLVED',
+  'REJECTED',
+] as const
+
+type ReportTypeInput =
+  (typeof ALLOWED_REPORT_TYPES)[number]
+
+type TargetStatusInput =
+  (typeof ALLOWED_TARGET_STATUSES)[number]
+
+type CommentActionInput =
+  (typeof ALLOWED_COMMENT_ACTIONS)[number]
+
+async function getAuthorizedModerator() {
+  const session = await getServerSession(authOptions)
+
+  if (!session?.user?.id) {
+    return {
+      user: null,
+      response: NextResponse.json(
+        {
+          success: false,
+          message: 'Silakan login terlebih dahulu',
+        },
+        { status: 401 }
+      ),
+    }
+  }
+
+  const user = await prisma.user.findUnique({
+    where: {
+      id: session.user.id,
+    },
+    select: {
+      id: true,
+      role: true,
+      isBanned: true,
+      userRoles: {
+        select: {
+          role: true,
+        },
+      },
+    },
+  })
+
+  const roles = new Set<Role>([
+    ...(user?.userRoles.map((item) => item.role) ?? []),
+    ...(user ? [user.role] : []),
+  ])
+
+  const authorized = Boolean(
+    user &&
+    !user.isBanned &&
+    ALLOWED_ROLES.some((role) => roles.has(role))
+  )
+
+  if (!authorized || !user) {
+    return {
+      user: null,
+      response: NextResponse.json(
+        {
+          success: false,
+          message: 'Tidak memiliki akses moderasi',
+        },
+        { status: 403 }
+      ),
+    }
+  }
+
+  return {
+    user,
+    response: null,
+  }
+}
 
 export async function GET(req: Request) {
   try {
-    const session = await getServerSession(authOptions)
+    const access = await getAuthorizedModerator()
 
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
-        { status: 401 }
-      )
-    }
-
-    const currentUser = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: {
-        role: true,
-        isBanned: true,
-        userRoles: { select: { role: true } },
-      },
-    })
-
-    const roles = new Set<Role>([
-      ...(currentUser?.userRoles.map((item) => item.role) ?? []),
-      ...(currentUser ? [currentUser.role] : []),
-    ])
-
-    const authorized = Boolean(
-      currentUser &&
-      !currentUser.isBanned &&
-      ALLOWED_ROLES.some((role) => roles.has(role))
-    )
-
-    if (!authorized) {
-      return NextResponse.json(
-        { success: false, message: 'Tidak memiliki akses ke pusat laporan' },
-        { status: 403 }
-      )
+    if (!access.user) {
+      return access.response
     }
 
     const { searchParams } = new URL(req.url)
-    const requestedStatus = (searchParams.get('status') || 'PENDING').toUpperCase()
-    const status = requestedStatus === 'ALL' ? undefined : requestedStatus
-    const parsedLimit = Number.parseInt(searchParams.get('limit') || '50', 10)
+
+    const requestedStatus = (
+      searchParams.get('status') || 'PENDING'
+    ).toUpperCase()
+
+    const status =
+      requestedStatus === 'ALL'
+        ? undefined
+        : requestedStatus
+
+    const parsedLimit = Number.parseInt(
+      searchParams.get('limit') || '50',
+      10
+    )
+
     const limit = Number.isFinite(parsedLimit)
       ? Math.min(Math.max(parsedLimit, 1), 100)
       : 50
 
-    const reportWhere = status ? { status } : undefined
-    const [generalReports, commentReports] = await Promise.all([
-      prisma.report.findMany({
-        where: reportWhere,
-        orderBy: { createdAt: 'desc' },
-        take: limit,
-        include: {
-          user: {
-            select: { id: true, username: true, avatar: true },
+    const reportWhere = status
+      ? { status }
+      : undefined
+
+    const [generalReports, commentReports] =
+      await Promise.all([
+        prisma.report.findMany({
+          where: reportWhere,
+          orderBy: {
+            createdAt: 'desc',
           },
-        },
-      }),
-      prisma.commentReport.findMany({
-        where: reportWhere,
-        orderBy: { createdAt: 'desc' },
-        take: limit,
-        include: {
-          user: {
-            select: { id: true, username: true, avatar: true },
-          },
-          comment: {
-            include: {
-              user: {
-                select: { id: true, username: true, avatar: true },
-              },
-              series: {
-                select: { id: true, title: true, slug: true },
-              },
-              chapter: {
-                select: { id: true, chapterNumber: true, title: true },
+          take: limit,
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                avatar: true,
               },
             },
           },
-        },
-      }),
-    ])
+        }),
+
+        prisma.commentReport.findMany({
+          where: reportWhere,
+          orderBy: {
+            createdAt: 'desc',
+          },
+          take: limit,
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                avatar: true,
+              },
+            },
+            comment: {
+              include: {
+                user: {
+                  select: {
+                    id: true,
+                    username: true,
+                    avatar: true,
+                  },
+                },
+                series: {
+                  select: {
+                    id: true,
+                    title: true,
+                    slug: true,
+                  },
+                },
+                chapter: {
+                  select: {
+                    id: true,
+                    chapterNumber: true,
+                    title: true,
+                  },
+                },
+              },
+            },
+          },
+        }),
+      ])
 
     const reports = [
       ...generalReports.map((report) => ({
@@ -109,6 +211,7 @@ export async function GET(req: Request) {
         reporter: report.user,
         target: null,
       })),
+
       ...commentReports.map((report) => ({
         id: report.id,
         reportType: 'COMMENT_REPORT' as const,
@@ -130,19 +233,33 @@ export async function GET(req: Request) {
         },
       })),
     ]
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .sort(
+        (a, b) =>
+          b.createdAt.getTime() -
+          a.createdAt.getTime()
+      )
       .slice(0, limit)
 
     return NextResponse.json({
       success: true,
       reports,
       total: reports.length,
-      filters: { status: status || 'ALL', limit },
+      filters: {
+        status: status || 'ALL',
+        limit,
+      },
     })
   } catch (error) {
-    console.error('MODERATOR REPORTS GET ERROR:', error)
+    console.error(
+      'MODERATOR REPORTS GET ERROR:',
+      error
+    )
+
     return NextResponse.json(
-      { success: false, message: 'Gagal mengambil daftar laporan' },
+      {
+        success: false,
+        message: 'Gagal mengambil daftar laporan',
+      },
       { status: 500 }
     )
   }
@@ -150,49 +267,24 @@ export async function GET(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
-    const session = await getServerSession(authOptions)
+    const access = await getAuthorizedModerator()
 
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
-        { status: 401 }
-      )
+    if (!access.user) {
+      return access.response
     }
 
-    const currentUser = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: {
-        id: true,
-        role: true,
-        isBanned: true,
-        userRoles: { select: { role: true } },
-      },
-    })
-
-    const roles = new Set<Role>([
-      ...(currentUser?.userRoles.map((item) => item.role) ?? []),
-      ...(currentUser ? [currentUser.role] : []),
-    ])
-
-    const authorized = Boolean(
-      currentUser &&
-      !currentUser.isBanned &&
-      ALLOWED_ROLES.some((role) => roles.has(role))
-    )
-
-    if (!authorized || !currentUser) {
-      return NextResponse.json(
-        { success: false, message: 'Tidak memiliki akses untuk memproses laporan' },
-        { status: 403 }
-      )
-    }
+    const currentUser = access.user
 
     let body: unknown
+
     try {
       body = await req.json()
     } catch {
       return NextResponse.json(
-        { success: false, message: 'Format JSON tidak valid' },
+        {
+          success: false,
+          message: 'Format JSON tidak valid',
+        },
         { status: 400 }
       )
     }
@@ -202,76 +294,338 @@ export async function PATCH(req: Request) {
         ? (body as Record<string, unknown>)
         : null
 
-    const id = typeof payload?.id === 'string' ? payload.id.trim() : ''
+    const id =
+      typeof payload?.id === 'string'
+        ? payload.id.trim()
+        : ''
+
     const rawReportType =
       typeof payload?.reportType === 'string'
         ? payload.reportType.trim().toUpperCase()
         : ''
+
+    const rawAction =
+      typeof payload?.action === 'string'
+        ? payload.action.trim().toUpperCase()
+        : ''
+
+    if (!id) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'ID laporan diperlukan',
+        },
+        { status: 400 }
+      )
+    }
+
+    if (
+      !ALLOWED_REPORT_TYPES.includes(
+        rawReportType as ReportTypeInput
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Jenis laporan tidak valid',
+        },
+        { status: 400 }
+      )
+    }
+
+    const reportType =
+      rawReportType as ReportTypeInput
+
+    // MODERASI KOMENTAR: SEMBUNYIKAN / TAMPILKAN
+    if (rawAction) {
+      if (
+        !ALLOWED_COMMENT_ACTIONS.includes(
+          rawAction as CommentActionInput
+        )
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Tindakan moderasi tidak valid',
+          },
+          { status: 400 }
+        )
+      }
+
+      if (reportType !== 'COMMENT_REPORT') {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'Tindakan ini hanya berlaku untuk laporan komentar',
+          },
+          { status: 400 }
+        )
+      }
+
+      const action =
+        rawAction as CommentActionInput
+
+      const result = await prisma.$transaction(
+        async (tx) => {
+          const report =
+            await tx.commentReport.findUnique({
+              where: {
+                id,
+              },
+              select: {
+                id: true,
+                commentId: true,
+                reason: true,
+              },
+            })
+
+          if (!report) {
+            return {
+              notFound: true as const,
+            }
+          }
+
+          const comment =
+            await tx.comment.findUnique({
+              where: {
+                id: report.commentId,
+              },
+              select: {
+                id: true,
+                isHidden: true,
+              },
+            })
+
+          if (!comment) {
+            return {
+              commentNotFound: true as const,
+            }
+          }
+
+          const shouldHide =
+            action === 'HIDE_COMMENT'
+
+          if (comment.isHidden === shouldHide) {
+            return {
+              notFound: false as const,
+              unchanged: true as const,
+              isHidden: comment.isHidden,
+            }
+          }
+
+          const updatedComment =
+            await tx.comment.update({
+              where: {
+                id: comment.id,
+              },
+              data: {
+                isHidden: shouldHide,
+              },
+              select: {
+                id: true,
+                isHidden: true,
+              },
+            })
+
+          await tx.auditLog.create({
+            data: {
+              userId: currentUser.id,
+              action,
+              targetId: comment.id,
+              targetType: 'COMMENT',
+              details: {
+                reportId: report.id,
+                reportType: 'COMMENT_REPORT',
+                previousIsHidden: comment.isHidden,
+                newIsHidden: updatedComment.isHidden,
+                reason: report.reason,
+              },
+            },
+          })
+
+          return {
+            notFound: false as const,
+            unchanged: false as const,
+            isHidden: updatedComment.isHidden,
+          }
+        }
+      )
+
+      if (result.notFound) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Laporan tidak ditemukan',
+          },
+          { status: 404 }
+        )
+      }
+
+      if ('commentNotFound' in result) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Komentar tidak ditemukan',
+          },
+          { status: 404 }
+        )
+      }
+
+      return NextResponse.json({
+        success: true,
+        unchanged: result.unchanged,
+        isHidden: result.isHidden,
+        message: result.unchanged
+          ? 'Status komentar sudah sesuai'
+          : result.isHidden
+            ? 'Komentar berhasil disembunyikan'
+            : 'Komentar berhasil ditampilkan kembali',
+      })
+    }
+
+    // PEMBARUAN STATUS LAPORAN
     const rawStatus =
       typeof payload?.status === 'string'
         ? payload.status.trim().toUpperCase()
         : ''
 
     if (
-      !id ||
-      !ALLOWED_REPORT_TYPES.includes(rawReportType as ReportTypeInput) ||
-      !ALLOWED_TARGET_STATUSES.includes(rawStatus as TargetStatusInput)
+      !ALLOWED_TARGET_STATUSES.includes(
+        rawStatus as TargetStatusInput
+      )
     ) {
       return NextResponse.json(
         {
           success: false,
           message:
-            'Input tidak valid. Pastikan id, reportType (REPORT/COMMENT_REPORT), dan status (REVIEWED/RESOLVED/REJECTED) benar',
+            'Status harus REVIEWED, RESOLVED, atau REJECTED',
         },
         { status: 400 }
       )
     }
 
-    const reportType = rawReportType as ReportTypeInput
-    const status = rawStatus as TargetStatusInput
+    const status =
+      rawStatus as TargetStatusInput
+
     const now = new Date()
-    const isFinalStatus = FINAL_RESOLUTION_STATUSES.includes(
-      status as (typeof FINAL_RESOLUTION_STATUSES)[number]
-    )
 
-    const result = await prisma.$transaction(async (tx) => {
-      if (reportType === 'REPORT') {
-        const existingReport = await tx.report.findUnique({
-          where: { id },
-          select: {
-            id: true,
-            status: true,
-            targetId: true,
-            targetType: true,
-            reason: true,
-          },
-        })
+    const isFinalStatus =
+      FINAL_RESOLUTION_STATUSES.includes(
+        status as (typeof FINAL_RESOLUTION_STATUSES)[number]
+      )
 
-        if (!existingReport) {
-          return { notFound: true as const }
+    const result = await prisma.$transaction(
+      async (tx) => {
+        if (reportType === 'REPORT') {
+          const existingReport =
+            await tx.report.findUnique({
+              where: {
+                id,
+              },
+              select: {
+                id: true,
+                status: true,
+                targetId: true,
+                targetType: true,
+                reason: true,
+              },
+            })
+
+          if (!existingReport) {
+            return {
+              notFound: true as const,
+            }
+          }
+
+          const updatedReport =
+            await tx.report.update({
+              where: {
+                id,
+              },
+              data: {
+                status,
+                resolvedBy: isFinalStatus
+                  ? currentUser.id
+                  : null,
+                resolvedAt: isFinalStatus
+                  ? now
+                  : null,
+              },
+            })
+
+          await tx.auditLog.create({
+            data: {
+              userId: currentUser.id,
+              action: `MODERATE_REPORT_${status}`,
+              targetId: existingReport.targetId,
+              targetType: existingReport.targetType,
+              details: {
+                reportId: existingReport.id,
+                reportType: 'REPORT',
+                previousStatus: existingReport.status,
+                newStatus: status,
+                reason: existingReport.reason,
+              },
+            },
+          })
+
+          return {
+            notFound: false as const,
+            report: {
+              id: updatedReport.id,
+              reportType: 'REPORT' as const,
+              status: updatedReport.status,
+              resolvedBy: updatedReport.resolvedBy,
+              resolvedAt: updatedReport.resolvedAt,
+              targetId: updatedReport.targetId,
+              targetType: updatedReport.targetType,
+            },
+          }
         }
 
-        const updatedReport = await tx.report.update({
-          where: { id },
-          data: {
-            status,
-            resolvedBy: isFinalStatus ? currentUser.id : null,
-            resolvedAt: isFinalStatus ? now : null,
-          },
-        })
+        const existingCommentReport =
+          await tx.commentReport.findUnique({
+            where: {
+              id,
+            },
+            select: {
+              id: true,
+              commentId: true,
+              status: true,
+              reason: true,
+            },
+          })
+
+        if (!existingCommentReport) {
+          return {
+            notFound: true as const,
+          }
+        }
+
+        const updatedCommentReport =
+          await tx.commentReport.update({
+            where: {
+              id,
+            },
+            data: {
+              status,
+            },
+          })
 
         await tx.auditLog.create({
           data: {
             userId: currentUser.id,
-            action: `MODERATE_REPORT_${status}`,
-            targetId: existingReport.targetId,
-            targetType: existingReport.targetType,
+            action: `MODERATE_COMMENT_REPORT_${status}`,
+            targetId: existingCommentReport.commentId,
+            targetType: 'COMMENT',
             details: {
-              reportId: existingReport.id,
-              reportType: 'REPORT',
-              previousStatus: existingReport.status,
+              reportId: existingCommentReport.id,
+              reportType: 'COMMENT_REPORT',
+              previousStatus:
+                existingCommentReport.status,
               newStatus: status,
-              reason: existingReport.reason,
+              reason: existingCommentReport.reason,
             },
           },
         })
@@ -279,71 +633,25 @@ export async function PATCH(req: Request) {
         return {
           notFound: false as const,
           report: {
-            id: updatedReport.id,
-            reportType: 'REPORT' as const,
-            status: updatedReport.status,
-            resolvedBy: updatedReport.resolvedBy,
-            resolvedAt: updatedReport.resolvedAt,
-            targetId: updatedReport.targetId,
-            targetType: updatedReport.targetType,
+            id: updatedCommentReport.id,
+            reportType: 'COMMENT_REPORT' as const,
+            status: updatedCommentReport.status,
+            resolvedBy: null,
+            resolvedAt: null,
+            targetId:
+              existingCommentReport.commentId,
+            targetType: 'COMMENT',
           },
         }
       }
-
-      const existingCommentReport = await tx.commentReport.findUnique({
-        where: { id },
-        select: {
-          id: true,
-          commentId: true,
-          status: true,
-          reason: true,
-        },
-      })
-
-      if (!existingCommentReport) {
-        return { notFound: true as const }
-      }
-
-      const updatedCommentReport = await tx.commentReport.update({
-        where: { id },
-        data: {
-          status,
-        },
-      })
-
-      await tx.auditLog.create({
-        data: {
-          userId: currentUser.id,
-          action: `MODERATE_COMMENT_REPORT_${status}`,
-          targetId: existingCommentReport.commentId,
-          targetType: 'COMMENT',
-          details: {
-            reportId: existingCommentReport.id,
-            reportType: 'COMMENT_REPORT',
-            previousStatus: existingCommentReport.status,
-            newStatus: status,
-            reason: existingCommentReport.reason,
-          },
-        },
-      })
-
-      return {
-        notFound: false as const,
-        report: {
-          id: updatedCommentReport.id,
-          reportType: 'COMMENT_REPORT' as const,
-          status: updatedCommentReport.status,
-          resolvedBy: null,
-          resolvedAt: null,
-          targetId: existingCommentReport.commentId,
-          targetType: 'COMMENT',
-        },
-      }
-    })
+    )
 
     if (result.notFound) {
       return NextResponse.json(
-        { success: false, message: 'Laporan tidak ditemukan' },
+        {
+          success: false,
+          message: 'Laporan tidak ditemukan',
+        },
         { status: 404 }
       )
     }
@@ -354,9 +662,16 @@ export async function PATCH(req: Request) {
       report: result.report,
     })
   } catch (error) {
-    console.error('MODERATOR REPORTS PATCH ERROR:', error)
+    console.error(
+      'MODERATOR REPORTS PATCH ERROR:',
+      error
+    )
+
     return NextResponse.json(
-      { success: false, message: 'Gagal memperbarui status laporan' },
+      {
+        success: false,
+        message: 'Gagal memproses tindakan moderasi',
+      },
       { status: 500 }
     )
   }
