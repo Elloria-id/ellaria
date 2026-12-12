@@ -65,7 +65,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
     }
   }, [])
 
-  // UNREAD NOTIFICATIONS
   useEffect(() => {
     if (!session) {
       setUnreadNotifications(0)
@@ -174,14 +173,12 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
 
           {/* DESKTOP NAVIGATION */}
           <div className="hidden items-center gap-1 md:flex">
-
             <NavLink
               href="/"
               active={isActive('/')}
               label="Home"
             />
 
-            {/* BROWSE */}
             <div className="relative">
               <button
                 onClick={() => {
@@ -189,8 +186,7 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
                   setProfileOpen(false)
                 }}
                 className={`flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-medium transition ${
-                  browseOpen ||
-                  pathname.startsWith('/search')
+                  browseOpen || pathname.startsWith('/search')
                     ? 'bg-[#A78BFA]/10 text-[#A78BFA]'
                     : 'text-white/70 hover:bg-white/5 hover:text-white'
                 }`}
@@ -206,10 +202,7 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
 
               {browseOpen && (
                 <div className="absolute left-0 top-full mt-2 w-64 overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016]/98 p-2 shadow-2xl backdrop-blur-xl">
-
-                  <MenuLabel>
-                    Browse
-                  </MenuLabel>
+                  <MenuLabel>Browse</MenuLabel>
 
                   <DropdownLink
                     href="/search?type=manga"
@@ -289,8 +282,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
 
           {/* DESKTOP ACTIONS */}
           <div className="hidden items-center gap-2 md:flex">
-
-            {/* SEARCH */}
             <Link
               href="/search"
               className="group flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 transition hover:border-[#A78BFA]/30 hover:bg-[#A78BFA]/10"
@@ -299,7 +290,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
               <Search className="h-4.5 w-4.5 text-white/70 transition group-hover:text-[#A78BFA]" />
             </Link>
 
-            {/* NOTIFICATION */}
             {session && (
               <Link
                 href="/notifications"
@@ -318,7 +308,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
               </Link>
             )}
 
-            {/* SHOP */}
             <Link
               href="/shop"
               className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
@@ -331,7 +320,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
               Shop
             </Link>
 
-            {/* PROFILE */}
             {session ? (
               <div className="relative">
                 <button
@@ -366,7 +354,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
 
                 {profileOpen && (
                   <div className="absolute right-0 top-full mt-2 w-64 overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016]/98 p-2 shadow-2xl backdrop-blur-xl">
-
                     <div className="mb-2 border-b border-white/10 px-3 pb-3 pt-2">
                       <p className="truncate font-semibold text-white">
                         {session.user?.username}
@@ -438,7 +425,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
                     {canAccessAdmin && (
                       <>
                         <div className="my-2 border-t border-white/10" />
-
                         <DropdownLink
                           href="/admin/dashboard"
                           icon={<Settings className="h-4 w-4" />}
@@ -452,7 +438,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
                     {isModeratorOnly && (
                       <>
                         <div className="my-2 border-t border-white/10" />
-
                         <DropdownLink
                           href="/admin/dashboard"
                           icon={<Settings className="h-4 w-4" />}
@@ -473,7 +458,6 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
                       className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-red-500/10"
                     >
                       <LogOut className="h-4 w-4 text-red-400" />
-
                       <div>
                         <p className="text-sm font-medium text-red-400">
                           Logout
@@ -495,11 +479,11 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
 
           {/* MOBILE ACTIONS */}
           <div className="flex items-center gap-2 md:hidden">
-
             <Link
               href="/search"
               onClick={closeMenus}
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5"
+              aria-label="Search"
             >
               <Search className="h-5 w-5 text-white/80" />
             </Link>
@@ -516,6 +500,35 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
                 {unreadNotifications > 0 && (
                   <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#A78BFA]" />
                 )}
+              </Link>
+            )}
+
+            {/* MOBILE PROFILE AVATAR */}
+            {session ? (
+              <Link
+                href="/profile"
+                onClick={closeMenus}
+                className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/10"
+                aria-label="Profile"
+              >
+                {session.user?.avatar ? (
+                  <img
+                    src={session.user.avatar}
+                    alt="Foto profil"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <User className="h-5 w-5 text-[#A78BFA]" />
+                )}
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                onClick={closeMenus}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5"
+                aria-label="Login"
+              >
+                <User className="h-5 w-5 text-white/80" />
               </Link>
             )}
 
@@ -540,9 +553,7 @@ export function Navbar({ homeMode = false, hideOnHome = false }: NavbarProps) {
         {/* MOBILE MENU */}
         {isOpen && (
           <div className="border-t border-white/10 py-4 md:hidden">
-
             <div className="space-y-1">
-
               <MobileLink
                 href="/"
                 label="Home"
