@@ -22,8 +22,10 @@ export default async function ReaderPage({
   const chapter = await prisma.chapter.findFirst({
     where: {
       id: chapterId,
+      isPublished: true,
       series: {
         slug,
+        published: true,
       },
     },
     include: {
