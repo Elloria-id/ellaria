@@ -1,3 +1,4 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
@@ -8,10 +9,15 @@ import { z } from 'zod'
 import { randomUUID } from 'crypto'
 
 const uploadSchema = z.object({
-  file: z.string(), // base64
-  fileName: z.string(),
+  file: z.string(),
+  fileName: z.string().min(1).max(255),
   mimeType: z.string(),
-  folder: z.enum(['proofs', 'covers', 'chapters']).default('proofs'),
+  folder: z.enum([
+    'proofs',
+    'covers',
+    'chapters',
+    'avatars',
+  ]).default('proofs'),
 })
 
 async function getCurrentUserRoles(userId: string) {
@@ -20,24 +26,34 @@ async function getCurrentUserRoles(userId: string) {
     select: {
       role: true,
       isBanned: true,
-      userRoles: { select: { role: true } },
+      userRoles: {
+        select: {
+          role: true,
+        },
+      },
     },
   })
 
   if (!user || user.isBanned) return null
 
-  return Array.from(new Set([
-    user.role,
-    ...user.userRoles.map((item) => item.role),
-  ]))
+  return Array.from(
+    new Set([
+      user.role,
+      ...user.userRoles.map((item) => item.role),
+    ])
+  )
 }
 
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions)
-    if (!session) {
+
+    if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, message: 'Unauthorized' },
+        {
+          success: false,
+          message: 'Unauthorized',
+        },
         { status: 401 }
       )
     }
@@ -46,46 +62,94 @@ export async function POST(req: Request) {
     const validated = uploadSchema.parse(body)
 
     if (validated.folder === 'chapters') {
-      const roles = await getCurrentUserRoles(session.user.id)
+      const roles = await getCurrentUserRoles(
+        session.user.id
+      )
 
       if (
         !roles ||
-        !roles.some((role) => role === Role.ADMIN || role === Role.FOUNDER)
+        !roles.some(
+          (role) =>
+            role === Role.ADMIN ||
+            role === Role.FOUNDER
+        )
       ) {
         return NextResponse.json(
-          { success: false, message: 'Hanya admin atau founder yang dapat mengupload halaman chapter' },
+          {
+            success: false,
+            message:
+              'Hanya admin atau founder yang dapat mengupload halaman chapter',
+          },
           { status: 403 }
         )
       }
     }
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]
+
     if (!allowedTypes.includes(validated.mimeType)) {
       return NextResponse.json(
-        { success: false, message: 'Format file tidak didukung. Gunakan JPEG, PNG, atau WebP' },
+        {
+          success: false,
+          message:
+            'Format file tidak didukung. Gunakan JPEG, PNG, atau WebP.',
+        },
         { status: 400 }
       )
     }
 
-    const base64Data = validated.file.split(',')[1] || validated.file
-    const fileSize = Buffer.from(base64Data, 'base64').length
-    if (fileSize > 5 * 1024 * 1024) {
+    const base64Data =
+      validated.file.split(',')[1] || validated.file
+
+    const buffer = Buffer.from(base64Data, 'base64')
+
+    if (!buffer.length) {
       return NextResponse.json(
-        { success: false, message: 'Ukuran file maksimal 5MB' },
+        {
+          success: false,
+          message: 'File gambar kosong atau tidak valid.',
+        },
         { status: 400 }
       )
     }
 
-    const uniqueId = `${session.user.id}-${randomUUID()}`
+    const fileSize = buffer.length
+
+    const maxSize =
+      validated.folder === 'avatars'
+        ? 3 * 1024 * 1024
+        : 5 * 1024 * 1024
+
+    if (fileSize > maxSize) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            validated.folder === 'avatars'
+              ? 'Ukuran foto profil maksimal 3MB.'
+              : 'Ukuran file maksimal 5MB.',
+        },
+        { status: 400 }
+      )
+    }
+
+    const uniqueId =
+      `${session.user.id}-${randomUUID()}`
+
     const fileExt =
       validated.mimeType === 'image/png'
         ? 'png'
         : validated.mimeType === 'image/webp'
           ? 'webp'
           : 'jpg'
-    const storageKey = `${validated.folder}/${uniqueId}.${fileExt}`
 
-    const buffer = Buffer.from(base64Data, 'base64')
+    const storageKey =
+      `${validated.folder}/${uniqueId}.${fileExt}`
+
     const url = await getStorageProvider().upload(
       storageKey,
       buffer,
@@ -105,12 +169,21 @@ export async function POST(req: Request) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { success: false, message: 'Input tidak valid' },
+        {
+          success: false,
+          message: 'Input upload tidak valid.',
+        },
         { status: 400 }
       )
     }
+
+    console.error('POST /api/upload:', error)
+
     return NextResponse.json(
-      { success: false, message: 'Upload gagal: ' + (error as Error).message },
+      {
+        success: false,
+        message: 'Upload gagal. Silakan coba lagi.',
+      },
       { status: 500 }
     )
   }
