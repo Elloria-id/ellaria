@@ -1,3 +1,4 @@
+
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import type { Adapter } from 'next-auth/adapters'
 import type { NextAuthOptions } from 'next-auth'
@@ -22,7 +23,9 @@ export const authOptions: NextAuthOptions = {
         }
 
         const user = await prisma.user.findUnique({
-          where: { email: credentials.email.toLowerCase().trim() },
+          where: {
+            email: credentials.email.toLowerCase().trim(),
+          },
           include: {
             userRoles: {
               select: { role: true },
@@ -34,8 +37,14 @@ export const authOptions: NextAuthOptions = {
         if (user.isBanned) throw new Error('Akun Anda telah diblokir')
         if (!user.passwordHash) throw new Error('Akun belum memiliki password')
 
-        const validPassword = await bcrypt.compare(credentials.password, user.passwordHash)
-        if (!validPassword) throw new Error('Email atau password salah')
+        const validPassword = await bcrypt.compare(
+          credentials.password,
+          user.passwordHash
+        )
+
+        if (!validPassword) {
+          throw new Error('Email atau password salah')
+        }
 
         await prisma.user.update({
           where: { id: user.id },
@@ -43,7 +52,10 @@ export const authOptions: NextAuthOptions = {
         })
 
         const roles = Array.from(
-          new Set([user.role, ...user.userRoles.map((item) => item.role)]),
+          new Set([
+            user.role,
+            ...user.userRoles.map((item) => item.role),
+          ])
         )
 
         return {
@@ -67,7 +79,9 @@ export const authOptions: NextAuthOptions = {
         if ('id' in user) token.id = user.id
         if ('username' in user) token.username = user.username
         if ('role' in user) token.role = user.role
-        if ('roles' in user && user.roles) token.roles = user.roles
+        if ('roles' in user && user.roles) {
+          token.roles = user.roles
+        }
         if ('avatar' in user) token.avatar = user.avatar
         if ('coins' in user) token.coins = user.coins
         if ('exp' in user) token.exp = user.exp
@@ -75,14 +89,23 @@ export const authOptions: NextAuthOptions = {
         if ('isBanned' in user) token.isBanned = user.isBanned
       }
 
-      // Refresh roles from the database so grants and revocations take effect
-      // without requiring the user to sign in again.
-      const userId = typeof token.id === 'string' ? token.id : token.sub
+      // Sinkronisasi data akun terbaru dari database.
+      const userId =
+        typeof token.id === 'string'
+          ? token.id
+          : token.sub
+
       if (userId) {
         const currentUser = await prisma.user.findUnique({
           where: { id: userId },
           select: {
+            username: true,
+            avatar: true,
             role: true,
+            coins: true,
+            exp: true,
+            level: true,
+            isBanned: true,
             userRoles: {
               select: { role: true },
             },
@@ -90,10 +113,19 @@ export const authOptions: NextAuthOptions = {
         })
 
         if (currentUser) {
+          token.username = currentUser.username
+          token.avatar = currentUser.avatar
           token.role = currentUser.role
           token.roles = Array.from(
-            new Set([currentUser.role, ...currentUser.userRoles.map((item) => item.role)]),
+            new Set([
+              currentUser.role,
+              ...currentUser.userRoles.map((item) => item.role),
+            ])
           )
+          token.coins = currentUser.coins
+          token.exp = currentUser.exp
+          token.level = currentUser.level
+          token.isBanned = currentUser.isBanned
         }
       }
 
@@ -105,9 +137,10 @@ export const authOptions: NextAuthOptions = {
         session.user.id = token.id as string
         session.user.username = token.username as string
         session.user.role = token.role as import('@prisma/client').Role
-        session.user.roles = (token.roles as import('@prisma/client').Role[] | undefined) ?? [
-          token.role as import('@prisma/client').Role,
-        ]
+        session.user.roles =
+          (token.roles as import('@prisma/client').Role[] | undefined) ?? [
+            token.role as import('@prisma/client').Role,
+          ]
         session.user.avatar = token.avatar as string | null
         session.user.coins = token.coins as number
         session.user.exp = token.exp as number
