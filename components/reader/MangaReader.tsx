@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 type MangaReaderProps = {
+  seriesId: string
   chapterId: string
   title?: string
   images?: string[]
@@ -10,6 +11,7 @@ type MangaReaderProps = {
 }
 
 export default function MangaReader({
+  seriesId,
   chapterId,
   title = 'Chapter',
   images = [],
@@ -25,6 +27,31 @@ export default function MangaReader({
   useEffect(() => {
     setLoading(false)
   }, [chapterId])
+
+  useEffect(() => {
+    if (!seriesId || !chapterId) return
+
+    const controller = new AbortController()
+
+    fetch('/api/history', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        seriesId,
+        chapterId,
+        progress: 0,
+      }),
+      signal: controller.signal,
+    }).catch(() => {
+      // Abaikan kegagalan pencatatan riwayat agar tidak mengganggu pembacaan
+    })
+
+    return () => {
+      controller.abort()
+    }
+  }, [seriesId, chapterId])
 
   function nextPage() {
     setCurrentPage(current =>
