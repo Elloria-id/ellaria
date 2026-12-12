@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 
 async function getHomeData() {
   try {
-    const [banners, series, genres] =
+    const [banners, trendingSeries, latestChapters, genres] =
       await Promise.all([
         prisma.banner.findMany({
           where: {
@@ -23,10 +23,47 @@ async function getHomeData() {
         }),
 
         prisma.series.findMany({
+          where: {
+            published: true,
+          },
+          orderBy: [
+            { readingCount: 'desc' },
+            { views: 'desc' },
+          ],
+          take: 10,
+          select: {
+            id: true,
+            title: true,
+            slug: true,
+            cover: true,
+            type: true,
+          },
+        }),
+
+        prisma.chapter.findMany({
+          where: {
+            isPublished: true,
+            series: {
+              published: true,
+            },
+          },
           orderBy: {
             createdAt: 'desc',
           },
-          take: 20,
+          take: 12,
+          select: {
+            id: true,
+            chapterNumber: true,
+            series: {
+              select: {
+                id: true,
+                title: true,
+                slug: true,
+                cover: true,
+                type: true,
+              },
+            },
+          },
         }),
 
         prisma.genre.findMany({
@@ -39,7 +76,8 @@ async function getHomeData() {
 
     return {
       banners,
-      series,
+      trendingSeries,
+      latestChapters,
       genres,
     }
   } catch (error) {
@@ -50,7 +88,8 @@ async function getHomeData() {
 
     return {
       banners: [],
-      series: [],
+      trendingSeries: [],
+      latestChapters: [],
       genres: [],
     }
   }
@@ -59,23 +98,22 @@ async function getHomeData() {
 export default async function HomePage() {
   const data = await getHomeData()
 
-  const mappedSeries = data.series.map(item => ({
+  const trendingItems = data.trendingSeries.map(item => ({
     id: item.id,
     title: item.title,
     slug: item.slug,
-    cover:
-      'cover' in item
-        ? String(
-            (item as unknown as {
-              cover?: string
-            }).cover || ''
-          )
-        : null,
-    type: String(
-      (item as unknown as {
-        type?: string
-      }).type || ''
-    ),
+    cover: item.cover || null,
+    type: String(item.type),
+  }))
+
+  const latestItems = data.latestChapters.map(chapter => ({
+    id: chapter.id,
+    chapterId: chapter.id,
+    title: chapter.series.title,
+    slug: chapter.series.slug,
+    cover: chapter.series.cover || null,
+    chapter: chapter.chapterNumber,
+    type: String(chapter.series.type),
   }))
 
   return (
@@ -84,24 +122,19 @@ export default async function HomePage() {
       <Announcement />
 
       <Banner
-  items={data.banners.map(item => ({
-    id: item.id,
-    title: item.title ?? '',
-    image: item.image,
-    link: item.link ?? undefined,
-  }))}
-/>
+        items={data.banners.map(item => ({
+          id: item.id,
+          title: item.title ?? '',
+          image: item.image,
+          link: item.link ?? undefined,
+        }))}
+      />
 
       <ContinueReading />
 
-      <Trending items={mappedSeries.slice(0, 10)} />
+      <Trending items={trendingItems} />
 
-      <LatestRelease
-        items={mappedSeries.map(item => ({
-          ...item,
-          chapter: undefined,
-        }))}
-      />
+      <LatestRelease items={latestItems} />
 
       <GenreSection
         genres={data.genres.map(item => ({
