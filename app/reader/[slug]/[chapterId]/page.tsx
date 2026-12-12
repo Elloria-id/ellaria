@@ -77,6 +77,8 @@ export default async function ReaderPage({
     <>
       {type === 'NOVEL' ? (
         <NovelReader
+          seriesId={chapter.seriesId}
+          chapterId={chapter.id}
           title={`${chapter.series.title} — Chapter ${chapter.chapterNumber}`}
           content={content}
         />
