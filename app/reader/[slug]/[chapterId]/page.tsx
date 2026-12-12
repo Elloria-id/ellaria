@@ -1,4 +1,6 @@
+
 import { notFound } from 'next/navigation'
+import Link from 'next/link'
 
 import { prisma } from '@/lib/db/prisma'
 import MangaReader from '@/components/reader/MangaReader'
@@ -41,6 +43,35 @@ export default async function ReaderPage({
   if (!chapter) {
     notFound()
   }
+
+  const chapters = await prisma.chapter.findMany({
+    where: {
+      seriesId: chapter.seriesId,
+      isPublished: true,
+    },
+    select: {
+      id: true,
+      chapterNumber: true,
+    },
+    orderBy: [
+      { chapterNumber: 'asc' },
+      { createdAt: 'asc' },
+    ],
+  })
+
+  const currentIndex = chapters.findIndex(
+    item => item.id === chapter.id
+  )
+
+  const previousChapter =
+    currentIndex > 0
+      ? chapters[currentIndex - 1]
+      : null
+
+  const nextChapter =
+    currentIndex >= 0 && currentIndex < chapters.length - 1
+      ? chapters[currentIndex + 1]
+      : null
 
   const type = String(
     chapter.contentType || chapter.series.type || ''
@@ -93,6 +124,46 @@ export default async function ReaderPage({
           )}
         />
       )}
+
+      <nav className="border-t border-white/10 bg-[#05070a] px-4 py-6">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
+          {previousChapter ? (
+            <Link
+              href={`/reader/${slug}/${previousChapter.id}`}
+              className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-center text-sm text-white transition hover:bg-white/10"
+            >
+              <span className="block text-xs text-gray-500">
+                Chapter Sebelumnya
+              </span>
+              <span className="mt-1 block font-semibold">
+                Chapter {previousChapter.chapterNumber}
+              </span>
+            </Link>
+          ) : (
+            <div className="flex-1 rounded-xl border border-white/5 px-4 py-3 text-center text-xs text-gray-600">
+              Chapter pertama
+            </div>
+          )}
+
+          {nextChapter ? (
+            <Link
+              href={`/reader/${slug}/${nextChapter.id}`}
+              className="flex-1 rounded-xl bg-[#A78BFA] px-4 py-3 text-center text-sm font-semibold text-black transition hover:bg-[#b9a5ff]"
+            >
+              <span className="block text-xs opacity-70">
+                Chapter Berikutnya
+              </span>
+              <span className="mt-1 block">
+                Chapter {nextChapter.chapterNumber}
+              </span>
+            </Link>
+          ) : (
+            <div className="flex-1 rounded-xl border border-white/5 px-4 py-3 text-center text-xs text-gray-600">
+              Chapter terbaru
+            </div>
+          )}
+        </div>
+      </nav>
 
       <CommentsSection chapterId={chapter.id} />
     </>
