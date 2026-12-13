@@ -1,3 +1,4 @@
+
 'use client'
 
 import { useEffect, useState } from 'react'
@@ -25,11 +26,10 @@ const FALLBACK_LINK = '/new-update'
 const FALLBACK_TITLE = 'Jelajahi Dunia Cerita'
 
 function isValidBannerItem(value: unknown): value is BannerItem {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
+  if (typeof value !== 'object' || value === null) return false
 
   const record = value as Record<string, unknown>
+
   return (
     typeof record.id === 'string' &&
     typeof record.title === 'string' &&
@@ -66,6 +66,7 @@ export default function Banner() {
         }
 
         const payload = (await response.json()) as BannersApiResponse
+
         if (
           typeof payload !== 'object' ||
           payload === null ||
@@ -77,37 +78,29 @@ export default function Banner() {
 
         const validBanners = payload.data.filter(isValidBannerItem)
 
-        if (controller.signal.aborted) {
-          return
-        }
+        if (controller.signal.aborted) return
 
         setBanners(validBanners)
-        setActive((current) => {
-          if (validBanners.length === 0) {
-            return 0
-          }
-          return current >= validBanners.length ? 0 : current
-        })
+        setActive((current) =>
+          validBanners.length === 0 || current >= validBanners.length
+            ? 0
+            : current
+        )
       } catch (error) {
-        if (controller.signal.aborted) {
-          return
-        }
+        if (controller.signal.aborted) return
+
         console.error('Failed to fetch banners:', error)
         setBanners([])
         setActive(0)
         setHasError(true)
       } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false)
-        }
+        if (!controller.signal.aborted) setIsLoading(false)
       }
     }
 
     void loadBanners()
 
-    return () => {
-      controller.abort()
-    }
+    return () => controller.abort()
   }, [])
 
   useEffect(() => {
@@ -160,7 +153,7 @@ export default function Banner() {
 
   return (
     <section className="px-3 py-4 sm:px-4 sm:py-5">
-      <div className="relative mx-auto max-w-7xl overflow-hidden rounded-2xl border border-violet-300/15 bg-[#292039] shadow-xl">
+      <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[24px] border border-white/20 bg-white/[0.06] shadow-[0_18px_55px_rgba(0,0,0,0.3)] backdrop-blur-2xl">
         {banner?.image ? (
           <img
             key={banner.id}
@@ -175,11 +168,12 @@ export default function Banner() {
           </div>
         )}
 
-        <div className="absolute inset-0 bg-gradient-to-r from-[#171321]/95 via-[#171321]/75 to-[#171321]/20" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#171321]/90 via-[#171321]/65 to-[#171321]/20" />
+        <div className="absolute inset-0 bg-gradient-to-b from-white/[0.08] via-transparent to-black/20" />
 
         <div className="relative flex min-h-[230px] items-center px-5 py-8 sm:min-h-[280px] sm:px-10 md:min-h-[320px]">
           <div className="max-w-xl">
-            <span className="rounded-full border border-violet-300/25 bg-violet-400/10 px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-violet-200">
+            <span className="inline-flex rounded-full border border-white/25 bg-white/[0.12] px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-white/90 shadow-inner backdrop-blur-xl">
               Ellaria Featured
             </span>
 
@@ -187,14 +181,14 @@ export default function Banner() {
               {headingText}
             </h1>
 
-            <p className="mt-3 max-w-md text-xs leading-relaxed text-white/70 sm:text-sm">
+            <p className="mt-3 max-w-md text-xs leading-relaxed text-white/75 sm:text-sm">
               {descriptionText}
             </p>
 
             {showCtaButton && (
               <Link
                 href={hrefTarget}
-                className="mt-5 inline-flex rounded-lg bg-violet-400 px-4 py-2.5 text-xs font-semibold text-[#171321] transition hover:bg-violet-300"
+                className="mt-5 inline-flex rounded-xl border border-white/30 bg-white/[0.18] px-4 py-2.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-xl transition hover:bg-white/[0.28]"
               >
                 Jelajahi Sekarang
               </Link>
@@ -208,7 +202,7 @@ export default function Banner() {
               type="button"
               onClick={previous}
               aria-label="Banner sebelumnya"
-              className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/30 text-white backdrop-blur-md transition hover:bg-black/60 sm:left-4 sm:h-9 sm:w-9"
+              className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-white/[0.12] text-white shadow-lg backdrop-blur-xl transition hover:bg-white/[0.25] sm:left-4 sm:h-9 sm:w-9"
             >
               <ChevronLeft size={18} />
             </button>
@@ -217,7 +211,7 @@ export default function Banner() {
               type="button"
               onClick={next}
               aria-label="Banner berikutnya"
-              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/30 text-white backdrop-blur-md transition hover:bg-black/60 sm:right-4 sm:h-9 sm:w-9"
+              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-white/[0.12] text-white shadow-lg backdrop-blur-xl transition hover:bg-white/[0.25] sm:right-4 sm:h-9 sm:w-9"
             >
               <ChevronRight size={18} />
             </button>
@@ -232,14 +226,16 @@ export default function Banner() {
                   aria-current={index === safeIndex}
                   className={`h-1.5 rounded-full transition-all ${
                     index === safeIndex
-                      ? 'w-7 bg-violet-300'
-                      : 'w-1.5 bg-white/40'
+                      ? 'w-7 bg-white'
+                      : 'w-1.5 bg-white/45'
                   }`}
                 />
               ))}
             </div>
           </>
         )}
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
       </div>
     </section>
   )
