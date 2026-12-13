@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 import { z } from 'zod'
 
 const schema = z.object({
@@ -26,20 +27,17 @@ export async function POST(req: Request) {
     const { commentId } = schema.parse(body)
 
     const comment = await prisma.comment.findUnique({
-      where: {
-        id: commentId,
-      },
+      where: { id: commentId },
       select: {
         id: true,
+        userId: true,
+        isHidden: true,
       },
     })
 
-    if (!comment) {
+    if (!comment || comment.isHidden) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Komentar tidak ditemukan',
-        },
+        { success: false, message: 'Komentar tidak ditemukan' },
         { status: 404 }
       )
     }
@@ -55,15 +53,11 @@ export async function POST(req: Request) {
 
     if (existingLike) {
       await prisma.commentLike.delete({
-        where: {
-          id: existingLike.id,
-        },
+        where: { id: existingLike.id },
       })
 
       const count = await prisma.commentLike.count({
-        where: {
-          commentId,
-        },
+        where: { commentId },
       })
 
       return NextResponse.json({
@@ -80,10 +74,30 @@ export async function POST(req: Request) {
       },
     })
 
+    if (comment.userId !== session.user.id) {
+      const shouldNotify = await shouldSendNotification(
+        comment.userId,
+        'COMMENT_LIKE'
+      )
+
+      if (shouldNotify) {
+        await prisma.notification.create({
+          data: {
+            userId: comment.userId,
+            type: 'COMMENT_LIKE',
+            title: 'Komentar disukai',
+            message: `${session.user.username ?? 'Seseorang'} menyukai komentar Anda`,
+            data: {
+              commentId: comment.id,
+              likerId: session.user.id,
+            },
+          },
+        })
+      }
+    }
+
     const count = await prisma.commentLike.count({
-      where: {
-        commentId,
-      },
+      where: { commentId },
     })
 
     return NextResponse.json({
@@ -94,10 +108,7 @@ export async function POST(req: Request) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Data tidak valid',
-        },
+        { success: false, message: 'Data tidak valid' },
         { status: 400 }
       )
     }
@@ -105,10 +116,7 @@ export async function POST(req: Request) {
     console.error('COMMENT LIKE ERROR:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Gagal memproses like',
-      },
+      { success: false, message: 'Gagal memproses like' },
       { status: 500 }
     )
   }
