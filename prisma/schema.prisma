@@ -974,3 +974,20 @@ model BackupRecord {
 // ============================================================
 // PRIVATE CHAT 1-ON-1
 // ============================================================
+model ModeratorApplication {
+  id           String    @id @default(cuid())
+  userId       String
+  motivation   String
+  experience   String?
+  availability String
+  status       String    @default("PENDING")
+  reviewerId   String?
+  reviewedAt   DateTime?
+  reviewNote   String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([status, createdAt])
+  @@index([reviewerId])
+}
