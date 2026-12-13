@@ -135,9 +135,11 @@ export async function GET(req: Request, { params }: Context) {
       success: true,
       comments: comments.map((comment) => ({
         ...comment,
+        isOwner: Boolean(userId && comment.userId === userId),
         isLiked: 'likes' in comment ? comment.likes.length > 0 : false,
         replies: comment.replies.map((reply) => ({
           ...reply,
+          isOwner: Boolean(userId && reply.userId === userId),
           isLiked: 'likes' in reply ? reply.likes.length > 0 : false,
         })),
       })),
@@ -232,3 +234,4 @@ export async function POST(req: Request, { params }: Context) {
     )
   }
 }
+    
