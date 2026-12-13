@@ -8,6 +8,7 @@ const CATEGORY_BY_TYPE: Record<string, string> = {
   COMMENT_REPLY: 'commentsReplies',
   COMMENT_LIKE: 'commentsReplies',
   COMMUNITY_MESSAGE: 'groupMessages',
+  COMMUNITY_PRIVATE_MESSAGE: 'privateMessages',
   ANNOUNCEMENT: 'announcements',
   SYSTEM: 'announcements',
 }
