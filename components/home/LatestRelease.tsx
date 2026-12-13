@@ -10,6 +10,7 @@ type LatestItem = {
   chapter?: number
   chapterId?: string | null
   type?: string
+  is18Plus?: boolean
 }
 
 export default function LatestRelease({
@@ -79,6 +80,12 @@ export default function LatestRelease({
                     {item.type && (
                       <span className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[8px] text-white/85">
                         {item.type}
+                      </span>
+                    )}
+
+                    {item.is18Plus && (
+                      <span className="absolute right-1.5 top-1.5 rounded bg-red-600 px-1.5 py-0.5 text-[8px] font-bold text-white">
+                        18+
                       </span>
                     )}
 
