@@ -1,109 +1,265 @@
-export default function LeaderboardPage() {
-  return (
-    <main className="min-h-screen bg-[#05070a] px-4 py-8 text-white">
-      <div className="mx-auto max-w-6xl">
 
-        <div className="mb-8">
-          <h1 className="text-2xl font-bold">
-            Leaderboard
+'use client'
+
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import {
+  ArrowLeft,
+  Trophy,
+  Medal,
+  RefreshCw,
+} from 'lucide-react'
+
+type Entry = {
+  id: string
+  rank: number
+  score: number
+  user: {
+    id: string
+    username: string
+    avatar?: string | null
+    level: number
+  }
+}
+
+const categories = [
+  { id: 'reader', label: 'Pembaca', active: true },
+  { id: 'translator', label: 'Translator', active: false },
+  { id: 'donator', label: 'Donatur', active: false },
+  { id: 'community', label: 'Komunitas', active: false },
+]
+
+export default function LeaderboardPage() {
+  const [category, setCategory] = useState('reader')
+  const [entries, setEntries] = useState<Entry[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadLeaderboard() {
+      setLoading(true)
+      setError(false)
+
+      try {
+        const response = await fetch(
+          `/api/leaderboard?category=${category}&limit=100`,
+          {
+            cache: 'no-store',
+            signal: controller.signal,
+          }
+        )
+
+        const result = await response.json()
+
+        if (!response.ok || !result.success) {
+          throw new Error('Gagal memuat ranking')
+        }
+
+        setEntries(result.data.entries || [])
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          err.name === 'AbortError'
+        ) {
+          return
+        }
+
+        setEntries([])
+        setError(true)
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void loadLeaderboard()
+
+    return () => controller.abort()
+  }, [category])
+
+  return (
+    <main className="min-h-screen bg-[#05070a] px-4 pb-12 pt-[88px] text-white md:px-6 md:pt-[96px]">
+      <div className="mx-auto max-w-4xl">
+        <Link
+          href="/"
+          className="mb-6 inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/60 transition hover:text-white"
+        >
+          <ArrowLeft size={15} />
+          Kembali ke Beranda
+        </Link>
+
+        <div className="mb-7">
+          <div className="mb-2 flex items-center gap-2 text-yellow-200/70">
+            <Trophy size={18} />
+            <span className="text-[10px] font-semibold uppercase tracking-[0.2em]">
+              Ellaria leaderboard
+            </span>
+          </div>
+
+          <h1 className="text-2xl font-bold md:text-3xl">
+            Ranking
           </h1>
 
-          <p className="mt-2 text-sm text-white/50">
-            Lihat pengguna terbaik di Ellaria.
+          <p className="mt-2 text-sm text-white/45">
+            Peringkat pengguna berdasarkan pencapaian mereka.
           </p>
         </div>
 
-        <div className="mb-6 flex gap-2 overflow-x-auto">
-          <button className="rounded-xl bg-[#A78BFA] px-5 py-2.5 text-sm font-semibold text-black">
-            Pembaca
-          </button>
-
-          <button className="rounded-xl border border-white/10 bg-white/5 px-5 py-2.5 text-sm">
-            Translator
-          </button>
-
-          <button className="rounded-xl border border-white/10 bg-white/5 px-5 py-2.5 text-sm">
-            Donatur
-          </button>
-
-          <button className="rounded-xl border border-white/10 bg-white/5 px-5 py-2.5 text-sm">
-            Komunitas
-          </button>
+        <div className="mb-6 flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+          {categories.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={!item.active}
+              onClick={() => setCategory(item.id)}
+              className={`shrink-0 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
+                category === item.id
+                  ? 'bg-violet-400 text-[#171321]'
+                  : item.active
+                    ? 'border border-white/10 bg-white/5 text-white/60'
+                    : 'cursor-not-allowed border border-white/5 bg-white/[0.02] text-white/25'
+              }`}
+            >
+              {item.label}
+              {!item.active && (
+                <span className="ml-1.5 text-[9px]">
+                  Segera hadir
+                </span>
+              )}
+            </button>
+          ))}
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#0b1016] p-6">
-
-          <div className="mb-6 text-center">
-            <p className="text-sm text-white/40">
-              Leaderboard belum tersedia
-            </p>
-
-            <p className="mt-2 text-xs text-white/30">
-              Data peringkat akan muncul setelah sistem leaderboard
-              Ellaria diaktifkan.
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-bold">
+              Ranking Pembaca
+            </h2>
+            <p className="mt-1 text-[11px] text-white/35">
+              Diurutkan berdasarkan EXP.
             </p>
           </div>
 
-          <div className="space-y-3">
-
-            <div className="flex items-center gap-4 rounded-xl border border-white/5 bg-white/5 p-4">
-              <span className="w-8 text-center text-lg font-bold text-[#A78BFA]">
-                1
-              </span>
-
-              <div className="h-10 w-10 rounded-full bg-white/10" />
-
-              <div className="flex-1">
-                <p className="font-semibold">
-                  -
-                </p>
-
-                <p className="text-xs text-white/40">
-                  Belum ada data
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4 rounded-xl border border-white/5 bg-white/5 p-4">
-              <span className="w-8 text-center text-lg font-bold">
-                2
-              </span>
-
-              <div className="h-10 w-10 rounded-full bg-white/10" />
-
-              <div className="flex-1">
-                <p className="font-semibold">
-                  -
-                </p>
-
-                <p className="text-xs text-white/40">
-                  Belum ada data
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4 rounded-xl border border-white/5 bg-white/5 p-4">
-              <span className="w-8 text-center text-lg font-bold">
-                3
-              </span>
-
-              <div className="h-10 w-10 rounded-full bg-white/10" />
-
-              <div className="flex-1">
-                <p className="font-semibold">
-                  -
-                </p>
-
-                <p className="text-xs text-white/40">
-                  Belum ada data
-                </p>
-              </div>
-            </div>
-
-          </div>
-
+          <button
+            type="button"
+            onClick={() => setCategory((current) => current)}
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-[10px] text-white/50"
+          >
+            <RefreshCw size={12} />
+            Perbarui
+          </button>
         </div>
 
+        {loading ? (
+          <div className="rounded-2xl border border-white/10 bg-[#0b1016] p-12 text-center">
+            <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-violet-300/20 border-t-violet-300" />
+            <p className="mt-4 text-xs text-white/40">
+              Memuat data ranking...
+            </p>
+          </div>
+        ) : error ? (
+          <div className="rounded-2xl border border-red-400/10 bg-[#0b1016] p-10 text-center">
+            <p className="text-sm font-semibold text-white/80">
+              Ranking gagal dimuat
+            </p>
+            <p className="mt-2 text-xs text-white/40">
+              Periksa koneksi lalu coba lagi.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setCategory('')
+                requestAnimationFrame(() => setCategory('reader'))
+              }}
+              className="mt-5 rounded-lg bg-violet-400 px-4 py-2 text-xs font-semibold text-black"
+            >
+              Coba lagi
+            </button>
+          </div>
+        ) : entries.length === 0 ? (
+          <div className="rounded-2xl border border-white/10 bg-[#0b1016] p-12 text-center">
+            <Trophy
+              size={30}
+              className="mx-auto text-yellow-200/50"
+            />
+            <p className="mt-4 text-sm font-semibold text-white/75">
+              Belum ada data ranking
+            </p>
+            <p className="mt-2 text-xs text-white/35">
+              Data akan muncul setelah perhitungan ranking tersedia.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016]">
+            <div className="divide-y divide-white/5">
+              {entries.map((entry) => (
+                <Link
+                  key={entry.id}
+                  href={`/profile/${encodeURIComponent(entry.user.username)}`}
+                  className="flex items-center gap-3 px-4 py-4 transition hover:bg-white/[0.04] sm:px-5"
+                >
+                  <div className="flex w-8 shrink-0 justify-center">
+                    {entry.rank <= 3 ? (
+                      <Medal
+                        size={21}
+                        className={
+                          entry.rank === 1
+                            ? 'text-yellow-200'
+                            : entry.rank === 2
+                              ? 'text-slate-300'
+                              : 'text-orange-300'
+                        }
+                      />
+                    ) : (
+                      <span className="text-sm font-semibold tabular-nums text-white/40">
+                        {entry.rank}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-violet-300/20 bg-violet-400/10">
+                    {entry.user.avatar ? (
+                      <img
+                        src={entry.user.avatar}
+                        alt={entry.user.username}
+                        className="h-full w-full rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-semibold text-violet-200">
+                        {entry.user.username.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-white/90">
+                      {entry.user.username}
+                    </p>
+                    <p className="mt-1 text-[10px] text-white/35">
+                      Level {entry.user.level}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    <p className="text-sm font-bold text-violet-200">
+                      {entry.score.toLocaleString('id-ID')}
+                    </p>
+                    <p className="text-[9px] text-white/35">
+                      EXP
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <p className="mt-4 text-center text-[10px] leading-relaxed text-white/25">
+          Peringkat mengikuti data yang tersedia pada sistem Ellaria.
+        </p>
       </div>
     </main>
   )
