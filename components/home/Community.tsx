@@ -1,103 +1,194 @@
 
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import {
-  ArrowRight,
-  MessagesSquare,
-  Users,
-  BookOpen,
-  MessageCircle,
-} from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pause, Play, Megaphone } from 'lucide-react'
 
-const features = [
-  {
-    icon: MessageCircle,
-    title: 'Community Feed',
-    description: 'Berbagi cerita dan rekomendasi.',
-  },
-  {
-    icon: MessagesSquare,
-    title: 'Global Chat',
-    description: 'Mengobrol dengan pengguna Ellaria.',
-  },
-  {
-    icon: BookOpen,
-    title: 'Series Community',
-    description: 'Diskusi bersama penggemar series.',
-  },
-]
+type AnnouncementItem = {
+  id: string
+  content: string
+  isActive: boolean
+}
 
-export default function Community() {
+const ROTATION_INTERVAL = 6500
+const TRANSITION_DURATION = 180
+
+export default function Announcement() {
+  const [items, setItems] = useState<AnnouncementItem[]>([])
+  const [active, setActive] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [visible, setVisible] = useState(true)
+
+  const transitionTimer = useRef<number | null>(null)
+
+  function clearTransition() {
+    if (transitionTimer.current !== null) {
+      window.clearTimeout(transitionTimer.current)
+      transitionTimer.current = null
+    }
+  }
+
+  function changeAnnouncement(direction: number) {
+    if (items.length <= 1) return
+
+    clearTransition()
+    setVisible(false)
+
+    transitionTimer.current = window.setTimeout(() => {
+      setActive((current) =>
+        (current + direction + items.length) % items.length
+      )
+      setVisible(true)
+      transitionTimer.current = null
+    }, TRANSITION_DURATION)
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function load() {
+      try {
+        const response = await fetch('/api/announcements', {
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+
+        if (!response.ok) {
+          throw new Error('Gagal memuat pengumuman')
+        }
+
+        const result = await response.json()
+
+        if (!result.success || !Array.isArray(result.data)) {
+          throw new Error('Format pengumuman tidak valid')
+        }
+
+        const valid = result.data.filter(
+          (item: unknown): item is AnnouncementItem =>
+            typeof item === 'object' &&
+            item !== null &&
+            typeof (item as AnnouncementItem).id === 'string' &&
+            typeof (item as AnnouncementItem).content === 'string' &&
+            (item as AnnouncementItem).isActive === true
+        )
+
+        if (!controller.signal.aborted) {
+          setItems(valid)
+          setActive(0)
+          setVisible(true)
+          setError(false)
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          console.error('Announcement error:', err)
+          setItems([])
+          setError(true)
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void load()
+
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (paused || items.length <= 1) return
+
+    const timer = window.setInterval(() => {
+      clearTransition()
+      setVisible(false)
+
+      transitionTimer.current = window.setTimeout(() => {
+        setActive((current) => (current + 1) % items.length)
+        setVisible(true)
+        transitionTimer.current = null
+      }, TRANSITION_DURATION)
+    }, ROTATION_INTERVAL)
+
+    return () => {
+      window.clearInterval(timer)
+      clearTransition()
+    }
+  }, [paused, items.length])
+
+  useEffect(() => {
+    return () => clearTransition()
+  }, [])
+
+  const current = items[active]
+
   return (
-    <section className="px-3 py-4 sm:px-4 sm:py-5">
-      <div className="mx-auto max-w-7xl">
-        <div className="relative overflow-hidden rounded-2xl border border-[#B98AFF]/20 bg-gradient-to-br from-[#292039] via-[#241c32] to-[#171321] p-3.5 sm:p-5">
-          <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[#B98AFF]/10 blur-3xl" />
+    <div className="relative z-10 px-3 py-2 sm:px-4">
+      <div className="glass relative mx-auto flex min-h-12 max-w-7xl items-center gap-2 overflow-hidden rounded-2xl border border-white/15 bg-white/[0.07] px-3 shadow-[0_8px_30px_rgba(0,0,0,0.12)] backdrop-blur-2xl sm:gap-3 sm:px-4">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
 
-          <div className="relative">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#B98AFF]/15 text-[#B98AFF]">
-                <Users size={17} />
-              </div>
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/[0.12] text-white/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+          <Megaphone size={15} />
+        </div>
 
-              <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[#B98AFF]">
-                Connect with everyone
-              </span>
-            </div>
+        <span className="hidden shrink-0 text-[9px] font-bold uppercase tracking-[0.16em] text-white/65 sm:block">
+          Info
+        </span>
 
-            <div className="mt-3 max-w-xl">
-              <h2 className="text-lg font-bold text-white sm:text-2xl">
-                Ellaria Community
-              </h2>
+        <Link
+          href="/announcements"
+          className="min-w-0 flex-1 overflow-hidden"
+          aria-live="polite"
+        >
+          <span
+            className={`block truncate text-[11px] font-medium text-white/85 transition-opacity duration-300 sm:text-xs ${
+              visible ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            {loading
+              ? 'Memuat pengumuman...'
+              : error
+                ? 'Pengumuman gagal dimuat.'
+                : current?.content || 'Belum ada pengumuman aktif.'}
+          </span>
+        </Link>
 
-              <p className="mt-1.5 text-[11px] leading-relaxed text-white/55 sm:text-sm">
-                Bukan hanya tempat membaca. Temukan teman, bagikan pendapat,
-                dan ikut menjadi bagian dari komunitas Ellaria.
-              </p>
-            </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => changeAnnouncement(-1)}
+            disabled={items.length <= 1}
+            aria-label="Pengumuman sebelumnya"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-transparent text-white/65 transition hover:border-white/15 hover:bg-white/[0.12] hover:text-white disabled:opacity-25"
+          >
+            <ChevronLeft size={15} />
+          </button>
 
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              {features.map((feature) => {
-                const Icon = feature.icon
+          <button
+            type="button"
+            onClick={() => setPaused((value) => !value)}
+            disabled={items.length <= 1}
+            aria-label={paused ? 'Lanjutkan' : 'Jeda'}
+            aria-pressed={paused}
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-transparent text-white/65 transition hover:border-white/15 hover:bg-white/[0.12] hover:text-white disabled:opacity-25"
+          >
+            {paused ? <Play size={13} /> : <Pause size={13} />}
+          </button>
 
-                return (
-                  <div
-                    key={feature.title}
-                    className="min-w-0 rounded-lg border border-white/10 bg-white/[0.035] p-2.5 sm:p-3"
-                  >
-                    <Icon size={16} className="text-[#B98AFF]" />
-
-                    <h3 className="mt-2 text-[10px] font-semibold leading-tight text-white sm:text-xs">
-                      {feature.title}
-                    </h3>
-
-                    <p className="mt-1 text-[9px] leading-relaxed text-white/45 sm:text-[10px]">
-                      {feature.description}
-                    </p>
-                  </div>
-                )
-              })}
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Link
-                href="/community"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#B98AFF] px-3.5 py-2 text-[10px] font-semibold text-[#171321] transition hover:bg-[#c9a6ff] sm:text-xs"
-              >
-                Jelajahi Community
-                <ArrowRight size={13} />
-              </Link>
-
-              <Link
-                href="/community/chat"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3.5 py-2 text-[10px] font-semibold text-white transition hover:bg-white/10 sm:text-xs"
-              >
-                <MessagesSquare size={13} />
-                Global Chat
-              </Link>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => changeAnnouncement(1)}
+            disabled={items.length <= 1}
+            aria-label="Pengumuman berikutnya"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-transparent text-white/65 transition hover:border-white/15 hover:bg-white/[0.12] hover:text-white disabled:opacity-25"
+          >
+            <ChevronRight size={15} />
+          </button>
         </div>
       </div>
-    </section>
+    </div>
   )
 }
