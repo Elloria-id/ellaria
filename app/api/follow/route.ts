@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 
 export async function POST(req: Request) {
   try {
@@ -71,45 +72,52 @@ export async function POST(req: Request) {
       })
     }
 
-    await prisma.$transaction([
-      prisma.follow.create({
+    const shouldNotify = await shouldSendNotification(
+      followingId,
+      'FOLLOW'
+    )
+
+    await prisma.$transaction(async (tx) => {
+      await tx.follow.create({
         data: {
           followerId: session.user.id,
           followingId,
         },
-      }),
+      })
 
-      prisma.user.update({
+      await tx.user.update({
         where: { id: session.user.id },
         data: {
           followingCount: {
             increment: 1,
           },
         },
-      }),
+      })
 
-      prisma.user.update({
+      await tx.user.update({
         where: { id: followingId },
         data: {
           followersCount: {
             increment: 1,
           },
         },
-      }),
+      })
 
-      prisma.notification.create({
-        data: {
-          userId: followingId,
-          type: 'FOLLOW',
-          title: 'Pengikut baru',
-          message: `${session.user.username ?? 'Seseorang'} mulai mengikuti Anda`,
+      if (shouldNotify) {
+        await tx.notification.create({
           data: {
-            followerId: session.user.id,
-            followerUsername: session.user.username ?? null,
+            userId: followingId,
+            type: 'FOLLOW',
+            title: 'Pengikut baru',
+            message: `${session.user.username ?? 'Seseorang'} mulai mengikuti Anda`,
+            data: {
+              followerId: session.user.id,
+              followerUsername: session.user.username ?? null,
+            },
           },
-        },
-      }),
-    ])
+        })
+      }
+    })
 
     return NextResponse.json({
       success: true,
