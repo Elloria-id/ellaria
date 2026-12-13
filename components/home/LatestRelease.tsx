@@ -25,10 +25,7 @@ export default function LatestRelease({ items = [] }: { items?: LatestItem[] }) 
             <h2 className="text-base font-bold text-white sm:text-lg">New Update</h2>
           </div>
 
-          <Link
-            href="/new-update"
-            className="liquid-glass inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-semibold text-white/85 transition hover:bg-sky-200/15"
-          >
+          <Link href="/new-update" className="liquid-glass inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-semibold text-white/85 transition hover:bg-sky-200/15">
             Lihat Semua <ArrowRight size={12} />
           </Link>
         </div>
@@ -36,30 +33,17 @@ export default function LatestRelease({ items = [] }: { items?: LatestItem[] }) 
         {items.length === 0 ? (
           <div className="liquid-glass rounded-2xl px-3 py-6 text-center">
             <p className="text-xs font-semibold text-white/80">Belum ada update terbaru</p>
-            <p className="mt-1 text-[10px] text-white/45">
-              Chapter baru akan muncul setelah diterbitkan.
-            </p>
+            <p className="mt-1 text-[10px] text-white/45">Chapter baru akan muncul setelah diterbitkan.</p>
           </div>
         ) : (
           <div className="-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-3 scrollbar-hide sm:-mx-4 sm:gap-4 sm:px-4">
             {items.map((item) => (
-              <Link
-                key={item.id}
-                href={\`/series/\${item.slug}\`}
-                className="group w-[140px] shrink-0 snap-start sm:w-[165px]"
-              >
+              <Link key={item.id} href={`/series/${item.slug}`} className="group w-[140px] shrink-0 snap-start sm:w-[165px]">
                 <div className="liquid-glass relative aspect-[2/3] overflow-hidden rounded-2xl">
                   {item.cover ? (
-                    <img
-                      src={item.cover}
-                      alt={item.title}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                    />
+                    <img src={item.cover} alt={item.title} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
                   ) : (
-                    <div className="flex h-full items-center justify-center text-[10px] text-white/40">
-                      Cover belum tersedia
-                    </div>
+                    <div className="flex h-full items-center justify-center text-[10px] text-white/40">Cover belum tersedia</div>
                   )}
 
                   <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
@@ -71,9 +55,7 @@ export default function LatestRelease({ items = [] }: { items?: LatestItem[] }) 
                   )}
 
                   {item.is18Plus && (
-                    <span className="absolute right-2 top-2 rounded-lg border border-red-300/30 bg-red-500/75 px-2 py-1 text-[8px] font-bold text-white backdrop-blur-xl">
-                      18+
-                    </span>
+                    <span className="absolute right-2 top-2 rounded-lg border border-red-300/30 bg-red-500/75 px-2 py-1 text-[8px] font-bold text-white backdrop-blur-xl">18+</span>
                   )}
 
                   {item.chapter !== undefined && (
