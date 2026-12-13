@@ -1,5 +1,7 @@
+
 import { prisma } from '@/lib/db/prisma'
 import { WalletService } from '@/lib/coins/wallet.service'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 
 export class MissionService {
   static async checkAndCompleteMissions(userId: string) {
@@ -14,11 +16,25 @@ export class MissionService {
 
     for (const um of userMissions) {
       if (um.progress >= um.mission.requirement) {
+        const canNotify = await shouldSendNotification(
+          userId,
+          'MISSION_COMPLETED'
+        )
+
         await prisma.$transaction(async (tx) => {
-          await tx.userMission.update({
-            where: { id: um.id },
-            data: { completed: true, completedAt: new Date() },
+          const result = await tx.userMission.updateMany({
+            where: {
+              id: um.id,
+              userId,
+              completed: false,
+            },
+            data: {
+              completed: true,
+              completedAt: new Date(),
+            },
           })
+
+          if (result.count === 0) return
 
           if (um.mission.rewardCoins > 0) {
             await WalletService.addCoinsInTransaction(
@@ -47,20 +63,26 @@ export class MissionService {
             })
           }
 
-          await tx.notification.create({
-            data: {
-              userId,
-              type: 'MISSION_COMPLETED',
-              title: 'Misi Selesai',
-              message: `Anda menyelesaikan misi: ${um.mission.title}`,
-            },
-          })
+          if (canNotify) {
+            await tx.notification.create({
+              data: {
+                userId,
+                type: 'MISSION_COMPLETED',
+                title: 'Misi Selesai',
+                message: `Anda menyelesaikan misi: ${um.mission.title}`,
+              },
+            })
+          }
         })
       }
     }
   }
 
-  static async updateProgress(userId: string, missionType: string, increment = 1) {
+  static async updateProgress(
+    userId: string,
+    missionType: string,
+    increment = 1
+  ) {
     const missions = await prisma.mission.findMany({
       where: {
         type: missionType,
