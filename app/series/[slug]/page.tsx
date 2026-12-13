@@ -51,20 +51,12 @@ function getTypeLabel(type: SeriesType) {
 }
 
 function formatNumber(value: number) {
-  if (value >= 1000000) {
-    return `${(value / 1000000).toFixed(1)}M`
-  }
-
-  if (value >= 1000) {
-    return `${(value / 1000).toFixed(1)}K`
-  }
-
+  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
   return String(value)
 }
 
-export default async function SeriesPage({
-  params,
-}: SeriesPageProps) {
+export default async function SeriesPage({ params }: SeriesPageProps) {
   const series = await prisma.series.findUnique({
     where: {
       slug: params.slug,
@@ -85,7 +77,6 @@ export default async function SeriesPage({
       views: true,
       is18Plus: true,
       isPremium: true,
-
       genres: {
         select: {
           genre: {
@@ -97,7 +88,6 @@ export default async function SeriesPage({
           },
         },
       },
-
       chapters: {
         where: {
           isPublished: true,
@@ -113,7 +103,6 @@ export default async function SeriesPage({
           views: true,
         },
       },
-
       _count: {
         select: {
           chapters: true,
@@ -123,217 +112,211 @@ export default async function SeriesPage({
     },
   })
 
-  if (!series) {
-    notFound()
-  }
+  if (!series) notFound()
 
   const hasChapters = series.chapters.length > 0
-
-  /*
-   * Chapter diurutkan terbaru -> terlama untuk ditampilkan.
-   * Chapter paling akhir di array (chapterNumber terkecil) adalah
-   * titik awal yang paling sesuai untuk tombol "Mulai Membaca".
-   */
   const firstChapter = hasChapters
     ? series.chapters[series.chapters.length - 1]
     : null
 
   return (
-    <main className="min-h-screen">
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3 md:gap-8">
-          {/* COVER & ACTIONS */}
-          <div className="md:col-span-1">
-            <div className="md:sticky md:top-20">
-              <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111820]">
-                <img
-                  src={series.cover || '/images/placeholder-cover.jpg'}
-                  alt={series.title}
-                  className="h-full w-full object-cover"
-                />
+    <main className="min-h-screen bg-[#171321] px-3 py-6 text-white sm:px-5">
+      <div className="mx-auto max-w-5xl">
+        <Link
+          href="/"
+          className="mb-5 inline-flex items-center gap-1 text-xs text-white/40 transition hover:text-violet-300"
+        >
+          Ellaria <ChevronRight size={13} /> Comics
+        </Link>
 
-                {series.isPremium && (
-                  <span className="absolute right-2 top-2 rounded-md bg-amber-400/90 px-2 py-1 text-[10px] font-semibold text-black">
-                    Premium
-                  </span>
-                )}
+        <section className="grid grid-cols-1 gap-5 sm:grid-cols-[190px_1fr] sm:gap-7">
+          <div>
+            <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-white/10 bg-[#292039]">
+              <img
+                src={series.cover || '/images/placeholder-cover.jpg'}
+                alt={series.title}
+                className="h-full w-full object-cover"
+              />
 
-                {series.is18Plus && (
-                  <span className="absolute left-2 top-2 rounded-md bg-red-500/90 px-2 py-1 text-[10px] font-semibold text-white">
-                    18+
-                  </span>
-                )}
-              </div>
+              {series.isPremium && (
+                <span className="absolute right-2 top-2 rounded-md bg-[#E8C477] px-2 py-1 text-[10px] font-bold text-[#171321]">
+                  Premium
+                </span>
+              )}
 
-              <div className="mt-4 space-y-2.5">
-                {firstChapter ? (
-                  <Link
-                    href={`/reader/${series.slug}/${firstChapter.id}`}
-                    className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#A78BFA] text-sm font-semibold text-black transition hover:bg-[#A78BFA]/90"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    Mulai Membaca
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] text-sm font-semibold text-white/30"
-                  >
-                    Belum Ada Chapter
-                  </button>
-                )}
+              {series.is18Plus && (
+                <span className="absolute left-2 top-2 rounded-md bg-red-500 px-2 py-1 text-[10px] font-bold text-white">
+                  18+
+                </span>
+              )}
+            </div>
 
-                <BookmarkButton seriesId={series.id} />
+            <div className="mt-3 space-y-2">
+              {firstChapter ? (
+                <Link
+                  href={`/reader/${series.slug}/${firstChapter.id}`}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#B98AFF] text-xs font-bold text-[#171321] transition hover:bg-[#c9a7ff]"
+                >
+                  <Play size={15} fill="currentColor" />
+                  Mulai Membaca
+                </Link>
+              ) : (
+                <button
+                  disabled
+                  className="h-10 w-full rounded-lg border border-white/10 bg-white/5 text-xs text-white/30"
+                >
+                  Belum Ada Chapter
+                </button>
+              )}
 
-                <ReportSeriesButton
-                  seriesId={series.id}
-                  seriesTitle={series.title}
-                />
-              </div>
+              <BookmarkButton seriesId={series.id} />
+
+              <ReportSeriesButton
+                seriesId={series.id}
+                seriesTitle={series.title}
+              />
             </div>
           </div>
 
-          {/* DETAILS */}
-          <div className="min-w-0 space-y-6 md:col-span-2">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                {series.title}
-              </h1>
-
-              {series.alternativeTitle && (
-                <p className="mt-1 text-sm text-white/40">
-                  {series.alternativeTitle}
-                </p>
-              )}
-
-              {series.genres.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {series.genres.map(({ genre }) => (
-                    <Link
-                      key={genre.id}
-                      href={`/search?type=series&genre=${genre.slug}`}
-                      className="rounded-full bg-[#A78BFA]/10 px-3 py-1 text-xs font-medium text-[#A78BFA] transition hover:bg-[#A78BFA]/20"
-                    >
-                      {genre.name}
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* META */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-white/40 sm:text-sm">
-              <span className="flex items-center gap-1.5">
-                <Eye className="h-4 w-4" />
-                {formatNumber(series.views)} views
-              </span>
-
-              <span className="flex items-center gap-1.5">
-                <Star className="h-4 w-4 fill-current text-amber-400/80" />
-                {series.rating.toFixed(1)}
-              </span>
-
-              <span className="rounded-md bg-white/[0.05] px-2 py-1 text-white/50">
-                {getStatusLabel(series.status)}
-              </span>
-
-              <span className="rounded-md bg-white/[0.05] px-2 py-1 text-white/50">
+          <div className="min-w-0">
+            <div className="mb-3 flex flex-wrap gap-2">
+              <span className="rounded-md bg-[#B98AFF]/15 px-2 py-1 text-[10px] font-semibold text-[#B98AFF]">
                 {getTypeLabel(series.type)}
               </span>
-
-              <span className="flex items-center gap-1.5">
-                <BookOpen className="h-4 w-4" />
-                {series._count.chapters} chapter
-              </span>
-
-              <span className="flex items-center gap-1.5">
-                <Bookmark className="h-4 w-4" />
-                {series._count.bookmarks} bookmark
+              <span className="rounded-md bg-white/5 px-2 py-1 text-[10px] text-white/60">
+                {getStatusLabel(series.status)}
               </span>
             </div>
 
-            {/* DESCRIPTION */}
-            <div>
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-white/50">
-                Sinopsis
-              </h2>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+              {series.title}
+            </h1>
 
-              <p className="whitespace-pre-line text-sm leading-6 text-white/60">
-                {series.description || 'Tidak ada deskripsi.'}
+            {series.alternativeTitle && (
+              <p className="mt-1 text-xs text-white/40">
+                {series.alternativeTitle}
               </p>
+            )}
 
-              {series.author && (
-                <p className="mt-3 text-sm text-white/40">
-                  Author: <span className="text-white/60">{series.author}</span>
+            {series.genres.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {series.genres.map(({ genre }) => (
+                  <Link
+                    key={genre.id}
+                    href={`/search?type=series&genre=${genre.slug}`}
+                    className="rounded-full border border-[#B98AFF]/20 bg-[#B98AFF]/10 px-3 py-1 text-[10px] text-[#c9a7ff] transition hover:bg-[#B98AFF]/20"
+                  >
+                    {genre.name}
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-lg border border-white/5 bg-[#292039] p-3">
+                <Eye size={14} className="mb-2 text-[#B98AFF]" />
+                <p className="text-sm font-semibold">
+                  {formatNumber(series.views)}
                 </p>
-              )}
-
-              {series.artist && (
-                <p className="mt-1 text-sm text-white/40">
-                  Artist: <span className="text-white/60">{series.artist}</span>
-                </p>
-              )}
-            </div>
-
-            {/* CHAPTERS */}
-            <div>
-              <div className="mb-4 flex items-center gap-3">
-                <div className="h-6 w-1 rounded-full bg-[#A78BFA]" />
-
-                <h2 className="text-lg font-bold text-white">
-                  Daftar Chapter
-                </h2>
-
-                <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-xs text-white/35">
-                  {series._count.chapters}
-                </span>
+                <p className="text-[10px] text-white/40">Views</p>
               </div>
 
-              {hasChapters ? (
-                <div className="space-y-2">
-                  {series.chapters.map((chapter) => (
-                    <Link
-                      key={chapter.id}
-                      href={`/reader/${series.slug}/${chapter.id}`}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#090f18] p-3.5 transition hover:border-[#A78BFA]/25 hover:bg-[#0b121d] sm:p-4"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="shrink-0 text-sm font-medium text-white">
-                          Chapter {chapter.chapterNumber}
-                        </span>
+              <div className="rounded-lg border border-white/5 bg-[#292039] p-3">
+                <Star size={14} className="mb-2 text-[#E8C477]" />
+                <p className="text-sm font-semibold">
+                  {series.rating.toFixed(1)}
+                </p>
+                <p className="text-[10px] text-white/40">Rating</p>
+              </div>
 
-                        {chapter.title && (
-                          <span className="truncate text-sm text-white/40">
-                            {chapter.title}
-                          </span>
-                        )}
-                      </div>
+              <div className="rounded-lg border border-white/5 bg-[#292039] p-3">
+                <BookOpen size={14} className="mb-2 text-[#B98AFF]" />
+                <p className="text-sm font-semibold">
+                  {series._count.chapters}
+                </p>
+                <p className="text-[10px] text-white/40">Chapters</p>
+              </div>
 
-                      <div className="flex shrink-0 items-center gap-3">
-                        {chapter.isPremium && (
-                          <Lock className="h-3.5 w-3.5 text-[#A78BFA]" />
-                        )}
+              <div className="rounded-lg border border-white/5 bg-[#292039] p-3">
+                <Bookmark size={14} className="mb-2 text-[#B98AFF]" />
+                <p className="text-sm font-semibold">
+                  {series._count.bookmarks}
+                </p>
+                <p className="text-[10px] text-white/40">Bookmarks</p>
+              </div>
+            </div>
 
-                        <span className="text-xs text-white/35">
-                          {formatNumber(chapter.views)} views
-                        </span>
+            <div className="mt-6">
+              <h2 className="mb-2 text-sm font-bold">Sinopsis</h2>
+              <p className="whitespace-pre-line text-xs leading-6 text-white/55">
+                {series.description || 'Belum ada sinopsis.'}
+              </p>
 
-                        <ChevronRight className="h-4 w-4 text-white/25" />
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-white/[0.08] bg-[#090f18]/70 px-5 py-12 text-center">
-                  <p className="text-sm text-white/40">
-                    Belum ada chapter yang dipublikasikan.
-                  </p>
+              {(series.author || series.artist) && (
+                <div className="mt-4 space-y-1 text-xs text-white/45">
+                  {series.author && (
+                    <p>
+                      Author: <span className="text-white/70">{series.author}</span>
+                    </p>
+                  )}
+                  {series.artist && (
+                    <p>
+                      Artist: <span className="text-white/70">{series.artist}</span>
+                    </p>
+                  )}
                 </div>
               )}
             </div>
           </div>
-        </div>
+        </section>
+
+        <section className="mt-9">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold">Daftar Chapter</h2>
+              <p className="mt-1 text-[10px] text-white/40">
+                {series._count.chapters} chapter tersedia
+              </p>
+            </div>
+          </div>
+
+          {hasChapters ? (
+            <div className="space-y-2">
+              {series.chapters.map((chapter) => (
+                <Link
+                  key={chapter.id}
+                  href={`/reader/${series.slug}/${chapter.id}`}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-[#292039]/70 p-3 transition hover:border-[#B98AFF]/30 hover:bg-[#302543]"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold">
+                      Chapter {chapter.chapterNumber}
+                    </p>
+                    {chapter.title && (
+                      <p className="mt-1 truncate text-[10px] text-white/40">
+                        {chapter.title}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    {chapter.isPremium && (
+                      <Lock size={13} className="text-[#E8C477]" />
+                    )}
+                    <span className="text-[10px] text-white/40">
+                      {formatNumber(chapter.views)} views
+                    </span>
+                    <ChevronRight size={15} className="text-white/30" />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-white/5 bg-[#292039]/60 px-4 py-10 text-center text-xs text-white/40">
+              Belum ada chapter yang dipublikasikan.
+            </div>
+          )}
+        </section>
       </div>
     </main>
   )
