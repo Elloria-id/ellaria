@@ -16,9 +16,7 @@ type PageProps = {
   }>
 }
 
-export default async function ReaderPage({
-  params,
-}: PageProps) {
+export default async function ReaderPage({ params }: PageProps) {
   const { slug, chapterId } = await params
 
   const chapter = await prisma.chapter.findFirst({
@@ -40,9 +38,7 @@ export default async function ReaderPage({
     },
   })
 
-  if (!chapter) {
-    notFound()
-  }
+  if (!chapter) notFound()
 
   const chapters = await prisma.chapter.findMany({
     where: {
@@ -64,9 +60,7 @@ export default async function ReaderPage({
   )
 
   const previousChapter =
-    currentIndex > 0
-      ? chapters[currentIndex - 1]
-      : null
+    currentIndex > 0 ? chapters[currentIndex - 1] : null
 
   const nextChapter =
     currentIndex >= 0 && currentIndex < chapters.length - 1
@@ -86,9 +80,7 @@ export default async function ReaderPage({
               pageNumber: image.pageNumber,
               url:
                 image.url ||
-                (await getStorageProvider().getUrl(
-                  image.storageKey
-                )),
+                (await getStorageProvider().getUrl(image.storageKey)),
             })
           )
         )
@@ -123,6 +115,17 @@ export default async function ReaderPage({
             (chapter as { coinPrice?: number | null }).coinPrice || 0
           )}
         />
+      )}
+
+      {type !== 'NOVEL' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center overflow-hidden"
+        >
+          <div className="select-none -rotate-[28deg] whitespace-nowrap text-[clamp(2rem,9vw,5rem)] font-black tracking-[0.28em] text-white/[0.10]">
+            ELLARIA
+          </div>
+        </div>
       )}
 
       <nav className="border-t border-white/10 bg-[#05070a] px-4 py-6">
