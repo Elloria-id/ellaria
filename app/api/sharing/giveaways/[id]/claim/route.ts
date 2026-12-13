@@ -2,7 +2,6 @@
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { Prisma } from '@prisma/client'
-import { z } from 'zod'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
@@ -13,17 +12,7 @@ type RouteContext = {
   }
 }
 
-const selectRecipientsSchema = z.object({
-  claimIds: z
-    .array(z.string().min(1))
-    .min(1)
-    .max(1000)
-    .refine((ids) => new Set(ids).size === ids.length, {
-      message: 'ID klaim tidak boleh duplikat',
-    }),
-})
-
-export async function GET(
+export async function POST(
   _req: Request,
   { params }: RouteContext
 ) {
@@ -43,129 +32,15 @@ export async function GET(
     const userId = session.user.id
     const giveawayId = params.id
 
-    const giveaway = await prisma.sharingGiveaway.findUnique({
-      where: {
-        id: giveawayId,
-      },
-      select: {
-        id: true,
-        creatorId: true,
-        claimLimit: true,
-        status: true,
-        createdAt: true,
-        inventoryItem: {
-          select: {
-            id: true,
-            name: true,
-            type: true,
-          },
-        },
-        _count: {
-          select: {
-            claims: true,
-            deliveries: true,
-          },
-        },
-      },
-    })
-
-    if (!giveaway) {
+    if (!giveawayId) {
       return NextResponse.json(
         {
           success: false,
-          message: 'Giveaway tidak ditemukan',
+          message: 'ID giveaway tidak valid',
         },
-        { status: 404 }
+        { status: 400 }
       )
     }
-
-    if (giveaway.creatorId !== userId) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Kamu tidak memiliki akses ke daftar klaim ini',
-        },
-        { status: 403 }
-      )
-    }
-
-    const claims = await prisma.sharingClaim.findMany({
-      where: {
-        giveawayId,
-      },
-      orderBy: {
-        createdAt: 'asc',
-      },
-      select: {
-        id: true,
-        status: true,
-        createdAt: true,
-        user: {
-          select: {
-            id: true,
-            username: true,
-            displayName: true,
-            avatar: true,
-            level: true,
-            isBanned: true,
-          },
-        },
-        delivery: {
-          select: {
-            id: true,
-            status: true,
-            sentAt: true,
-            completedAt: true,
-          },
-        },
-      },
-    })
-
-    return NextResponse.json({
-      success: true,
-      giveaway: {
-        id: giveaway.id,
-        claimLimit: giveaway.claimLimit,
-        status: giveaway.status,
-        createdAt: giveaway.createdAt,
-        inventoryItem: giveaway.inventoryItem,
-        claimCount: giveaway._count.claims,
-        selectedCount: giveaway._count.deliveries,
-      },
-      claims,
-    })
-  } catch (error) {
-    console.error('GET SHARING GIVEAWAY CLAIMS ERROR:', error)
-
-    return NextResponse.json(
-      {
-        success: false,
-        message: 'Gagal mengambil daftar klaim',
-      },
-      { status: 500 }
-    )
-  }
-}
-
-export async function PATCH(
-  req: Request,
-  { params }: RouteContext
-) {
-  try {
-    const session = await getServerSession(authOptions)
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Silakan login terlebih dahulu',
-        },
-        { status: 401 }
-      )
-    }
-
-    const userId = session.user.id
-    const giveawayId = params.id
 
     const user = await prisma.user.findUnique({
       where: {
@@ -182,14 +57,11 @@ export async function PATCH(
       return NextResponse.json(
         {
           success: false,
-          message: 'Akun tidak dapat mengelola giveaway',
+          message: 'Akun tidak dapat mengikuti giveaway',
         },
         { status: 403 }
       )
     }
-
-    const body = await req.json()
-    const data = selectRecipientsSchema.parse(body)
 
     const result = await prisma.$transaction(
       async (tx) => {
@@ -197,37 +69,14 @@ export async function PATCH(
           where: {
             id: giveawayId,
           },
-          select: {
-            id: true,
-            creatorId: true,
-            status: true,
-          },
-        })
-
-        if (!giveaway) {
-          throw new Error('GIVEAWAY_NOT_FOUND')
-        }
-
-        if (giveaway.creatorId !== userId) {
-          throw new Error('NOT_GIVEAWAY_CREATOR')
-        }
-
-        if (giveaway.status !== 'OPEN') {
-          throw new Error('GIVEAWAY_NOT_OPEN')
-        }
-
-        const claims = await tx.sharingClaim.findMany({
-          where: {
-            id: {
-              in: data.claimIds,
+          include: {
+            post: {
+              select: {
+                visibility: true,
+                type: true,
+              },
             },
-            giveawayId,
-            status: 'CLAIMED',
-          },
-          select: {
-            id: true,
-            userId: true,
-            user: {
+            creator: {
               select: {
                 id: true,
                 username: true,
@@ -237,59 +86,91 @@ export async function PATCH(
           },
         })
 
-        if (claims.length !== data.claimIds.length) {
-          throw new Error('INVALID_CLAIM_SELECTION')
+        if (!giveaway || !giveaway.post) {
+          throw new Error('GIVEAWAY_NOT_FOUND')
         }
 
-        const eligibleClaims = claims.filter(
-          (claim) => !claim.user.isBanned
-        )
-
-        if (eligibleClaims.length !== claims.length) {
-          throw new Error('CLAIMANT_NOT_AVAILABLE')
+        if (
+          giveaway.status !== 'OPEN' ||
+          giveaway.post.visibility !== 'PUBLIC' ||
+          giveaway.post.type !== 'SHOP_SHARE' ||
+          giveaway.creator.isBanned
+        ) {
+          throw new Error('GIVEAWAY_NOT_AVAILABLE')
         }
 
-        await tx.sharingClaim.updateMany({
+        if (giveaway.creatorId === userId) {
+          throw new Error('CANNOT_CLAIM_OWN_GIVEAWAY')
+        }
+
+        const existingClaim = await tx.sharingClaim.findUnique({
           where: {
-            id: {
-              in: data.claimIds,
+            giveawayId_userId: {
+              giveawayId,
+              userId,
             },
-            giveawayId,
-            status: 'CLAIMED',
           },
-          data: {
-            status: 'SELECTED',
+          select: {
+            id: true,
           },
         })
 
-        const deliveries = []
-
-        for (const claim of eligibleClaims) {
-          const delivery = await tx.sharingDelivery.create({
-            data: {
-              giveawayId,
-              claimId: claim.id,
-              senderId: userId,
-              recipientId: claim.userId,
-              status: 'WAITING_FOR_ITEM',
-            },
-            select: {
-              id: true,
-              claimId: true,
-              recipientId: true,
-              status: true,
-            },
-          })
-
-          deliveries.push({
-            ...delivery,
-            username: claim.user.username,
-          })
+        if (existingClaim) {
+          throw new Error('ALREADY_CLAIMED')
         }
 
+        const blocks = await tx.userBlock.findFirst({
+          where: {
+            OR: [
+              {
+                blockerId: userId,
+                blockedId: giveaway.creatorId,
+              },
+              {
+                blockerId: giveaway.creatorId,
+                blockedId: userId,
+              },
+            ],
+          },
+          select: {
+            id: true,
+          },
+        })
+
+        if (blocks) {
+          throw new Error('USER_BLOCKED')
+        }
+
+        const claimCount = await tx.sharingClaim.count({
+          where: {
+            giveawayId,
+          },
+        })
+
+        if (claimCount >= giveaway.claimLimit) {
+          throw new Error('GIVEAWAY_FULL')
+        }
+
+        const claim = await tx.sharingClaim.create({
+          data: {
+            giveawayId,
+            userId,
+            status: 'CLAIMED',
+          },
+          select: {
+            id: true,
+            giveawayId: true,
+            userId: true,
+            status: true,
+            createdAt: true,
+          },
+        })
+
         return {
-          deliveries,
-          selectedCount: deliveries.length,
+          claim,
+          creatorId: giveaway.creatorId,
+          claimCount: claimCount + 1,
+          claimLimit: giveaway.claimLimit,
         }
       },
       {
@@ -297,57 +178,46 @@ export async function PATCH(
       }
     )
 
-    for (const delivery of result.deliveries) {
-      try {
-        const shouldNotify = await shouldSendNotification(
-          delivery.recipientId,
-          'SHARING_SELECTED'
-        )
+    try {
+      const shouldNotify = await shouldSendNotification(
+        result.creatorId,
+        'SHARING_CLAIM'
+      )
 
-        if (shouldNotify) {
-          await prisma.notification.create({
+      if (shouldNotify) {
+        await prisma.notification.create({
+          data: {
+            userId: result.creatorId,
+            type: 'SHARING_CLAIM',
+            title: 'Klaim giveaway baru',
+            message: `@${user.username} mengklaim giveaway milikmu.`,
             data: {
-              userId: delivery.recipientId,
-              type: 'SHARING_SELECTED',
-              title: 'Kamu terpilih menerima hadiah',
-              message: 'Creator memilihmu sebagai penerima giveaway. Hadiah sedang menunggu proses pengiriman.',
-              data: {
-                giveawayId,
-                claimId: delivery.claimId,
-                deliveryId: delivery.id,
-              },
+              giveawayId,
+              claimId: result.claim.id,
+              claimantId: userId,
+              username: user.username,
             },
-          })
-        }
-      } catch (notificationError) {
-        console.error(
-          'SHARING SELECTED NOTIFICATION ERROR:',
-          notificationError
-        )
+          },
+        })
       }
+    } catch (notificationError) {
+      console.error(
+        'SHARING CLAIM NOTIFICATION ERROR:',
+        notificationError
+      )
     }
 
     return NextResponse.json(
       {
         success: true,
-        message: 'Penerima giveaway berhasil dipilih',
-        selectedCount: result.selectedCount,
-        deliveries: result.deliveries,
+        message: 'Klaim giveaway berhasil',
+        claim: result.claim,
+        claimCount: result.claimCount,
+        claimLimit: result.claimLimit,
       },
-      { status: 200 }
+      { status: 201 }
     )
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Daftar penerima tidak valid',
-          errors: error.flatten(),
-        },
-        { status: 400 }
-      )
-    }
-
     if (error instanceof Error) {
       const errors: Record<
         string,
@@ -357,20 +227,24 @@ export async function PATCH(
           message: 'Giveaway tidak ditemukan',
           status: 404,
         },
-        NOT_GIVEAWAY_CREATOR: {
-          message: 'Hanya creator giveaway yang dapat memilih penerima',
-          status: 403,
-        },
-        GIVEAWAY_NOT_OPEN: {
-          message: 'Giveaway sudah tidak terbuka untuk pemilihan penerima',
+        GIVEAWAY_NOT_AVAILABLE: {
+          message: 'Giveaway sudah tidak tersedia',
           status: 400,
         },
-        INVALID_CLAIM_SELECTION: {
-          message: 'Sebagian klaim tidak valid atau sudah diproses',
+        CANNOT_CLAIM_OWN_GIVEAWAY: {
+          message: 'Kamu tidak dapat mengklaim giveaway sendiri',
+          status: 400,
+        },
+        ALREADY_CLAIMED: {
+          message: 'Kamu sudah mengklaim giveaway ini',
           status: 409,
         },
-        CLAIMANT_NOT_AVAILABLE: {
-          message: 'Sebagian pengklaim tidak dapat menerima hadiah',
+        USER_BLOCKED: {
+          message: 'Klaim tidak dapat dilakukan karena pembatasan akun',
+          status: 403,
+        },
+        GIVEAWAY_FULL: {
+          message: 'Kuota klaim giveaway sudah penuh',
           status: 409,
         },
       }
@@ -395,18 +269,21 @@ export async function PATCH(
       return NextResponse.json(
         {
           success: false,
-          message: 'Data berubah karena permintaan bersamaan. Silakan muat ulang daftar klaim.',
+          message:
+            error.code === 'P2002'
+              ? 'Kamu sudah mengklaim giveaway ini'
+              : 'Terjadi benturan permintaan. Silakan coba lagi.',
         },
         { status: 409 }
       )
     }
 
-    console.error('SELECT SHARING GIVEAWAY RECIPIENTS ERROR:', error)
+    console.error('CLAIM SHARING GIVEAWAY ERROR:', error)
 
     return NextResponse.json(
       {
         success: false,
-        message: 'Gagal memilih penerima giveaway',
+        message: 'Gagal mengklaim giveaway',
       },
       { status: 500 }
     )
