@@ -12,6 +12,7 @@ import {
   Package,
   History,
   Settings,
+  Eye,
 } from 'lucide-react'
 
 type Giveaway = {
@@ -36,8 +37,8 @@ type Giveaway = {
     name: string
     description: string | null
     type: string
-    itemId: string
-    value: number
+    itemId: string | null
+    value: string | null
   }
   post: {
     id: string
@@ -362,6 +363,14 @@ export default function SharingPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/discover/sharing/${giveaway.id}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white/75 transition hover:bg-white/[0.08]"
+                        >
+                          <Eye size={14} />
+                          Detail
+                        </Link>
+
                         {giveaway.isMine && (
                           <Link
                             href={`/discover/sharing/${giveaway.id}/manage`}
