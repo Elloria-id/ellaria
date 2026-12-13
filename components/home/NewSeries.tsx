@@ -9,6 +9,7 @@ type SeriesItem = {
   cover?: string | null
   type?: string
   description?: string | null
+  is18Plus?: boolean
 }
 
 export default function NewSeries({
@@ -73,6 +74,12 @@ export default function NewSeries({
                   <span className="absolute left-1.5 top-1.5 rounded bg-[#E8C477] px-1.5 py-0.5 text-[8px] font-bold text-[#171321]">
                     NEW
                   </span>
+
+                  {item.is18Plus && (
+                    <span className="absolute right-1.5 top-1.5 rounded bg-red-600 px-1.5 py-0.5 text-[8px] font-bold text-white">
+                      18+
+                    </span>
+                  )}
 
                   {item.type && (
                     <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[8px] font-medium text-white/90">
