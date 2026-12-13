@@ -1,11 +1,14 @@
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 
-export async function GET(req: Request) {
+export async function GET() {
   try {
     const session = await getServerSession(authOptions)
+
     if (!session) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
@@ -23,7 +26,7 @@ export async function GET(req: Request) {
       success: true,
       data: badges,
     })
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { success: false, message: 'Internal server error' },
       { status: 500 }
@@ -34,6 +37,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions)
+
     if (!session) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
@@ -41,7 +45,6 @@ export async function POST(req: Request) {
       )
     }
 
-    // Hanya ADMIN dan FOUNDER yang bisa grant badge
     if (!['ADMIN', 'FOUNDER'].includes(session.user.role)) {
       return NextResponse.json(
         { success: false, message: 'Forbidden' },
@@ -50,7 +53,10 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json()
-    const { userId, badgeId } = body
+    const userId =
+      typeof body.userId === 'string' ? body.userId.trim() : ''
+    const badgeId =
+      typeof body.badgeId === 'string' ? body.badgeId.trim() : ''
 
     if (!userId || !badgeId) {
       return NextResponse.json(
@@ -59,9 +65,22 @@ export async function POST(req: Request) {
       )
     }
 
-    const badge = await prisma.badge.findUnique({
-      where: { id: badgeId },
-    })
+    const [user, badge] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true },
+      }),
+      prisma.badge.findUnique({
+        where: { id: badgeId },
+      }),
+    ])
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: 'Pengguna tidak ditemukan' },
+        { status: 404 }
+      )
+    }
 
     if (!badge) {
       return NextResponse.json(
@@ -70,7 +89,7 @@ export async function POST(req: Request) {
       )
     }
 
-    const userBadge = await prisma.userBadge.upsert({
+    const result = await prisma.userBadge.upsert({
       where: {
         userId_badgeId: {
           userId,
@@ -84,11 +103,32 @@ export async function POST(req: Request) {
       },
     })
 
+    if (result.awardedAt) {
+      const canNotify = await shouldSendNotification(
+        userId,
+        'BADGE_EARNED'
+      )
+
+      if (canNotify) {
+        await prisma.notification.create({
+          data: {
+            userId,
+            type: 'BADGE_EARNED',
+            title: 'Badge Baru',
+            message: `Selamat! Anda mendapatkan badge ${badge.name}.`,
+            data: {
+              badgeId: badge.id,
+            },
+          })
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
-      data: userBadge,
+      data: result,
     })
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { success: false, message: 'Internal server error' },
       { status: 500 }
