@@ -76,7 +76,7 @@ export function Navbar() {
   const isActive = (href: string) =>
     href === '/'
       ? pathname === '/'
-      : pathname === href || pathname.startsWith(`${href}/`)
+      : pathname === href || pathname.startsWith(\`\${href}/\`)
 
   const closeMenus = () => {
     setMenuOpen(false)
@@ -91,19 +91,19 @@ export function Navbar() {
   ]
 
   const glassButton =
-    'flex h-10 w-10 items-center justify-center rounded-2xl border border-white/15 bg-white/[0.07] text-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl transition hover:border-white/25 hover:bg-white/[0.13] hover:text-white'
+    'flex h-10 w-10 items-center justify-center rounded-2xl border border-sky-100/15 bg-sky-100/[0.05] text-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl transition hover:border-sky-100/25 hover:bg-sky-100/[0.12] hover:text-white'
 
   return (
     <header
-      className={`
+      className={\`
         fixed inset-x-0 top-0 z-[100] border-b
         transition-all duration-300
-        ${
+        \${
           scrolled || menuOpen || profileOpen
-            ? 'border-white/15 bg-[#171321]/75 shadow-[0_8px_32px_rgba(0,0,0,0.2)] backdrop-blur-2xl'
-            : 'border-white/[0.08] bg-[#171321]/55 backdrop-blur-xl'
+            ? 'border-sky-100/15 bg-[#0c1421]/85 shadow-[0_8px_32px_rgba(0,0,0,0.2)] backdrop-blur-2xl'
+            : 'border-sky-100/[0.08] bg-[#0c1421]/65 backdrop-blur-xl'
         }
-      `}
+      \`}
     >
       <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent" />
 
@@ -113,7 +113,7 @@ export function Navbar() {
           onClick={closeMenus}
           className="flex shrink-0 items-center gap-2"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-2xl border border-white/20 bg-white/[0.1] text-violet-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-xl">
+          <span className="flex h-9 w-9 items-center justify-center rounded-2xl border border-sky-100/20 bg-sky-100/[0.1] text-sky-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-xl">
             <BookOpen size={19} />
           </span>
           <span className="font-semibold tracking-[0.16em] text-white">
@@ -121,7 +121,7 @@ export function Navbar() {
           </span>
         </Link>
 
-        <nav className="hidden items-center gap-1 rounded-2xl border border-white/10 bg-white/[0.035] p-1 backdrop-blur-xl md:flex">
+        <nav className="hidden items-center gap-1 rounded-2xl border border-sky-100/10 bg-sky-100/[0.035] p-1 backdrop-blur-xl md:flex">
           {links.map((item) => {
             const Icon = item.icon
             const active = isActive(item.href)
@@ -130,15 +130,15 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`
+                className={\`
                   flex items-center gap-2 rounded-xl px-3 py-2
                   text-sm transition
-                  ${
+                  \${
                     active
-                      ? 'border border-white/15 bg-white/[0.12] text-violet-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]'
-                      : 'border border-transparent text-white/60 hover:bg-white/[0.07] hover:text-white'
+                      ? 'border border-sky-100/15 bg-sky-100/[0.12] text-sky-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]'
+                      : 'border border-transparent text-white/60 hover:bg-sky-100/[0.07] hover:text-white'
                   }
-                `}
+                \`}
               >
                 <Icon size={16} />
                 {item.label}
@@ -162,11 +162,11 @@ export function Navbar() {
               href="/notifications"
               onClick={closeMenus}
               aria-label="Notifications"
-              className={`${glassButton} relative`}
+              className={\`\${glassButton} relative\`}
             >
               <Bell size={19} />
               {unreadNotifications > 0 && (
-                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#171321] bg-violet-300 px-1 text-[9px] font-bold text-[#171321]">
+                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#0c1421] bg-sky-200 px-1 text-[9px] font-bold text-[#0c1421]">
                   {unreadNotifications > 9 ? '9+' : unreadNotifications}
                 </span>
               )}
@@ -182,9 +182,9 @@ export function Navbar() {
                 }}
                 aria-label="Profile menu"
                 aria-expanded={profileOpen}
-                className="flex h-10 items-center gap-2 rounded-2xl border border-white/15 bg-white/[0.07] p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl transition hover:bg-white/[0.13]"
+                className="flex h-10 items-center gap-2 rounded-2xl border border-sky-100/15 bg-sky-100/[0.05] p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl transition hover:bg-sky-100/[0.12]"
               >
-                <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-white/25 bg-violet-400/15">
+                <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-sky-100/25 bg-sky-100/10">
                   {session.user?.avatar ? (
                     <img
                       src={session.user.avatar}
@@ -192,14 +192,14 @@ export function Navbar() {
                       className="h-full w-full rounded-full object-cover"
                     />
                   ) : (
-                    <User size={16} className="text-violet-200" />
+                    <User size={16} className="text-sky-100" />
                   )}
                 </span>
                 <ChevronDown size={14} className="hidden text-white/50 sm:block" />
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 top-full mt-3 w-64 overflow-hidden rounded-2xl border border-white/15 bg-[#292039]/90 p-2 shadow-[0_16px_50px_rgba(0,0,0,0.35)] backdrop-blur-2xl">
+                <div className="absolute right-0 top-full mt-3 w-64 overflow-hidden rounded-2xl border border-sky-100/15 bg-[#111d2d]/95 p-2 shadow-[0_16px_50px_rgba(0,0,0,0.35)] backdrop-blur-2xl">
                   <div className="border-b border-white/10 px-3 py-3">
                     <p className="truncate text-sm font-semibold text-white">
                       {session.user?.username || 'User'}
@@ -228,7 +228,7 @@ export function Navbar() {
           ) : (
             <Link
               href="/login"
-              className="rounded-2xl border border-white/20 bg-white/[0.1] px-4 py-2.5 text-sm font-semibold text-violet-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] backdrop-blur-xl transition hover:bg-white/[0.16]"
+              className="rounded-2xl border border-sky-100/20 bg-sky-100/[0.1] px-4 py-2.5 text-sm font-semibold text-sky-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] backdrop-blur-xl transition hover:bg-sky-100/[0.16]"
             >
               Login
             </Link>
@@ -241,7 +241,7 @@ export function Navbar() {
             }}
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
-            className={`${glassButton} md:hidden`}
+            className={\`\${glassButton} md:hidden\`}
           >
             {menuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
@@ -249,7 +249,7 @@ export function Navbar() {
       </div>
 
       {menuOpen && (
-        <div className="max-h-[calc(100dvh-68px)] overflow-y-auto border-t border-white/10 bg-[#171321]/85 px-4 py-3 shadow-xl backdrop-blur-2xl md:hidden">
+        <div className="max-h-[calc(100dvh-68px)] overflow-y-auto border-t border-sky-100/10 bg-[#0c1421]/95 px-4 py-3 shadow-xl backdrop-blur-2xl md:hidden">
           <div className="mx-auto max-w-7xl space-y-1">
             {links.map((item) => {
               const Icon = item.icon
@@ -259,14 +259,14 @@ export function Navbar() {
                   key={item.href}
                   href={item.href}
                   onClick={closeMenus}
-                  className={`
+                  className={\`
                     flex items-center gap-3 rounded-xl border px-4 py-3 text-sm backdrop-blur-xl transition
-                    ${
+                    \${
                       isActive(item.href)
-                        ? 'border-white/15 bg-white/[0.12] text-violet-200'
-                        : 'border-transparent text-white/75 hover:bg-white/[0.07]'
+                        ? 'border-sky-100/15 bg-sky-100/[0.12] text-sky-100'
+                        : 'border-transparent text-white/75 hover:bg-sky-100/[0.07]'
                     }
-                  `}
+                  \`}
                 >
                   <Icon size={18} />
                   {item.label}
@@ -280,7 +280,7 @@ export function Navbar() {
                 <Link
                   href="/profile"
                   onClick={closeMenus}
-                  className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-white/75 hover:bg-white/[0.07]"
+                  className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-white/75 hover:bg-sky-100/[0.07]"
                 >
                   <User size={18} />
                   My Profile
@@ -288,7 +288,7 @@ export function Navbar() {
                 <Link
                   href="/settings"
                   onClick={closeMenus}
-                  className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-white/75 hover:bg-white/[0.07]"
+                  className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-white/75 hover:bg-sky-100/[0.07]"
                 >
                   <Settings size={18} />
                   Settings
@@ -314,10 +314,11 @@ function DropdownLink({
   return (
     <Link
       href={href}
-      className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/75 transition hover:bg-white/[0.08] hover:text-violet-200"
+      className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/75 transition hover:bg-sky-100/[0.08] hover:text-sky-100"
     >
       {icon}
       {label}
     </Link>
   )
 }
+    
