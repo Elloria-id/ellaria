@@ -1,7 +1,7 @@
 
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
 
@@ -12,6 +12,7 @@ type AnnouncementItem = {
 }
 
 const ROTATION_INTERVAL = 6500
+const TRANSITION_DURATION = 180
 
 export default function Announcement() {
   const [items, setItems] = useState<AnnouncementItem[]>([])
@@ -20,6 +21,30 @@ export default function Announcement() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [visible, setVisible] = useState(true)
+
+  const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  function clearTransition() {
+    if (transitionTimer.current) {
+      window.clearTimeout(transitionTimer.current)
+      transitionTimer.current = null
+    }
+  }
+
+  function changeAnnouncement(direction: number) {
+    if (items.length <= 1) return
+
+    clearTransition()
+    setVisible(false)
+
+    transitionTimer.current = window.setTimeout(() => {
+      setActive((current) => (
+        (current + direction + items.length) % items.length
+      ))
+      setVisible(true)
+      transitionTimer.current = null
+    }, TRANSITION_DURATION)
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -31,7 +56,9 @@ export default function Announcement() {
           signal: controller.signal,
         })
 
-        if (!response.ok) throw new Error('Gagal memuat pengumuman')
+        if (!response.ok) {
+          throw new Error('Gagal memuat pengumuman')
+        }
 
         const result = await response.json()
 
@@ -51,6 +78,7 @@ export default function Announcement() {
         if (!controller.signal.aborted) {
           setItems(valid)
           setActive(0)
+          setVisible(true)
           setError(false)
         }
       } catch (err) {
@@ -60,41 +88,46 @@ export default function Announcement() {
           setError(true)
         }
       } finally {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
       }
     }
 
     void load()
-    return () => controller.abort()
+
+    return () => {
+      controller.abort()
+    }
   }, [])
 
   useEffect(() => {
-    if (paused || items.length <= 1) return
+    if (paused || items.length <= 1) {
+      return
+    }
 
     const timer = window.setInterval(() => {
+      clearTransition()
       setVisible(false)
 
-      window.setTimeout(() => {
+      transitionTimer.current = window.setTimeout(() => {
         setActive((current) => (current + 1) % items.length)
         setVisible(true)
-      }, 180)
+        transitionTimer.current = null
+      }, TRANSITION_DURATION)
     }, ROTATION_INTERVAL)
 
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearInterval(timer)
+      clearTransition()
+    }
   }, [paused, items.length])
 
-  function navigate(direction: number) {
-    if (items.length <= 1) return
-
-    setVisible(false)
-
-    window.setTimeout(() => {
-      setActive(
-        (current) => (current + direction + items.length) % items.length
-      )
-      setVisible(true)
-    }, 150)
-  }
+  useEffect(() => {
+    return () => {
+      clearTransition()
+    }
+  }, [])
 
   const current = items[active]
 
@@ -126,7 +159,7 @@ export default function Announcement() {
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            onClick={() => navigate(-1)}
+            onClick={() => changeAnnouncement(-1)}
             disabled={items.length <= 1}
             aria-label="Pengumuman sebelumnya"
             className="rounded-md p-1.5 text-white/60 transition hover:bg-white/10 disabled:opacity-30"
@@ -147,7 +180,7 @@ export default function Announcement() {
 
           <button
             type="button"
-            onClick={() => navigate(1)}
+            onClick={() => changeAnnouncement(1)}
             disabled={items.length <= 1}
             aria-label="Pengumuman berikutnya"
             className="rounded-md p-1.5 text-white/60 transition hover:bg-white/10 disabled:opacity-30"
