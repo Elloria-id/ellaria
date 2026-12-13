@@ -1,86 +1,14 @@
 
-import { NextResponse } from 'next/server'
-import { getServerSession } from 'next-auth'
-import { z } from 'zod'
-import { authOptions } from '@/lib/auth/auth'
-import { prisma } from '@/lib/db/prisma'
-
-type Context = {
-  params: { id: string }
-}
-
-const updateSchema = z.object({
-  content: z.string().max(5000).nullable().optional(),
-  mediaUrls: z.array(z.string().url()).max(10).optional(),
-  visibility: z.enum(['PUBLIC', 'FOLLOWERS', 'PRIVATE']).optional(),
-}).refine(
-  (data) =>
-    data.content !== undefined ||
-    data.mediaUrls !== undefined ||
-    data.visibility !== undefined
-)
-
-export async function PATCH(req: Request, { params }: Context) {
+export async function GET(
+  req: Request,
+  { params }: Context
+) {
   try {
     const session = await getServerSession(authOptions)
+    const userId = session?.user?.id
 
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
-        { status: 401 }
-      )
-    }
-
-    const data = updateSchema.parse(await req.json())
     const post = await prisma.post.findUnique({
       where: { id: params.id },
-    })
-
-    if (!post) {
-      return NextResponse.json(
-        { success: false, message: 'Postingan tidak ditemukan' },
-        { status: 404 }
-      )
-    }
-
-    if (post.userId !== session.user.id) {
-      return NextResponse.json(
-        { success: false, message: 'Kamu hanya bisa mengedit postingan sendiri' },
-        { status: 403 }
-      )
-    }
-
-    const content =
-      data.content !== undefined
-        ? data.content?.trim() || null
-        : post.content
-
-    const mediaUrls = data.mediaUrls ?? post.mediaUrls
-
-    if (!content && mediaUrls.length === 0) {
-      return NextResponse.json(
-        { success: false, message: 'Postingan tidak boleh kosong' },
-        { status: 400 }
-      )
-    }
-
-    const type =
-      content && mediaUrls.length
-        ? 'MIXED'
-        : mediaUrls.length
-          ? 'IMAGE'
-          : 'TEXT'
-
-    const updated = await prisma.post.update({
-      where: { id: params.id },
-      data: {
-        content,
-        mediaUrls,
-        type,
-        ...(data.visibility !== undefined
-          ? { visibility: data.visibility }
-          : {}),
-      },
       include: {
         user: {
           select: {
@@ -93,46 +21,24 @@ export async function PATCH(req: Request, { params }: Context) {
           },
         },
         _count: {
-          select: { likes: true, comments: true },
+          select: {
+            likes: true,
+            comments: true,
+          },
         },
+        ...(userId
+          ? {
+              likes: {
+                where: { userId },
+                select: { id: true },
+              },
+              bookmarks: {
+                where: { userId },
+                select: { id: true },
+              },
+            }
+          : {}),
       },
-    })
-
-    return NextResponse.json({
-      success: true,
-      message: 'Postingan berhasil diperbarui',
-      post: updated,
-    })
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        { success: false, message: 'Data postingan tidak valid' },
-        { status: 400 }
-      )
-    }
-
-    console.error('UPDATE POST ERROR:', error)
-    return NextResponse.json(
-      { success: false, message: 'Gagal mengedit postingan' },
-      { status: 500 }
-    )
-  }
-}
-
-export async function DELETE(req: Request, { params }: Context) {
-  try {
-    const session = await getServerSession(authOptions)
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
-        { status: 401 }
-      )
-    }
-
-    const post = await prisma.post.findUnique({
-      where: { id: params.id },
-      select: { id: true, userId: true },
     })
 
     if (!post) {
@@ -142,26 +48,75 @@ export async function DELETE(req: Request, { params }: Context) {
       )
     }
 
-    if (post.userId !== session.user.id) {
-      return NextResponse.json(
-        { success: false, message: 'Kamu hanya bisa menghapus postingan sendiri' },
-        { status: 403 }
-      )
-    }
+    if (post.userId !== userId) {
+      if (userId) {
+        const block = await prisma.userBlock.findFirst({
+          where: {
+            OR: [
+              { blockerId: userId, blockedId: post.userId },
+              { blockerId: post.userId, blockedId: userId },
+            ],
+          },
+          select: { id: true },
+        })
 
-    await prisma.post.delete({
-      where: { id: params.id },
-    })
+        if (block) {
+          return NextResponse.json(
+            { success: false, message: 'Postingan tidak tersedia' },
+            { status: 404 }
+          )
+        }
+      }
+
+      if (post.visibility === 'PRIVATE') {
+        return NextResponse.json(
+          { success: false, message: 'Postingan tidak tersedia' },
+          { status: 404 }
+        )
+      }
+
+      if (post.visibility === 'FOLLOWERS') {
+        if (!userId) {
+          return NextResponse.json(
+            { success: false, message: 'Postingan tidak tersedia' },
+            { status: 404 }
+          )
+        }
+
+        const follow = await prisma.follow.findUnique({
+          where: {
+            followerId_followingId: {
+              followerId: userId,
+              followingId: post.userId,
+            },
+          },
+          select: { id: true },
+        })
+
+        if (!follow) {
+          return NextResponse.json(
+            { success: false, message: 'Postingan tidak tersedia' },
+            { status: 404 }
+          )
+        }
+      }
+    }
 
     return NextResponse.json({
       success: true,
-      message: 'Postingan berhasil dihapus',
+      post: {
+        ...post,
+        isLiked: 'likes' in post ? post.likes.length > 0 : false,
+        isBookmarked:
+          'bookmarks' in post ? post.bookmarks.length > 0 : false,
+      },
     })
   } catch (error) {
-    console.error('DELETE POST ERROR:', error)
+    console.error('GET POST DETAIL ERROR:', error)
     return NextResponse.json(
-      { success: false, message: 'Gagal menghapus postingan' },
+      { success: false, message: 'Gagal mengambil postingan' },
       { status: 500 }
     )
   }
 }
+    
