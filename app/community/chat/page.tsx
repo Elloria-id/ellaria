@@ -130,7 +130,9 @@ export default function GlobalChatPage() {
       setError('')
 
       try {
-        const response = await fetch('/api/community', { cache: 'no-store' })
+        const response = await fetch('/api/community', {
+          cache: 'no-store',
+        })
         const data = await response.json()
 
         if (!response.ok || !data.success) {
@@ -144,7 +146,9 @@ export default function GlobalChatPage() {
         if (!globalRoom) {
           if (!cancelled) {
             setCommunity(null)
-            setError('Ruang Global Chat belum dibuat. Admin perlu menyiapkan komunitas bertipe global.')
+            setError(
+              'Ruang Global Chat belum dibuat. Admin perlu menyiapkan komunitas bertipe global.'
+            )
           }
           return
         }
@@ -167,7 +171,14 @@ export default function GlobalChatPage() {
         await loadMessages(globalRoom.id, true)
       } catch (cause) {
         if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : 'Global Chat gagal dibuka.')
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Global Chat gagal dibuka.'
+          )
+        }
+      } finally {
+        if (!cancelled) {
           setLoading(false)
         }
       }
@@ -194,7 +205,10 @@ export default function GlobalChatPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length])
 
-  async function submitContent(payload: { content?: string; stickerId?: string }) {
+  async function submitContent(payload: {
+    content?: string
+    stickerId?: string
+  }) {
     if (!community || sending) return
 
     setSending(true)
@@ -296,7 +310,9 @@ export default function GlobalChatPage() {
               <h1 className="truncate text-sm font-bold text-white sm:text-base">
                 Global Chat
               </h1>
-              <p className="text-[11px] text-white/40">Ruang publik Ellaria</p>
+              <p className="text-[11px] text-white/40">
+                Ruang publik Ellaria
+              </p>
             </div>
           </div>
 
@@ -325,8 +341,12 @@ export default function GlobalChatPage() {
           ) : messages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <MessageCircle className="h-8 w-8 text-white/20" />
-              <p className="mt-3 text-sm text-white/50">Belum ada pesan di sini.</p>
-              <p className="mt-1 text-xs text-white/30">Mulai percakapan pertama!</p>
+              <p className="mt-3 text-sm text-white/50">
+                Belum ada pesan di sini.
+              </p>
+              <p className="mt-1 text-xs text-white/30">
+                Mulai percakapan pertama!
+              </p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -337,7 +357,9 @@ export default function GlobalChatPage() {
                 return (
                   <article
                     key={message.id}
-                    className={`flex items-start gap-2.5 ${own ? 'flex-row-reverse' : ''}`}
+                    className={`flex items-start gap-2.5 ${
+                      own ? 'flex-row-reverse' : ''
+                    }`}
                   >
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#A78BFA]/20 bg-[#A78BFA]/10 text-xs font-bold text-[#DDD6FE]">
                       {message.user.avatar ? (
@@ -351,13 +373,23 @@ export default function GlobalChatPage() {
                       )}
                     </div>
 
-                    <div className={`min-w-0 max-w-[85%] sm:max-w-[75%] ${own ? 'text-right' : ''}`}>
-                      <div className={`mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 ${own ? 'justify-end' : ''}`}>
+                    <div
+                      className={`min-w-0 max-w-[85%] sm:max-w-[75%] ${
+                        own ? 'text-right' : ''
+                      }`}
+                    >
+                      <div
+                        className={`mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 ${
+                          own ? 'justify-end' : ''
+                        }`}
+                      >
                         <span className="text-xs font-semibold text-white/85">
                           {nameOf(message.user)}
                         </span>
                         <a
-                          href={`/profile/${encodeURIComponent(message.user.username)}`}
+                          href={`/profile/${encodeURIComponent(
+                            message.user.username
+                          )}`}
                           className="text-[10px] text-[#B9A6F8] hover:underline"
                         >
                           @{message.user.username}
@@ -367,11 +399,19 @@ export default function GlobalChatPage() {
                         </span>
                       </div>
 
-                      <div className={`rounded-2xl border px-3.5 py-2.5 text-left ${own ? 'border-[#A78BFA]/20 bg-[#A78BFA]/15' : 'border-white/[0.08] bg-white/[0.045]'}`}>
+                      <div
+                        className={`rounded-2xl border px-3.5 py-2.5 text-left ${
+                          own
+                            ? 'border-[#A78BFA]/20 bg-[#A78BFA]/15'
+                            : 'border-white/[0.08] bg-white/[0.045]'
+                        }`}
+                      >
                         {message.replyTo && (
                           <div className="mb-2 rounded-lg border-l-2 border-[#A78BFA]/50 bg-black/15 px-2 py-1 text-[10px] text-white/45">
-                            Membalas {message.replyTo.user.displayName?.trim() || message.replyTo.user.username}:{' '}
-                            {messagePreview(message.replyTo.content)}
+                            Membalas{' '}
+                            {message.replyTo.user.displayName?.trim() ||
+                              message.replyTo.user.username}
+                            : {messagePreview(message.replyTo.content)}
                           </div>
                         )}
 
@@ -413,7 +453,8 @@ export default function GlobalChatPage() {
           {replyTo && (
             <div className="mb-2 flex items-center justify-between rounded-xl border border-[#A78BFA]/15 bg-[#A78BFA]/[0.07] px-3 py-2 text-xs text-white/55">
               <span className="truncate">
-                Membalas {nameOf(replyTo.user)}: {messagePreview(replyTo.content)}
+                Membalas {nameOf(replyTo.user)}:{' '}
+                {messagePreview(replyTo.content)}
               </span>
               <button
                 type="button"
@@ -428,7 +469,9 @@ export default function GlobalChatPage() {
           {showStickers && (
             <div className="mb-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-semibold text-white/60">Sticker</span>
+                <span className="text-xs font-semibold text-white/60">
+                  Sticker
+                </span>
                 <button
                   type="button"
                   onClick={() => setShowStickers(false)}
@@ -438,7 +481,11 @@ export default function GlobalChatPage() {
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <StickerPicker onSelect={sendSticker} disabled={!community || sending} />
+
+              <StickerPicker
+                onSelect={sendSticker}
+                disabled={!community || sending}
+              />
             </div>
           )}
 
@@ -463,7 +510,9 @@ export default function GlobalChatPage() {
               onChange={event => setContent(event.target.value)}
               maxLength={3000}
               rows={1}
-              placeholder={community ? 'Tulis pesan...' : 'Global Chat belum tersedia'}
+              placeholder={
+                community ? 'Tulis pesan...' : 'Global Chat belum tersedia'
+              }
               disabled={!community || sending}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey) {
