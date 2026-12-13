@@ -22,6 +22,10 @@ type Post = {
   createdAt: string
   isLiked: boolean
   isBookmarked: boolean
+  sharingGiveaway: {
+    id: string
+    status: string
+  } | null
   _count: {
     likes: number
     comments: number
@@ -223,6 +227,9 @@ export default function PostsPage() {
           <div className="space-y-4">
             {posts.map((post) => {
               const isGiveaway = post.type === 'SHOP_SHARE'
+              const giveawayUrl = post.sharingGiveaway?.id
+                ? `/discover/sharing/${post.sharingGiveaway.id}`
+                : '/discover/sharing'
 
               return (
                 <article
@@ -272,7 +279,7 @@ export default function PostsPage() {
                       </div>
 
                       <Link
-                        href="/discover/sharing"
+                        href={giveawayUrl}
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-200/[0.1] px-2.5 py-2 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-200/[0.16]"
                       >
                         Lihat
