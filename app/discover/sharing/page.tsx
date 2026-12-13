@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Package,
   History,
+  Settings,
 } from 'lucide-react'
 
 type Giveaway = {
@@ -23,6 +24,7 @@ type Giveaway = {
   selectedCount: number
   isClaimed: boolean
   myClaimStatus: string | null
+  isMine: boolean
   creator: {
     id: string
     username: string
@@ -359,26 +361,42 @@ export default function SharingPage() {
                         ).toLocaleDateString('id-ID')}
                       </div>
 
-                      {claimLabel ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200/15 bg-sky-200/[0.07] px-3 py-2.5 text-xs font-medium text-sky-200">
-                          <CheckCircle2 size={14} />
-                          {claimLabel}
-                        </span>
-                      ) : (
-                        <button
-                          onClick={() => claimGiveaway(giveaway.id)}
-                          disabled={
-                            busyId === giveaway.id || isFull
-                          }
-                          className="rounded-xl bg-sky-300 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          {busyId === giveaway.id
-                            ? 'Memproses...'
-                            : isFull
-                              ? 'Klaim penuh'
-                              : 'Claim'}
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {giveaway.isMine && (
+                          <Link
+                            href={`/discover/sharing/${giveaway.id}/manage`}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200/20 bg-sky-200/[0.08] px-3 py-2.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-200/[0.14]"
+                          >
+                            <Settings size={14} />
+                            Kelola
+                          </Link>
+                        )}
+
+                        {claimLabel ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200/15 bg-sky-200/[0.07] px-3 py-2.5 text-xs font-medium text-sky-200">
+                            <CheckCircle2 size={14} />
+                            {claimLabel}
+                          </span>
+                        ) : giveaway.isMine ? (
+                          <span className="rounded-xl border border-white/10 px-3 py-2.5 text-xs text-white/40">
+                            Giveaway milikmu
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => claimGiveaway(giveaway.id)}
+                            disabled={
+                              busyId === giveaway.id || isFull
+                            }
+                            className="rounded-xl bg-sky-300 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {busyId === giveaway.id
+                              ? 'Memproses...'
+                              : isFull
+                                ? 'Klaim penuh'
+                                : 'Claim'}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {giveaway.postId && (
