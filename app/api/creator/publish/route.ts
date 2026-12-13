@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 import { z } from 'zod'
 
 const publishSchema = z.object({
@@ -28,6 +29,48 @@ async function getCurrentUserRoles(userId: string) {
   ]))
 }
 
+async function notifyFollowers(
+  creatorId: string,
+  type: 'NEW_SERIES' | 'NEW_CHAPTER',
+  title: string,
+  message: string,
+  data: { seriesId: string; chapterId?: string }
+) {
+  const followers = await prisma.follow.findMany({
+    where: { followingId: creatorId },
+    select: { followerId: true },
+  })
+
+  if (followers.length === 0) return
+
+  const eligibleFollowers = await Promise.all(
+    followers.map(async (follow) => {
+      const allowed = await shouldSendNotification(
+        follow.followerId,
+        type
+      )
+
+      return allowed ? follow.followerId : null
+    })
+  )
+
+  const recipientIds = eligibleFollowers.filter(
+    (id): id is string => id !== null
+  )
+
+  if (recipientIds.length === 0) return
+
+  await prisma.notification.createMany({
+    data: recipientIds.map((userId) => ({
+      userId,
+      type,
+      title,
+      message,
+      data,
+    })),
+  })
+}
+
 export async function PUT(req: Request) {
   try {
     const session = await getServerSession(authOptions)
@@ -51,6 +94,7 @@ export async function PUT(req: Request) {
     const canPublish = roles.some((role) =>
       ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
     )
+
     const canManageAll = roles.some((role) =>
       ['ADMIN', 'FOUNDER'].includes(role)
     )
@@ -97,22 +141,13 @@ export async function PUT(req: Request) {
       })
 
       if (validated.published) {
-        const followers = await prisma.follow.findMany({
-          where: { followingId: session.user.id },
-          include: { follower: true },
-        })
-
-        for (const follow of followers) {
-          await prisma.notification.create({
-            data: {
-              userId: follow.followerId,
-              type: 'NEW_SERIES',
-              title: 'Series Baru',
-              message: `${session.user.username} telah mempublikasikan series baru: ${series.title}`,
-              data: { seriesId: series.id },
-            },
-          })
-        }
+        await notifyFollowers(
+          session.user.id,
+          'NEW_SERIES',
+          'Series Baru',
+          `${session.user.username ?? 'Creator'} telah mempublikasikan series baru: ${series.title}`,
+          { seriesId: series.id }
+        )
       }
     }
 
@@ -142,22 +177,16 @@ export async function PUT(req: Request) {
       })
 
       if (validated.published) {
-        const followers = await prisma.follow.findMany({
-          where: { followingId: session.user.id },
-          include: { follower: true },
-        })
-
-        for (const follow of followers) {
-          await prisma.notification.create({
-            data: {
-              userId: follow.followerId,
-              type: 'NEW_CHAPTER',
-              title: 'Chapter Baru',
-              message: `Chapter baru ${chapter.chapterNumber} dari ${chapter.series.title} telah dipublikasikan`,
-              data: { seriesId: chapter.seriesId, chapterId: chapter.id },
-            },
-          })
-        }
+        await notifyFollowers(
+          session.user.id,
+          'NEW_CHAPTER',
+          'Chapter Baru',
+          `Chapter baru ${chapter.chapterNumber} dari ${chapter.series.title} telah dipublikasikan`,
+          {
+            seriesId: chapter.seriesId,
+            chapterId: chapter.id,
+          }
+        )
       }
     }
 
@@ -172,6 +201,8 @@ export async function PUT(req: Request) {
         { status: 400 }
       )
     }
+
+    console.error('CREATOR_PUBLISH_ERROR:', error)
 
     return NextResponse.json(
       { success: false, message: 'Internal server error' },
