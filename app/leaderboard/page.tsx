@@ -34,6 +34,7 @@ export default function LeaderboardPage() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -78,7 +79,11 @@ export default function LeaderboardPage() {
     void loadLeaderboard()
 
     return () => controller.abort()
-  }, [category])
+  }, [category, reloadKey])
+
+  const refresh = () => {
+    setReloadKey((value) => value + 1)
+  }
 
   return (
     <main className="min-h-screen bg-[#05070a] px-4 pb-12 pt-[88px] text-white md:px-6 md:pt-[96px]">
@@ -145,10 +150,14 @@ export default function LeaderboardPage() {
 
           <button
             type="button"
-            onClick={() => setCategory((current) => current)}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-[10px] text-white/50"
+            onClick={refresh}
+            disabled={loading}
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-[10px] text-white/50 transition hover:bg-white/5 disabled:opacity-40"
           >
-            <RefreshCw size={12} />
+            <RefreshCw
+              size={12}
+              className={loading ? 'animate-spin' : ''}
+            />
             Perbarui
           </button>
         </div>
@@ -170,10 +179,7 @@ export default function LeaderboardPage() {
             </p>
             <button
               type="button"
-              onClick={() => {
-                setCategory('')
-                requestAnimationFrame(() => setCategory('reader'))
-              }}
+              onClick={refresh}
               className="mt-5 rounded-lg bg-violet-400 px-4 py-2 text-xs font-semibold text-black"
             >
               Coba lagi
