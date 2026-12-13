@@ -1,0 +1,191 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+import { z } from 'zod'
+
+const userSelect = {
+  id: true,
+  username: true,
+  displayName: true,
+  avatar: true,
+  role: true,
+  level: true,
+}
+
+const createPostSchema = z.object({
+  content: z.string().max(5000).optional().nullable(),
+  mediaUrls: z.array(z.string().url()).max(10).optional().default([]),
+  type: z.enum(['TEXT', 'IMAGE', 'MIXED']).optional(),
+  visibility: z.enum(['PUBLIC', 'FOLLOWERS', 'PRIVATE']).optional(),
+})
+
+export async function GET(req: Request) {
+  try {
+    const session = await getServerSession(authOptions)
+    const { searchParams } = new URL(req.url)
+    const feed = searchParams.get('feed') || 'for-you'
+    const limit = Math.min(
+      Math.max(Number(searchParams.get('limit')) || 20, 1),
+      40
+    )
+
+    const following = session?.user?.id
+      ? await prisma.follow.findMany({
+          where: { followerId: session.user.id },
+          select: { followingId: true },
+        })
+      : []
+
+    const followingIds = following.map((item) => item.followingId)
+
+    const visibilityFilter = session?.user?.id
+      ? {
+          OR: [
+            { visibility: 'PUBLIC' as const },
+            { userId: session.user.id },
+            {
+              visibility: 'FOLLOWERS' as const,
+              userId: { in: followingIds },
+            },
+          ],
+        }
+      : { visibility: 'PUBLIC' as const }
+
+    const where = {
+      ...visibilityFilter,
+      ...(feed === 'following'
+        ? { userId: { in: followingIds } }
+        : {}),
+    }
+
+    const posts = await prisma.post.findMany({
+      where,
+      take: limit,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: userSelect },
+        _count: {
+          select: {
+            likes: true,
+            comments: true,
+          },
+        },
+        ...(session?.user?.id
+          ? {
+              likes: {
+                where: { userId: session.user.id },
+                select: { id: true },
+              },
+              bookmarks: {
+                where: { userId: session.user.id },
+                select: { id: true },
+              },
+            }
+          : {}),
+      },
+    })
+
+    return NextResponse.json({
+      success: true,
+      posts: posts.map((post) => ({
+        ...post,
+        isLiked: 'likes' in post ? post.likes.length > 0 : false,
+        isBookmarked:
+          'bookmarks' in post ? post.bookmarks.length > 0 : false,
+      })),
+    })
+  } catch (error) {
+    console.error('GET POSTS ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal mengambil postingan' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        { status: 401 }
+      )
+    }
+
+    const body = await req.json()
+    const data = createPostSchema.parse(body)
+    const content = data.content?.trim() || null
+    const mediaUrls = data.mediaUrls
+
+    if (!content && mediaUrls.length === 0) {
+      return NextResponse.json(
+        { success: false, message: 'Isi tulisan atau tambahkan gambar' },
+        { status: 400 }
+      )
+    }
+
+    const type =
+      data.type ||
+      (content && mediaUrls.length
+        ? 'MIXED'
+        : mediaUrls.length
+          ? 'IMAGE'
+          : 'TEXT')
+
+    if (type === 'TEXT' && !content) {
+      return NextResponse.json(
+        { success: false, message: 'Tulisan tidak boleh kosong' },
+        { status: 400 }
+      )
+    }
+
+    if (type === 'IMAGE' && mediaUrls.length === 0) {
+      return NextResponse.json(
+        { success: false, message: 'Tambahkan gambar terlebih dahulu' },
+        { status: 400 }
+      )
+    }
+
+    const post = await prisma.post.create({
+      data: {
+        userId: session.user.id,
+        content,
+        mediaUrls,
+        type,
+        visibility: data.visibility || 'PUBLIC',
+      },
+      include: {
+        user: { select: userSelect },
+        _count: {
+          select: { likes: true, comments: true },
+        },
+      },
+    })
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Postingan berhasil dibuat',
+        post,
+      },
+      { status: 201 }
+    )
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json(
+        { success: false, message: 'Data postingan tidak valid' },
+        { status: 400 }
+      )
+    }
+
+    console.error('CREATE POST ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal membuat postingan' },
+      { status: 500 }
+    )
+  }
+}
