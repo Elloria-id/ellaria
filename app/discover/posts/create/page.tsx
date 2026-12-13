@@ -1,0 +1,359 @@
+
+'use client'
+
+import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import {
+  ArrowLeft,
+  ImagePlus,
+  X,
+  Globe,
+  Users,
+  Lock,
+  Send,
+} from 'lucide-react'
+
+type Visibility = 'PUBLIC' | 'FOLLOWERS' | 'PRIVATE'
+
+type PreviewImage = {
+  id: string
+  file: File
+  preview: string
+}
+
+const MAX_IMAGES = 10
+const MAX_SIZE = 5 * 1024 * 1024
+
+export default function CreatePostPage() {
+  const router = useRouter()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const [content, setContent] = useState('')
+  const [visibility, setVisibility] =
+    useState<Visibility>('PUBLIC')
+  const [images, setImages] = useState<PreviewImage[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  function addImages(files: FileList | null) {
+    if (!files) return
+
+    setError('')
+
+    const selected = Array.from(files)
+    const remaining = MAX_IMAGES - images.length
+
+    if (remaining <= 0) {
+      setError('Maksimal 10 gambar per postingan.')
+      return
+    }
+
+    const validImages: PreviewImage[] = []
+
+    for (const file of selected.slice(0, remaining)) {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        setError('Gunakan gambar JPEG, PNG, atau WebP.')
+        continue
+      }
+
+      if (file.size > MAX_SIZE) {
+        setError(`${file.name} melebihi batas ukuran 5MB.`)
+        continue
+      }
+
+      validImages.push({
+        id: `${file.name}-${file.lastModified}-${Math.random()}`,
+        file,
+        preview: URL.createObjectURL(file),
+      })
+    }
+
+    setImages((current) => [...current, ...validImages])
+
+    if (selected.length > remaining) {
+      setError('Sebagian gambar tidak ditambahkan karena batas maksimal 10.')
+    }
+  }
+
+  function removeImage(id: string) {
+    setImages((current) => {
+      const target = current.find((item) => item.id === id)
+
+      if (target) URL.revokeObjectURL(target.preview)
+
+      return current.filter((item) => item.id !== id)
+    })
+  }
+
+  async function uploadImage(file: File): Promise<string> {
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          resolve(reader.result)
+        } else {
+          reject(new Error('Gagal membaca gambar.'))
+        }
+      }
+
+      reader.onerror = () => reject(new Error('Gagal membaca gambar.'))
+      reader.readAsDataURL(file)
+    })
+
+    const response = await fetch('/api/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file: base64,
+        fileName: file.name,
+        mimeType: file.type,
+        folder: 'posts',
+      }),
+    })
+
+    const data = await response.json()
+
+    if (!response.ok || !data.success || !data.data?.url) {
+      throw new Error(data.message || 'Gagal mengunggah gambar.')
+    }
+
+    return data.data.url
+  }
+
+  async function submitPost() {
+    if (loading) return
+
+    if (!content.trim() && images.length === 0) {
+      setError('Tulis sesuatu atau tambahkan gambar terlebih dahulu.')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+
+    try {
+      const mediaUrls: string[] = []
+
+      for (const image of images) {
+        mediaUrls.push(await uploadImage(image.file))
+      }
+
+      const type =
+        content.trim() && mediaUrls.length
+          ? 'MIXED'
+          : mediaUrls.length
+            ? 'IMAGE'
+            : 'TEXT'
+
+      const response = await fetch('/api/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: content.trim() || null,
+          mediaUrls,
+          type,
+          visibility,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Gagal membuat postingan.')
+      }
+
+      images.forEach((image) => URL.revokeObjectURL(image.preview))
+      router.replace(`/discover/posts/${data.post.id}`)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const visibilityOptions = [
+    {
+      value: 'PUBLIC' as const,
+      label: 'Publik',
+      description: 'Semua orang dapat melihat',
+      icon: Globe,
+    },
+    {
+      value: 'FOLLOWERS' as const,
+      label: 'Pengikut',
+      description: 'Hanya pengikut yang dapat melihat',
+      icon: Users,
+    },
+    {
+      value: 'PRIVATE' as const,
+      label: 'Pribadi',
+      description: 'Hanya kamu yang dapat melihat',
+      icon: Lock,
+    },
+  ]
+
+  return (
+    <main className="min-h-screen bg-[#111b29] px-4 pb-24 pt-24 text-white sm:px-6">
+      <div className="mx-auto max-w-2xl">
+        <header className="mb-6 flex items-center gap-3">
+          <Link
+            href="/discover/posts"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 text-white/70"
+            aria-label="Kembali"
+          >
+            <ArrowLeft size={19} />
+          </Link>
+
+          <div>
+            <h1 className="text-xl font-bold">Buat postingan</h1>
+            <p className="text-xs text-white/40">
+              Bagikan sesuatu dengan komunitas Ellaria.
+            </p>
+          </div>
+        </header>
+
+        <section className="rounded-2xl border border-white/10 bg-[#192638] p-4 sm:p-5">
+          <textarea
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+            placeholder="Apa yang ingin kamu bagikan?"
+            maxLength={5000}
+            rows={7}
+            className="w-full resize-y bg-transparent text-sm leading-7 text-white outline-none placeholder:text-white/30"
+          />
+
+          <div className="mt-2 flex justify-end text-[11px] text-white/35">
+            {content.length}/5000
+          </div>
+
+          {images.length > 0 && (
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {images.map((image) => (
+                <div
+                  key={image.id}
+                  className="relative aspect-square overflow-hidden rounded-xl bg-black/20"
+                >
+                  <img
+                    src={image.preview}
+                    alt="Pratinjau gambar"
+                    className="h-full w-full object-cover"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => removeImage(image.id)}
+                    disabled={loading}
+                    className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white"
+                    aria-label="Hapus gambar"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-4 flex items-center justify-between border-t border-white/[0.08] pt-4">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loading || images.length >= MAX_IMAGES}
+              className="flex items-center gap-2 rounded-xl border border-sky-300/20 bg-sky-300/[0.08] px-3 py-2.5 text-xs font-medium text-sky-200 disabled:opacity-40"
+            >
+              <ImagePlus size={17} />
+              Tambah gambar
+            </button>
+
+            <span className="text-[11px] text-white/40">
+              {images.length}/{MAX_IMAGES} gambar
+            </span>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              hidden
+              onChange={(event) => {
+                addImages(event.target.files)
+                event.target.value = ''
+              }}
+            />
+          </div>
+        </section>
+
+        <section className="mt-5">
+          <h2 className="mb-3 text-sm font-semibold">
+            Siapa yang dapat melihat?
+          </h2>
+
+          <div className="space-y-2">
+            {visibilityOptions.map((option) => {
+              const Icon = option.icon
+              const active = visibility === option.value
+
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setVisibility(option.value)}
+                  disabled={loading}
+                  className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${
+                    active
+                      ? 'border-sky-300/50 bg-sky-300/[0.08]'
+                      : 'border-white/10 bg-white/[0.025]'
+                  }`}
+                >
+                  <Icon
+                    size={19}
+                    className={active ? 'text-sky-200' : 'text-white/45'}
+                  />
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{option.label}</p>
+                    <p className="mt-0.5 text-xs text-white/40">
+                      {option.description}
+                    </p>
+                  </div>
+
+                  <div
+                    className={`h-4 w-4 rounded-full border ${
+                      active
+                        ? 'border-sky-300 bg-sky-300'
+                        : 'border-white/30'
+                    }`}
+                  />
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        {error && (
+          <p className="mt-4 rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-xs text-red-200">
+            {error}
+          </p>
+        )}
+
+        <button
+          type="button"
+          onClick={submitPost}
+          disabled={loading || (!content.trim() && images.length === 0)}
+          className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-sky-300 px-4 py-3.5 text-sm font-semibold text-slate-950 disabled:opacity-40"
+        >
+          <Send size={17} />
+          {loading ? 'Mengunggah dan menerbitkan...' : 'Terbitkan postingan'}
+        </button>
+
+        <p className="mt-3 text-center text-[11px] text-white/35">
+          Gambar maksimal 5MB per file. Format JPEG, PNG, atau WebP.
+        </p>
+      </div>
+    </main>
+  )
+}
+    
