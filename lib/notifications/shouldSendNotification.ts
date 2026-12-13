@@ -1,3 +1,4 @@
+
 import { prisma } from '@/lib/db/prisma'
 
 const CATEGORY_BY_TYPE: Record<string, string> = {
@@ -16,6 +17,7 @@ const CATEGORY_BY_TYPE: Record<string, string> = {
   MISSION_COMPLETED: 'rankingsAchievements',
   ANNOUNCEMENT: 'announcements',
   SYSTEM: 'announcements',
+  TOPUP_COMPLETED: 'shopTransactions',
 }
 
 export async function shouldSendNotification(
