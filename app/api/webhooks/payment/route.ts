@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { addCoinsInTransaction } from '@/lib/coins/wallet.service'
 import { tripayProvider } from '@/lib/payments/Tripay'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 
 export async function POST(req: Request) {
   try {
@@ -38,9 +39,7 @@ export async function POST(req: Request) {
 
     const payments = await prisma.payment.findMany({
       where: { status: 'PENDING' },
-      include: {
-        package: true,
-      },
+      include: { package: true },
     })
 
     const payment = payments.find((item) => {
@@ -61,14 +60,13 @@ export async function POST(req: Request) {
 
     if (!payment) {
       return NextResponse.json(
-        { success: false, message: 'Payment tidak ditemukan' },
+        { success: false, message: 'Payment tidak ditemukan atau sudah diproses' },
         { status: 404 }
       )
     }
 
     if (status === 'PAID') {
       const credited = await prisma.$transaction(async (tx) => {
-        // Atomic status transition: only one callback can claim this payment.
         const updated = await tx.payment.updateMany({
           where: {
             id: payment.id,
@@ -86,11 +84,8 @@ export async function POST(req: Request) {
           },
         })
 
-        if (updated.count !== 1) {
-          return false
-        }
+        if (updated.count !== 1) return false
 
-        // Credit coins in the same transaction as the payment status.
         await addCoinsInTransaction(
           tx,
           payment.userId,
@@ -102,6 +97,36 @@ export async function POST(req: Request) {
 
         return true
       })
+
+      if (credited) {
+        try {
+          const shouldNotify = await shouldSendNotification(
+            payment.userId,
+            'TOPUP_COMPLETED'
+          )
+
+          if (shouldNotify) {
+            await prisma.notification.create({
+              data: {
+                userId: payment.userId,
+                type: 'TOPUP_COMPLETED',
+                title: 'Top Up Berhasil',
+                message: `${payment.package.coins} Ellaria Coins berhasil ditambahkan ke wallet kamu.`,
+                data: {
+                  paymentId: payment.id,
+                  coins: payment.package.coins,
+                  amount: payment.amount,
+                },
+              },
+            })
+          }
+        } catch (notificationError) {
+          console.error(
+            'Top up notification error:',
+            notificationError
+          )
+        }
+      }
 
       return NextResponse.json({
         success: true,
