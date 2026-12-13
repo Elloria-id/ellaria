@@ -63,7 +63,7 @@ export default function Trending({ items = [] }: { items?: TrendingItem[] }) {
                     </div>
                   )}
 
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/20" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
 
                   <span className="absolute left-2 top-2 rounded-lg border border-white/20 bg-slate-900/55 px-2 py-1 text-[9px] font-bold text-white backdrop-blur-xl">
                     #{index + 1}
@@ -93,4 +93,4 @@ export default function Trending({ items = [] }: { items?: TrendingItem[] }) {
     </section>
   )
 }
-      
+    
