@@ -15,6 +15,7 @@ import {
   X,
   Check,
 } from 'lucide-react'
+import ReportButton from '../report-button'
 
 type User = {
   id: string
@@ -394,6 +395,10 @@ export default function PostDetailPage() {
                 </button>
               )}
 
+              {!comment.isOwner && !isEditingThis && (
+                <ReportButton targetType="POST_COMMENT" targetId={comment.id} />
+              )}
+
               {comment.isOwner && !isEditingThis && (
                 <>
                   <button
@@ -495,6 +500,10 @@ export default function PostDetailPage() {
                 @{post.user.username} · {new Date(post.createdAt).toLocaleDateString('id-ID')}
               </p>
             </div>
+
+            {!post.isOwner && (
+              <ReportButton targetType="POST" targetId={post.id} />
+            )}
 
             {post.isOwner && (
               <div className="flex items-center gap-1">
