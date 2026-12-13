@@ -37,7 +37,10 @@ export default function RankingPodium() {
       try {
         const response = await fetch(
           `/api/leaderboard?category=${category}&limit=3`,
-          { cache: 'no-store', signal: controller.signal }
+          {
+            cache: 'no-store',
+            signal: controller.signal,
+          }
         )
 
         const result = await response.json()
@@ -51,11 +54,15 @@ export default function RankingPodium() {
         if (
           error instanceof Error &&
           error.name === 'AbortError'
-        ) return
+        ) {
+          return
+        }
 
         setEntries([])
       } finally {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
       }
     }
 
@@ -74,9 +81,11 @@ export default function RankingPodium() {
             <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-yellow-200/60">
               Ellaria leaderboard
             </p>
+
             <h2 className="mt-1 text-lg font-bold text-white sm:text-xl">
               Ranking
             </h2>
+
             <p className="mt-1 text-[11px] text-white/45">
               Pengguna dengan pencapaian tertinggi.
             </p>
@@ -113,10 +122,15 @@ export default function RankingPodium() {
           </div>
         ) : entries.length === 0 ? (
           <div className="rounded-xl border border-white/10 bg-[#292039]/60 p-8 text-center">
-            <Trophy className="mx-auto mb-2 text-yellow-200/60" size={24} />
+            <Trophy
+              className="mx-auto mb-2 text-yellow-200/60"
+              size={24}
+            />
+
             <p className="text-xs font-semibold text-white/75">
               Ranking belum tersedia
             </p>
+
             <p className="mt-1 text-[11px] text-white/40">
               Data peringkat akan muncul setelah tersedia.
             </p>
@@ -125,7 +139,12 @@ export default function RankingPodium() {
           <div className="flex items-end justify-center gap-2 sm:gap-5">
             {ordered.map((entry, index) => {
               if (!entry) {
-                return <div key={`empty-${index}`} className="w-1/3" />
+                return (
+                  <div
+                    key={`empty-${index}`}
+                    className="w-1/3"
+                  />
+                )
               }
 
               const isFirst = entry.rank === 1
@@ -133,7 +152,7 @@ export default function RankingPodium() {
               return (
                 <Link
                   key={entry.user.id}
-                  href={`/profile/${entry.user.id}`}
+                  href={`/profile/${encodeURIComponent(entry.user.username)}`}
                   className={`flex w-1/3 max-w-[170px] flex-col items-center rounded-xl border px-2 pb-4 pt-4 text-center transition hover:bg-white/[0.04] ${
                     isFirst
                       ? 'min-h-[190px] border-yellow-200/30 bg-yellow-200/[0.06]'
