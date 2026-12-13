@@ -21,6 +21,119 @@ const createPostSchema = z.object({
   visibility: z.enum(['PUBLIC', 'FOLLOWERS', 'PRIVATE']).optional(),
 })
 
+async function notifyMentionedUsers(
+  content: string | null,
+  authorId: string,
+  postId: string,
+  visibility: string
+) {
+  if (!content || visibility === 'PRIVATE') return
+
+  const usernames = Array.from(
+    new Set(
+      Array.from(
+        content.matchAll(/@([a-zA-Z0-9_.]+)/g),
+        (match) => match[1].toLowerCase()
+      )
+    )
+  )
+
+  if (usernames.length === 0) return
+
+  const mentionedUsers = await prisma.user.findMany({
+    where: {
+      username: { in: usernames },
+      isBanned: false,
+      id: { not: authorId },
+    },
+    select: {
+      id: true,
+      username: true,
+    },
+  })
+
+  if (mentionedUsers.length === 0) return
+
+  let recipients = mentionedUsers
+
+  if (visibility === 'FOLLOWERS') {
+    const followers = await prisma.follow.findMany({
+      where: {
+        followingId: authorId,
+        followerId: {
+          in: mentionedUsers.map((user) => user.id),
+        },
+      },
+      select: {
+        followerId: true,
+      },
+    })
+
+    const followerIds = new Set(
+      followers.map((item) => item.followerId)
+    )
+
+    recipients = mentionedUsers.filter((user) =>
+      followerIds.has(user.id)
+    )
+  }
+
+  if (recipients.length === 0) return
+
+  const blocks = await prisma.userBlock.findMany({
+    where: {
+      OR: [
+        {
+          blockerId: authorId,
+          blockedId: {
+            in: recipients.map((user) => user.id),
+          },
+        },
+        {
+          blockedId: authorId,
+          blockerId: {
+            in: recipients.map((user) => user.id),
+          },
+        },
+      ],
+    },
+    select: {
+      blockerId: true,
+      blockedId: true,
+    },
+  })
+
+  const blockedIds = new Set<string>()
+
+  for (const block of blocks) {
+    blockedIds.add(
+      block.blockerId === authorId
+        ? block.blockedId
+        : block.blockerId
+    )
+  }
+
+  const finalRecipients = recipients.filter(
+    (user) => !blockedIds.has(user.id)
+  )
+
+  if (finalRecipients.length === 0) return
+
+  await prisma.notification.createMany({
+    data: finalRecipients.map((user) => ({
+      userId: user.id,
+      type: 'POST_MENTION',
+      title: 'Kamu disebut dalam postingan',
+      message: `@${user.username} disebut dalam sebuah postingan.`,
+      data: {
+        postId,
+        actorId: authorId,
+        username: user.username,
+      },
+    })),
+  })
+}
+
 export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions)
@@ -54,7 +167,9 @@ export async function GET(req: Request) {
         ])
       : [[], []]
 
-    const followingIds = following.map((item) => item.followingId)
+    const followingIds = following.map(
+      (item) => item.followingId
+    )
 
     const blockedUserIds = viewerId
       ? blocks.map((block) =>
@@ -82,7 +197,9 @@ export async function GET(req: Request) {
     ]
 
     if (feed === 'following') {
-      conditions.push({ userId: { in: followingIds } })
+      conditions.push({
+        userId: { in: followingIds },
+      })
     }
 
     const orderBy =
@@ -129,13 +246,19 @@ export async function GET(req: Request) {
         ...post,
         isLiked: 'likes' in post ? post.likes.length > 0 : false,
         isBookmarked:
-          'bookmarks' in post ? post.bookmarks.length > 0 : false,
+          'bookmarks' in post
+            ? post.bookmarks.length > 0
+            : false,
       })),
     })
   } catch (error) {
     console.error('GET POSTS ERROR:', error)
+
     return NextResponse.json(
-      { success: false, message: 'Gagal mengambil postingan' },
+      {
+        success: false,
+        message: 'Gagal mengambil postingan',
+      },
       { status: 500 }
     )
   }
@@ -147,7 +270,10 @@ export async function POST(req: Request) {
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
+        {
+          success: false,
+          message: 'Silakan login terlebih dahulu',
+        },
         { status: 401 }
       )
     }
@@ -159,7 +285,10 @@ export async function POST(req: Request) {
 
     if (!content && mediaUrls.length === 0) {
       return NextResponse.json(
-        { success: false, message: 'Isi tulisan atau tambahkan gambar' },
+        {
+          success: false,
+          message: 'Isi tulisan atau tambahkan gambar',
+        },
         { status: 400 }
       )
     }
@@ -174,17 +303,25 @@ export async function POST(req: Request) {
 
     if (type === 'TEXT' && !content) {
       return NextResponse.json(
-        { success: false, message: 'Tulisan tidak boleh kosong' },
+        {
+          success: false,
+          message: 'Tulisan tidak boleh kosong',
+        },
         { status: 400 }
       )
     }
 
     if (type === 'IMAGE' && mediaUrls.length === 0) {
       return NextResponse.json(
-        { success: false, message: 'Tambahkan gambar terlebih dahulu' },
+        {
+          success: false,
+          message: 'Tambahkan gambar terlebih dahulu',
+        },
         { status: 400 }
       )
     }
+
+    const visibility = data.visibility || 'PUBLIC'
 
     const post = await prisma.post.create({
       data: {
@@ -192,15 +329,32 @@ export async function POST(req: Request) {
         content,
         mediaUrls,
         type,
-        visibility: data.visibility || 'PUBLIC',
+        visibility,
       },
       include: {
         user: { select: userSelect },
         _count: {
-          select: { likes: true, comments: true },
+          select: {
+            likes: true,
+            comments: true,
+          },
         },
       },
     })
+
+    try {
+      await notifyMentionedUsers(
+        content,
+        session.user.id,
+        post.id,
+        visibility
+      )
+    } catch (notificationError) {
+      console.error(
+        'POST MENTION NOTIFICATION ERROR:',
+        notificationError
+      )
+    }
 
     return NextResponse.json(
       {
@@ -213,15 +367,23 @@ export async function POST(req: Request) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { success: false, message: 'Data postingan tidak valid' },
+        {
+          success: false,
+          message: 'Data postingan tidak valid',
+        },
         { status: 400 }
       )
     }
 
     console.error('CREATE POST ERROR:', error)
+
     return NextResponse.json(
-      { success: false, message: 'Gagal membuat postingan' },
+      {
+        success: false,
+        message: 'Gagal membuat postingan',
+      },
       { status: 500 }
     )
   }
 }
+    
