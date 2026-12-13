@@ -2,6 +2,7 @@
 import Announcement from '@/components/home/Announcement'
 import Banner from '@/components/home/Banner'
 import RankingPodium from '@/components/home/RankingPodium'
+import Community from '@/components/home/Community'
 import Trending from '@/components/home/Trending'
 import LatestRelease from '@/components/home/LatestRelease'
 import { prisma } from '@/lib/db/prisma'
@@ -104,9 +105,8 @@ export default async function HomePage() {
       />
 
       <RankingPodium />
-
+      <Community />
       <Trending items={trendingItems} />
-
       <LatestRelease items={latestItems} />
     </div>
   )
