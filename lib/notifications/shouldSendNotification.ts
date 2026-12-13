@@ -13,6 +13,7 @@ const CATEGORY_BY_TYPE: Record<string, string> = {
   BADGE_EARNED: 'rankingsAchievements',
   ACHIEVEMENT: 'rankingsAchievements',
   DAILY_REWARD: 'rankingsAchievements',
+  MISSION_COMPLETED: 'rankingsAchievements',
   ANNOUNCEMENT: 'announcements',
   SYSTEM: 'announcements',
 }
