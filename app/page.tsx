@@ -26,6 +26,7 @@ async function getHomeData() {
           slug: true,
           cover: true,
           type: true,
+          is18Plus: true,
         },
       }),
 
@@ -40,6 +41,7 @@ async function getHomeData() {
           cover: true,
           type: true,
           description: true,
+          is18Plus: true,
         },
       }),
 
@@ -92,6 +94,7 @@ export default async function HomePage() {
     slug: item.slug,
     cover: item.cover || null,
     type: String(item.type),
+    is18Plus: item.is18Plus,
   }))
 
   const newSeriesItems = data.newSeries.map((item) => ({
@@ -101,6 +104,7 @@ export default async function HomePage() {
     cover: item.cover || null,
     type: String(item.type),
     description: item.description || null,
+    is18Plus: item.is18Plus,
   }))
 
   const latestItems = data.latestChapters.map((chapter) => ({
