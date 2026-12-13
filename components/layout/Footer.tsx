@@ -1,108 +1,44 @@
 
-import type { Metadata } from 'next'
-import {
-  Plus_Jakarta_Sans,
-  DM_Serif_Display,
-} from 'next/font/google'
-import './globals.css'
+import Link from 'next/link'
+import { Music2 } from 'lucide-react'
 
-import { Providers } from '@/components/providers/Providers'
-import { Navbar } from '@/components/layout/Navbar'
-import Footer from '@/components/layout/Footer'
-import { BottomNav } from '@/components/layout/BottomNav'
+const TIKTOK_URL = 'https://www.tiktok.com/@itsravynnn'
 
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  variable: '--font-plus-jakarta',
-  display: 'swap',
-})
-
-const dmSerif = DM_Serif_Display({
-  subsets: ['latin'],
-  weight: '400',
-  style: ['normal', 'italic'],
-  variable: '--font-dm-serif',
-  display: 'swap',
-})
-
-export const metadata: Metadata = {
-  title: 'ELLARIA — Manga, Manhwa, Manhua & Community',
-  description:
-    'Discover comics, connect with readers, and build your community on Ellaria.',
-  keywords: [
-    'manga',
-    'manhwa',
-    'manhua',
-    'novel',
-    'comic',
-    'community',
-    'Ellaria',
-  ],
-  authors: [{ name: 'Ellaria' }],
-  openGraph: {
-    title: 'ELLARIA',
-    description: 'Your world of stories and community.',
-    url: 'https://ellaria-nine.vercel.app',
-    siteName: 'ELLARIA',
-    images: [{ url: '/og-image.jpg' }],
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'ELLARIA',
-    description: 'Your world of stories and community.',
-  },
-  robots: {
-    index: true,
-    follow: true,
-  },
-  manifest: '/manifest.json',
-}
-
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export default function Footer() {
   return (
-    <html lang="id" suppressHydrationWarning>
-      <body
-        className={`
-          ${plusJakarta.variable}
-          ${dmSerif.variable}
-          min-h-screen
-          bg-dark-500
-          text-white
-          antialiased
-        `}
-        style={{
-          fontFamily: 'var(--font-plus-jakarta), sans-serif',
-        }}
-      >
-        <Providers>
-          <div className="flex min-h-screen flex-col">
-            <Navbar />
+    <footer className="px-3 pb-3 pt-3 sm:px-4">
+      <div className="liquid-glass mx-auto max-w-7xl rounded-2xl px-4 py-4 text-white/65">
+        <div className="mb-4 text-center">
+          <p className="text-base font-bold tracking-[0.18em] text-white">ELLARIA</p>
+          <p className="mt-1 text-[10px] text-white/45">A place for stories and community.</p>
+        </div>
 
-            <main
-              className="
-                flex-1
-                pt-[68px]
-                pb-[calc(28px+env(safe-area-inset-bottom))]
-                md:pb-0
-              "
-            >
-              {children}
-            </main>
+        <a
+          href={TIKTOK_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] p-3 transition hover:bg-white/[0.1]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-slate-900/50 text-sky-100">
+            <Music2 size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold text-white">Ikuti Ellaria di TikTok</span>
+            <span className="mt-0.5 block text-[10px] text-white/50">Update, pengumuman, dan event terbaru.</span>
+            <span className="mt-1 block text-[10px] text-sky-200">@itsravynnn</span>
+          </span>
+          <span className="rounded-lg border border-sky-200/20 bg-sky-200/10 px-3 py-2 text-[10px] font-semibold text-sky-100">
+            Follow
+          </span>
+        </a>
 
-            <div className="pb-24 md:pb-0">
-              <Footer />
-            </div>
-
-            <BottomNav />
-          </div>
-        </Providers>
-      </body>
-    </html>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-white/10 pt-3 text-[10px]">
+          <span>© {new Date().getFullYear()} Ellaria</span>
+          <Link href="/terms" className="transition hover:text-white">Terms</Link>
+          <Link href="/privacy" className="transition hover:text-white">Privacy</Link>
+        </div>
+      </div>
+    </footer>
   )
 }
     
