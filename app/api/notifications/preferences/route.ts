@@ -44,67 +44,46 @@ function json(body: Record<string, unknown>, status = 200) {
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value)
-  )
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function isTime(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
-  )
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
 }
 
 function normalizePreferences(value: unknown): Preferences | null {
   if (!isObject(value)) return null
 
-  const categories = value.categories
-  const dnd = value.doNotDisturb
+  const categories = isObject(value.categories) ? value.categories : {}
+  const dnd = isObject(value.doNotDisturb) ? value.doNotDisturb : {}
 
-  if (!isObject(categories) || !isObject(dnd)) return null
-
-  const categoryKeys = Object.keys(DEFAULT_PREFERENCES.categories)
-
-  for (const key of categoryKeys) {
-    if (typeof categories[key] !== 'boolean') return null
-  }
-
-  if (
-    typeof value.enabled !== 'boolean' ||
-    typeof value.sound !== 'boolean' ||
-    typeof value.vibration !== 'boolean' ||
-    typeof value.hideContent !== 'boolean' ||
-    typeof dnd.enabled !== 'boolean' ||
-    !isTime(dnd.start) ||
-    !isTime(dnd.end)
-  ) {
-    return null
-  }
+  const readBoolean = (input: unknown, fallback: boolean) =>
+    typeof input === 'boolean' ? input : fallback
 
   return {
-    enabled: value.enabled,
+    enabled: readBoolean(value.enabled, DEFAULT_PREFERENCES.enabled),
+
     categories: {
-      privateMessages: categories.privateMessages as boolean,
-      groupMessages: categories.groupMessages as boolean,
-      latestPosts: categories.latestPosts as boolean,
-      commentsReplies: categories.commentsReplies as boolean,
-      communityActivity: categories.communityActivity as boolean,
-      comicUpdates: categories.comicUpdates as boolean,
-      announcements: categories.announcements as boolean,
-      rankingsAchievements: categories.rankingsAchievements as boolean,
-      shopTransactions: categories.shopTransactions as boolean,
+      privateMessages: readBoolean(categories.privateMessages, false),
+      groupMessages: readBoolean(categories.groupMessages, false),
+      latestPosts: readBoolean(categories.latestPosts, false),
+      commentsReplies: readBoolean(categories.commentsReplies, false),
+      communityActivity: readBoolean(categories.communityActivity, false),
+      comicUpdates: readBoolean(categories.comicUpdates, false),
+      announcements: readBoolean(categories.announcements, false),
+      rankingsAchievements: readBoolean(categories.rankingsAchievements, false),
+      shopTransactions: readBoolean(categories.shopTransactions, false),
     },
+
     doNotDisturb: {
-      enabled: dnd.enabled,
-      start: dnd.start,
-      end: dnd.end,
+      enabled: readBoolean(dnd.enabled, false),
+      start: isTime(dnd.start) ? dnd.start : '22:00',
+      end: isTime(dnd.end) ? dnd.end : '07:00',
     },
-    sound: value.sound,
-    vibration: value.vibration,
-    hideContent: value.hideContent,
+
+    sound: readBoolean(value.sound, false),
+    vibration: readBoolean(value.vibration, false),
+    hideContent: readBoolean(value.hideContent, true),
   }
 }
 
