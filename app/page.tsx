@@ -1,4 +1,3 @@
-
 import Announcement from '@/components/home/Announcement'
 import Banner from '@/components/home/Banner'
 import RankingPodium from '@/components/home/RankingPodium'
@@ -13,17 +12,10 @@ export const dynamic = 'force-dynamic'
 async function getHomeData() {
   try {
     const [
-      banners,
       trendingSeries,
       newSeries,
       latestChapters,
     ] = await Promise.all([
-      prisma.banner.findMany({
-        where: { isActive: true },
-        orderBy: { order: 'asc' },
-        take: 10,
-      }),
-
       prisma.series.findMany({
         where: { published: true },
         orderBy: [
@@ -78,7 +70,6 @@ async function getHomeData() {
     ])
 
     return {
-      banners,
       trendingSeries,
       newSeries,
       latestChapters,
@@ -87,7 +78,6 @@ async function getHomeData() {
     console.error('HOME DATA ERROR:', error)
 
     return {
-      banners: [],
       trendingSeries: [],
       newSeries: [],
       latestChapters: [],
@@ -129,14 +119,7 @@ export default async function HomePage() {
     <div className="min-h-screen bg-[#171321] text-white">
       <Announcement />
 
-      <Banner
-        items={data.banners.map((item) => ({
-          id: item.id,
-          title: item.title ?? '',
-          image: item.image,
-          link: item.link ?? undefined,
-        }))}
-      />
+      <Banner />
 
       <RankingPodium />
       <Community />
