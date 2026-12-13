@@ -1,3 +1,4 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
@@ -5,10 +6,25 @@ import { prisma } from '@/lib/db/prisma'
 import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 import { z } from 'zod'
 
+const stickerIds = [
+  'hello',
+  'thanks',
+  'sorry',
+  'love',
+  'laugh',
+  'wow',
+  'sad',
+  'congrats',
+] as const
+
 const messageSchema = z.object({
-  content: z.string().min(1).max(3000),
+  content: z.string().max(3000).optional(),
+  stickerId: z.enum(stickerIds).optional(),
   replyToId: z.string().optional(),
-})
+}).refine(
+  data => Boolean(data.content?.trim()) !== Boolean(data.stickerId),
+  { message: 'Pesan harus berupa teks atau satu sticker.' }
+)
 
 type Params = {
   params: {
@@ -25,10 +41,7 @@ const messageUserSelect = {
   level: true,
 }
 
-export async function GET(
-  req: Request,
-  { params }: Params
-) {
+export async function GET(req: Request, { params }: Params) {
   try {
     const session = await getServerSession(authOptions)
 
@@ -56,7 +69,6 @@ export async function GET(
     }
 
     const { searchParams } = new URL(req.url)
-
     const limit = Math.min(
       Math.max(Number(searchParams.get('limit')) || 50, 1),
       100
@@ -82,10 +94,7 @@ export async function GET(
       take: limit,
     })
 
-    return NextResponse.json({
-      success: true,
-      messages,
-    })
+    return NextResponse.json({ success: true, messages })
   } catch (error) {
     console.error('GET COMMUNITY MESSAGES ERROR:', error)
 
@@ -96,10 +105,7 @@ export async function GET(
   }
 }
 
-export async function POST(
-  req: Request,
-  { params }: Params
-) {
+export async function POST(req: Request, { params }: Params) {
   try {
     const session = await getServerSession(authOptions)
 
@@ -145,11 +151,15 @@ export async function POST(
       }
     }
 
+    const messageContent = data.stickerId
+      ? `[sticker:${data.stickerId}]`
+      : data.content!.trim()
+
     const message = await prisma.chatMessage.create({
       data: {
         communityId: params.id,
         userId: session.user.id,
-        content: data.content,
+        content: messageContent,
         replyToId: data.replyToId,
       },
       include: {
@@ -163,13 +173,11 @@ export async function POST(
           communityId: params.id,
           userId: { not: session.user.id },
         },
-        select: {
-          userId: true,
-        },
+        select: { userId: true },
       })
 
       const eligibleMembers = await Promise.all(
-        members.map(async (member) => {
+        members.map(async member => {
           const allowed = await shouldSendNotification(
             member.userId,
             'COMMUNITY_MESSAGE'
@@ -185,7 +193,7 @@ export async function POST(
 
       if (recipientIds.length > 0) {
         await prisma.notification.createMany({
-          data: recipientIds.map((userId) => ({
+          data: recipientIds.map(userId => ({
             userId,
             type: 'COMMUNITY_MESSAGE',
             title: 'Pesan baru di komunitas',
@@ -208,7 +216,7 @@ export async function POST(
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { success: false, message: 'Isi pesan tidak valid' },
+        { success: false, message: 'Isi pesan atau sticker tidak valid' },
         { status: 400 }
       )
     }
