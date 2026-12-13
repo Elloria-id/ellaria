@@ -47,7 +47,12 @@ function normalizeNotifications(payload: unknown): NotificationItem[] {
 }
 
 function getNotificationHref(item: NotificationItem): string | null {
-  if (item.type !== 'POST_MENTION') return null
+  if (
+    item.type !== 'POST_MENTION' &&
+    item.type !== 'POST_SHARE'
+  ) {
+    return null
+  }
 
   if (
     !item.data ||
@@ -67,7 +72,9 @@ function getNotificationHref(item: NotificationItem): string | null {
 function formatDate(value: string): string {
   const date = new Date(value)
 
-  if (Number.isNaN(date.getTime())) return 'Tanggal tidak diketahui'
+  if (Number.isNaN(date.getTime())) {
+    return 'Tanggal tidak diketahui'
+  }
 
   return new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
@@ -108,7 +115,7 @@ export default function NotificationsPage() {
       let payload: NotificationsResponse | null = null
 
       try {
-        payload = (await response.json()) as NotificationsResponse
+        payload = await response.json()
       } catch {
         payload = null
       }
@@ -129,7 +136,10 @@ export default function NotificationsPage() {
         return
       }
 
-      setNotifications(normalizeNotifications(payload?.notifications))
+      setNotifications(
+        normalizeNotifications(payload?.notifications)
+      )
+
       setUnreadCount(
         typeof payload?.unreadCount === 'number'
           ? Math.max(0, payload.unreadCount)
@@ -186,7 +196,8 @@ export default function NotificationsPage() {
         setFeedback({
           type: 'error',
           message:
-            payload?.message || 'Gagal menandai notifikasi sebagai dibaca.',
+            payload?.message ||
+            'Gagal menandai notifikasi sebagai dibaca.',
         })
         return
       }
@@ -238,7 +249,8 @@ export default function NotificationsPage() {
       if (!response.ok || payload?.success === false) {
         setFeedback({
           type: 'error',
-          message: payload?.message || 'Gagal menandai semua notifikasi.',
+          message:
+            payload?.message || 'Gagal menandai semua notifikasi.',
         })
         return
       }
@@ -246,6 +258,7 @@ export default function NotificationsPage() {
       setNotifications((previous) =>
         previous.map((item) => ({ ...item, isRead: true }))
       )
+
       setUnreadCount(0)
       setFeedback({
         type: 'success',
