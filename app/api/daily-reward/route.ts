@@ -127,10 +127,8 @@ export async function GET() {
     })
 
     if (existingClaim) {
-      const streak = await getStreak(
-        session.user.id,
-        getPreviousDate(today)
-      )
+      // Include today's claim when calculating the current streak.
+      const streak = await getStreak(session.user.id, today)
 
       return NextResponse.json({
         success: true,
