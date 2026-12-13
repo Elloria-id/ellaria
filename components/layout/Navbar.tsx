@@ -112,7 +112,6 @@ export function Navbar() {
       `}
     >
       <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-3 px-4">
-
         <Link
           href="/"
           onClick={closeMenus}
@@ -154,7 +153,6 @@ export function Navbar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
-
           <Link
             href="/search"
             onClick={closeMenus}
@@ -194,12 +192,12 @@ export function Navbar() {
                 aria-expanded={profileOpen}
                 className="flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-1.5 transition hover:border-violet-300/30"
               >
-                <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-lg bg-violet-400/15">
+                <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border-2 border-violet-300/40 bg-violet-400/15">
                   {session.user?.avatar ? (
                     <img
                       src={session.user.avatar}
                       alt="Avatar"
-                      className="h-full w-full object-cover"
+                      className="h-full w-full rounded-full object-cover"
                     />
                   ) : (
                     <User size={16} className="text-violet-200" />
@@ -223,8 +221,17 @@ export function Navbar() {
                     </p>
                   </div>
 
-                  <DropdownLink href="/profile" label="My Profile" icon={<User size={17} />} />
-                  <DropdownLink href="/settings" label="Settings" icon={<Settings size={17} />} />
+                  <DropdownLink
+                    href="/profile"
+                    label="My Profile"
+                    icon={<User size={17} />}
+                  />
+
+                  <DropdownLink
+                    href="/settings"
+                    label="Settings"
+                    icon={<Settings size={17} />}
+                  />
 
                   <button
                     onClick={() => {
