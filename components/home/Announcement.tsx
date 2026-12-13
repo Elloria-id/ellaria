@@ -22,10 +22,11 @@ export default function Announcement() {
   const [error, setError] = useState(false)
   const [visible, setVisible] = useState(true)
 
-  const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Browser timer menggunakan number, bukan NodeJS.Timeout.
+  const transitionTimer = useRef<number | null>(null)
 
   function clearTransition() {
-    if (transitionTimer.current) {
+    if (transitionTimer.current !== null) {
       window.clearTimeout(transitionTimer.current)
       transitionTimer.current = null
     }
