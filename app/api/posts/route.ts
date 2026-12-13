@@ -24,6 +24,8 @@ const createPostSchema = z.object({
 export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions)
+    const viewerId = session?.user?.id
+
     const { searchParams } = new URL(req.url)
     const feed = searchParams.get('feed') || 'for-you'
     const limit = Math.min(
@@ -31,20 +33,42 @@ export async function GET(req: Request) {
       40
     )
 
-    const following = session?.user?.id
-      ? await prisma.follow.findMany({
-          where: { followerId: session.user.id },
-          select: { followingId: true },
-        })
-      : []
+    const [following, blocks] = viewerId
+      ? await Promise.all([
+          prisma.follow.findMany({
+            where: { followerId: viewerId },
+            select: { followingId: true },
+          }),
+          prisma.userBlock.findMany({
+            where: {
+              OR: [
+                { blockerId: viewerId },
+                { blockedId: viewerId },
+              ],
+            },
+            select: {
+              blockerId: true,
+              blockedId: true,
+            },
+          }),
+        ])
+      : [[], []]
 
     const followingIds = following.map((item) => item.followingId)
 
-    const visibilityFilter = session?.user?.id
+    const blockedUserIds = viewerId
+      ? blocks.map((block) =>
+          block.blockerId === viewerId
+            ? block.blockedId
+            : block.blockerId
+        )
+      : []
+
+    const visibilityFilter = viewerId
       ? {
           OR: [
             { visibility: 'PUBLIC' as const },
-            { userId: session.user.id },
+            { userId: viewerId },
             {
               visibility: 'FOLLOWERS' as const,
               userId: { in: followingIds },
@@ -53,15 +77,19 @@ export async function GET(req: Request) {
         }
       : { visibility: 'PUBLIC' as const }
 
-    const where = {
-      ...visibilityFilter,
-      ...(feed === 'following'
-        ? { userId: { in: followingIds } }
-        : {}),
+    const conditions = [
+      { userId: { notIn: blockedUserIds } },
+    ]
+
+    if (feed === 'following') {
+      conditions.push({ userId: { in: followingIds } })
     }
 
     const posts = await prisma.post.findMany({
-      where,
+      where: {
+        ...visibilityFilter,
+        AND: conditions,
+      },
       take: limit,
       orderBy: { createdAt: 'desc' },
       include: {
@@ -72,14 +100,14 @@ export async function GET(req: Request) {
             comments: true,
           },
         },
-        ...(session?.user?.id
+        ...(viewerId
           ? {
               likes: {
-                where: { userId: session.user.id },
+                where: { userId: viewerId },
                 select: { id: true },
               },
               bookmarks: {
-                where: { userId: session.user.id },
+                where: { userId: viewerId },
                 select: { id: true },
               },
             }
