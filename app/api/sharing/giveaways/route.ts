@@ -116,37 +116,25 @@ export async function GET(req: Request) {
             deliveries: true,
           },
         },
-        ...(viewerId
-          ? {
-              claims: {
-                where: {
-                  userId: viewerId,
-                },
-                select: {
-                  id: true,
-                  status: true,
-                },
-              },
-            }
-          : {}),
+        claims: {
+          where: {
+            userId: viewerId ?? '',
+          },
+          select: {
+            id: true,
+            status: true,
+          },
+        },
       },
     })
 
-    const results = giveaways.map((giveaway) => {
-      const { claims, ...rest } = giveaway
-
-      return {
-        ...rest,
-        claimCount: giveaway._count.claims,
-        selectedCount: giveaway._count.deliveries,
-        isClaimed: viewerId
-          ? claims.length > 0
-          : false,
-        myClaimStatus: viewerId
-          ? claims[0]?.status ?? null
-          : null,
-      }
-    })
+    const results = giveaways.map((giveaway) => ({
+      ...giveaway,
+      claimCount: giveaway._count.claims,
+      selectedCount: giveaway._count.deliveries,
+      isClaimed: giveaway.claims.length > 0,
+      myClaimStatus: giveaway.claims[0]?.status ?? null,
+    }))
 
     return NextResponse.json({
       success: true,
@@ -238,17 +226,12 @@ export async function POST(req: Request) {
         throw new Error('GIVEAWAY_ITEM_NOT_AVAILABLE')
       }
 
-      const postType =
-        content && mediaUrls.length > 0
-          ? 'SHOP_SHARE'
-          : 'SHOP_SHARE'
-
       const post = await tx.post.create({
         data: {
           userId,
           content,
           mediaUrls,
-          type: postType,
+          type: 'SHOP_SHARE',
           visibility: 'PUBLIC',
         },
       })
