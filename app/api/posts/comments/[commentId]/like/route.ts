@@ -18,6 +18,21 @@ async function canAccessPost(postId: string, userId: string) {
   })
 
   if (!post) return false
+
+  if (post.userId !== userId) {
+    const block = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: post.userId },
+          { blockerId: post.userId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (block) return false
+  }
+
   if (post.visibility === 'PUBLIC') return true
   if (post.userId === userId) return true
   if (post.visibility === 'PRIVATE') return false
