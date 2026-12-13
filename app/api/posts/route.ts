@@ -219,6 +219,12 @@ export async function GET(req: Request) {
       orderBy,
       include: {
         user: { select: userSelect },
+        sharingGiveaway: {
+          select: {
+            id: true,
+            status: true,
+          },
+        },
         _count: {
           select: {
             likes: true,
