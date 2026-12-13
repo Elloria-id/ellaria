@@ -17,10 +17,10 @@ type Entry = {
 }
 
 const categories = [
-  { id: 'reader', label: 'Pembaca' },
-  { id: 'translator', label: 'Translator' },
-  { id: 'donator', label: 'Donatur' },
-  { id: 'community', label: 'Komunitas' },
+  { id: 'reader', label: 'Pembaca', active: true },
+  { id: 'translator', label: 'Translator', active: false },
+  { id: 'donator', label: 'Donatur', active: false },
+  { id: 'community', label: 'Komunitas', active: false },
 ]
 
 export default function RankingPodium() {
@@ -104,14 +104,22 @@ export default function RankingPodium() {
             <button
               key={item.id}
               type="button"
+              disabled={!item.active}
               onClick={() => setCategory(item.id)}
               className={`shrink-0 rounded-lg px-3 py-2 text-[11px] font-medium transition ${
                 category === item.id
                   ? 'bg-violet-400/20 text-violet-200'
-                  : 'border border-white/10 bg-white/[0.03] text-white/50'
+                  : item.active
+                    ? 'border border-white/10 bg-white/[0.03] text-white/50'
+                    : 'cursor-not-allowed border border-white/5 bg-white/[0.02] text-white/25'
               }`}
             >
               {item.label}
+              {!item.active && (
+                <span className="ml-1 text-[9px] text-white/25">
+                  Segera hadir
+                </span>
+              )}
             </button>
           ))}
         </div>
