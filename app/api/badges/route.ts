@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getServerSession } from 'next-auth'
@@ -89,21 +88,24 @@ export async function POST(req: Request) {
       )
     }
 
-    const result = await prisma.userBadge.upsert({
+    const created = await prisma.userBadge.createMany({
+      data: {
+        userId,
+        badgeId,
+      },
+      skipDuplicates: true,
+    })
+
+    const userBadge = await prisma.userBadge.findUnique({
       where: {
         userId_badgeId: {
           userId,
           badgeId,
         },
       },
-      update: {},
-      create: {
-        userId,
-        badgeId,
-      },
     })
 
-    if (result.awardedAt) {
+    if (created.count > 0) {
       const canNotify = await shouldSendNotification(
         userId,
         'BADGE_EARNED'
@@ -119,14 +121,14 @@ export async function POST(req: Request) {
             data: {
               badgeId: badge.id,
             },
-          })
-        }
+          },
+        })
       }
     }
 
     return NextResponse.json({
       success: true,
-      data: result,
+      data: userBadge,
     })
   } catch {
     return NextResponse.json(
