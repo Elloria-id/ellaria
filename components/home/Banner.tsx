@@ -2,6 +2,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import {
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react'
 
 type BannerItem = {
   id: string
@@ -25,102 +30,109 @@ export default function Banner({
   items?: BannerItem[]
 }) {
   const [active, setActive] = useState(0)
-  const [hasError, setHasError] = useState(false)
-
   const currentItems = items.length > 0 ? items : defaultBanners
   const banner = currentItems[active] || currentItems[0]
 
   useEffect(() => {
-    setHasError(false)
-  }, [active])
-
-  useEffect(() => {
     if (currentItems.length <= 1) return
 
-    const timer = setInterval(() => {
-      setActive(current =>
-        current >= currentItems.length - 1 ? 0 : current + 1
-      )
-    }, 5000)
+    const timer = window.setInterval(() => {
+      setActive((current) => (current + 1) % currentItems.length)
+    }, 6000)
 
-    return () => clearInterval(timer)
+    return () => window.clearInterval(timer)
   }, [currentItems.length])
 
-  useEffect(() => {
-    if (active >= currentItems.length) {
-      setActive(0)
-    }
-  }, [active, currentItems.length])
+  const previous = () => {
+    setActive((current) =>
+      (current - 1 + currentItems.length) % currentItems.length
+    )
+  }
 
-  const destination = banner.link || '/new-update'
+  const next = () => {
+    setActive((current) => (current + 1) % currentItems.length)
+  }
 
   return (
-    <section className="px-4 py-3 sm:py-5">
-      <div className="relative mx-auto max-w-7xl">
-        <div className="absolute -inset-1 rounded-3xl bg-gradient-to-r from-violet-600/20 via-purple-500/10 to-indigo-600/20 blur-xl" />
-
-        <a
-          href={destination}
-          className="group relative block overflow-hidden rounded-2xl border border-violet-400/20 bg-[#090817] shadow-2xl transition-all duration-300 hover:border-violet-400/50"
-        >
-          <div className="relative flex aspect-[16/9] w-full items-center overflow-hidden sm:aspect-[21/9] md:aspect-[3/1]">
-
-            {!hasError && banner.image ? (
-              <img
-                src={banner.image}
-                alt={banner.title || 'Ellaria Featured'}
-                onError={() => setHasError(true)}
-                className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-              />
-            ) : (
-              <div className="absolute inset-0 bg-gradient-to-br from-[#17102f] via-[#0b0a1c] to-[#050510]">
-                <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-violet-600/20 blur-3xl" />
-                <div className="absolute -bottom-24 left-1/3 h-64 w-64 rounded-full bg-indigo-600/20 blur-3xl" />
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_40%,rgba(139,92,246,0.12),transparent_45%)]" />
-              </div>
-            )}
-
-            <div className="absolute inset-0 bg-gradient-to-r from-[#080713]/95 via-[#080713]/65 to-transparent" />
-
-            <div className="relative z-10 max-w-2xl p-6 sm:p-10 md:p-12">
-              <span className="mb-3 inline-flex rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300 sm:text-xs">
-                Ellaria Featured
-              </span>
-
-              <h1 className="max-w-xl text-xl font-extrabold leading-tight tracking-tight text-white sm:text-3xl md:text-5xl">
-                {banner.title || 'Jelajahi Dunia Cerita'}
-              </h1>
-
-              <p className="mt-3 max-w-md text-xs leading-relaxed text-gray-300 sm:text-sm md:text-base">
-                Temukan manga, manhwa, dan novel favoritmu di Ellaria.
-                Cerita baru menunggumu setiap hari.
-              </p>
-
-              <span className="mt-5 inline-flex items-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-violet-900/30 transition-all group-hover:bg-violet-500 sm:text-sm">
-                Jelajahi Sekarang
-                <span aria-hidden="true">→</span>
-              </span>
-            </div>
+    <section className="px-3 py-4 sm:px-4 sm:py-5">
+      <div className="relative mx-auto max-w-7xl overflow-hidden rounded-2xl border border-violet-300/15 bg-[#292039] shadow-xl">
+        {banner.image ? (
+          <img
+            key={banner.id}
+            src={banner.image}
+            alt={banner.title || 'Ellaria Featured'}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-[#382653] via-[#211a30] to-[#171321]">
+            <div className="absolute -right-10 -top-20 h-56 w-56 rounded-full bg-violet-500/20 blur-3xl" />
+            <div className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-indigo-500/15 blur-3xl" />
           </div>
-        </a>
+        )}
+
+        <div className="absolute inset-0 bg-gradient-to-r from-[#171321]/95 via-[#171321]/75 to-[#171321]/20" />
+
+        <div className="relative flex min-h-[230px] items-center px-5 py-8 sm:min-h-[280px] sm:px-10 md:min-h-[320px]">
+          <div className="max-w-xl">
+            <span className="rounded-full border border-violet-300/25 bg-violet-400/10 px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-violet-200">
+              Ellaria Featured
+            </span>
+
+            <h1 className="mt-4 font-[var(--font-dm-serif)] text-2xl leading-tight text-white sm:text-4xl md:text-5xl">
+              {banner.title || 'Jelajahi Dunia Cerita'}
+            </h1>
+
+            <p className="mt-3 max-w-md text-xs leading-relaxed text-white/70 sm:text-sm">
+              Temukan manga, manhwa, manhua, dan cerita pilihan.
+              Ikuti seri favoritmu dan temukan bacaan berikutnya.
+            </p>
+
+            <Link
+              href={banner.link || '/new-update'}
+              className="mt-5 inline-flex rounded-lg bg-violet-400 px-4 py-2.5 text-xs font-semibold text-[#171321] transition hover:bg-violet-300"
+            >
+              Jelajahi Sekarang
+            </Link>
+          </div>
+        </div>
 
         {currentItems.length > 1 && (
-          <div className="mt-4 flex justify-center gap-2">
-            {currentItems.map((item, index) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActive(index)}
-                aria-label={`Pilih banner ${index + 1}`}
-                aria-current={index === active}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  index === active
-                    ? 'w-8 bg-violet-500'
-                    : 'w-2 bg-white/20 hover:bg-white/50'
-                }`}
-              />
-            ))}
-          </div>
+          <>
+            <button
+              type="button"
+              onClick={previous}
+              aria-label="Banner sebelumnya"
+              className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/30 text-white backdrop-blur-md transition hover:bg-black/60 sm:left-4 sm:h-9 sm:w-9"
+            >
+              <ChevronLeft size={18} />
+            </button>
+
+            <button
+              type="button"
+              onClick={next}
+              aria-label="Banner berikutnya"
+              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/30 text-white backdrop-blur-md transition hover:bg-black/60 sm:right-4 sm:h-9 sm:w-9"
+            >
+              <ChevronRight size={18} />
+            </button>
+
+            <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-1.5">
+              {currentItems.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActive(index)}
+                  aria-label={`Pilih banner ${index + 1}`}
+                  aria-current={index === active}
+                  className={`h-1.5 rounded-full transition-all ${
+                    index === active
+                      ? 'w-7 bg-violet-300'
+                      : 'w-1.5 bg-white/40'
+                  }`}
+                />
+              ))}
+            </div>
+          </>
         )}
       </div>
     </section>
