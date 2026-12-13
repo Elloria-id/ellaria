@@ -597,16 +597,19 @@ model DailyReward {
   userRewards UserDailyReward[]
 }
 
+
 model UserDailyReward {
   id        String   @id @default(cuid())
   userId    String
   rewardId  String
+  claimDate DateTime @db.Date
   claimedAt DateTime @default(now())
 
   user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   reward DailyReward @relation(fields: [rewardId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, rewardId])
+  @@unique([userId, claimDate])
+  @@index([userId, claimedAt])
 }
 
 // ============================================================
