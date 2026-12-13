@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 import { z } from 'zod'
 
 const messageSchema = z.object({
@@ -33,30 +34,23 @@ export async function GET(
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Silakan login terlebih dahulu',
-        },
+        { success: false, message: 'Silakan login terlebih dahulu' },
         { status: 401 }
       )
     }
 
-    const membership =
-      await prisma.communityMember.findUnique({
-        where: {
-          communityId_userId: {
-            communityId: params.id,
-            userId: session.user.id,
-          },
+    const membership = await prisma.communityMember.findUnique({
+      where: {
+        communityId_userId: {
+          communityId: params.id,
+          userId: session.user.id,
         },
-      })
+      },
+    })
 
     if (!membership) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Kamu belum bergabung ke komunitas ini',
-        },
+        { success: false, message: 'Kamu belum bergabung ke komunitas ini' },
         { status: 403 }
       )
     }
@@ -69,13 +63,9 @@ export async function GET(
     )
 
     const messages = await prisma.chatMessage.findMany({
-      where: {
-        communityId: params.id,
-      },
+      where: { communityId: params.id },
       include: {
-        user: {
-          select: messageUserSelect,
-        },
+        user: { select: messageUserSelect },
         replyTo: {
           include: {
             user: {
@@ -88,9 +78,7 @@ export async function GET(
           },
         },
       },
-      orderBy: {
-        createdAt: 'asc',
-      },
+      orderBy: { createdAt: 'asc' },
       take: limit,
     })
 
@@ -102,10 +90,7 @@ export async function GET(
     console.error('GET COMMUNITY MESSAGES ERROR:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Gagal mengambil pesan',
-      },
+      { success: false, message: 'Gagal mengambil pesan' },
       { status: 500 }
     )
   }
@@ -120,30 +105,23 @@ export async function POST(
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Silakan login terlebih dahulu',
-        },
+        { success: false, message: 'Silakan login terlebih dahulu' },
         { status: 401 }
       )
     }
 
-    const membership =
-      await prisma.communityMember.findUnique({
-        where: {
-          communityId_userId: {
-            communityId: params.id,
-            userId: session.user.id,
-          },
+    const membership = await prisma.communityMember.findUnique({
+      where: {
+        communityId_userId: {
+          communityId: params.id,
+          userId: session.user.id,
         },
-      })
+      },
+    })
 
     if (!membership) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Kamu belum bergabung ke komunitas ini',
-        },
+        { success: false, message: 'Kamu belum bergabung ke komunitas ini' },
         { status: 403 }
       )
     }
@@ -152,20 +130,16 @@ export async function POST(
     const data = messageSchema.parse(body)
 
     if (data.replyToId) {
-      const parent =
-        await prisma.chatMessage.findFirst({
-          where: {
-            id: data.replyToId,
-            communityId: params.id,
-          },
-        })
+      const parent = await prisma.chatMessage.findFirst({
+        where: {
+          id: data.replyToId,
+          communityId: params.id,
+        },
+      })
 
       if (!parent) {
         return NextResponse.json(
-          {
-            success: false,
-            message: 'Pesan yang dibalas tidak ditemukan',
-          },
+          { success: false, message: 'Pesan yang dibalas tidak ditemukan' },
           { status: 404 }
         )
       }
@@ -179,26 +153,62 @@ export async function POST(
         replyToId: data.replyToId,
       },
       include: {
-        user: {
-          select: messageUserSelect,
-        },
+        user: { select: messageUserSelect },
       },
     })
 
+    try {
+      const members = await prisma.communityMember.findMany({
+        where: {
+          communityId: params.id,
+          userId: { not: session.user.id },
+        },
+        select: {
+          userId: true,
+        },
+      })
+
+      const eligibleMembers = await Promise.all(
+        members.map(async (member) => {
+          const allowed = await shouldSendNotification(
+            member.userId,
+            'COMMUNITY_MESSAGE'
+          )
+
+          return allowed ? member.userId : null
+        })
+      )
+
+      const recipientIds = eligibleMembers.filter(
+        (userId): userId is string => userId !== null
+      )
+
+      if (recipientIds.length > 0) {
+        await prisma.notification.createMany({
+          data: recipientIds.map((userId) => ({
+            userId,
+            type: 'COMMUNITY_MESSAGE',
+            title: 'Pesan baru di komunitas',
+            message: `${session.user.username ?? 'Seseorang'} mengirim pesan baru`,
+            data: {
+              communityId: params.id,
+              messageId: message.id,
+            },
+          })),
+        })
+      }
+    } catch (notificationError) {
+      console.error('COMMUNITY MESSAGE NOTIFICATION ERROR:', notificationError)
+    }
+
     return NextResponse.json(
-      {
-        success: true,
-        message,
-      },
+      { success: true, message },
       { status: 201 }
     )
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Isi pesan tidak valid',
-        },
+        { success: false, message: 'Isi pesan tidak valid' },
         { status: 400 }
       )
     }
@@ -206,10 +216,7 @@ export async function POST(
     console.error('SEND COMMUNITY MESSAGE ERROR:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Gagal mengirim pesan',
-      },
+      { success: false, message: 'Gagal mengirim pesan' },
       { status: 500 }
     )
   }
