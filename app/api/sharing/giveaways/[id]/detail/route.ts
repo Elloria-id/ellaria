@@ -10,7 +10,7 @@ type RouteContext = {
   }
 }
 
-const creatorSelect = {
+const publicUserSelect = {
   id: true,
   username: true,
   displayName: true,
@@ -44,7 +44,10 @@ export async function GET(
       },
       include: {
         creator: {
-          select: creatorSelect,
+          select: {
+            ...publicUserSelect,
+            isBanned: true,
+          },
         },
         inventoryItem: {
           select: {
@@ -60,7 +63,7 @@ export async function GET(
         post: {
           include: {
             user: {
-              select: creatorSelect,
+              select: publicUserSelect,
             },
             _count: {
               select: {
@@ -140,6 +143,11 @@ export async function GET(
       }
     }
 
+    const {
+      isBanned: _isBanned,
+      ...publicCreator
+    } = giveaway.creator
+
     return NextResponse.json({
       success: true,
       giveaway: {
@@ -151,7 +159,7 @@ export async function GET(
         status: giveaway.status,
         createdAt: giveaway.createdAt,
         updatedAt: giveaway.updatedAt,
-        creator: giveaway.creator,
+        creator: publicCreator,
         inventoryItem: giveaway.inventoryItem,
         post: {
           id: giveaway.post.id,
