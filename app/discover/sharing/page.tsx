@@ -10,6 +10,7 @@ import {
   Clock,
   CheckCircle2,
   Package,
+  History,
 } from 'lucide-react'
 
 type Giveaway = {
@@ -153,7 +154,7 @@ export default function SharingPage() {
             Discover
           </Link>
 
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="mb-2 flex items-center gap-2 text-sky-200">
                 <Gift size={18} />
@@ -170,12 +171,22 @@ export default function SharingPage() {
               </p>
             </div>
 
-            <Link
-              href="/discover/posts/create"
-              className="shrink-0 rounded-xl border border-sky-300/20 bg-sky-300/[0.08] px-3 py-2.5 text-xs font-semibold text-sky-200"
-            >
-              Buat postingan
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/discover/sharing/history"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white/75 transition hover:bg-white/[0.08]"
+              >
+                <History size={15} />
+                Riwayat
+              </Link>
+
+              <Link
+                href="/discover/posts/create"
+                className="shrink-0 rounded-xl border border-sky-300/20 bg-sky-300/[0.08] px-3 py-2.5 text-xs font-semibold text-sky-200"
+              >
+                Buat postingan
+              </Link>
+            </div>
           </div>
         </header>
 
