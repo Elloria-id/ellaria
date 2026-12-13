@@ -38,7 +38,11 @@ export async function POST(req: Request) {
     }
 
     const payments = await prisma.payment.findMany({
-      where: { status: 'PENDING' },
+      where: {
+        status: {
+          in: ['PENDING', 'PAID'],
+        },
+      },
       include: { package: true },
     })
 
@@ -60,9 +64,23 @@ export async function POST(req: Request) {
 
     if (!payment) {
       return NextResponse.json(
-        { success: false, message: 'Payment tidak ditemukan atau sudah diproses' },
+        { success: false, message: 'Payment tidak ditemukan' },
         { status: 404 }
       )
+    }
+
+    if (payment.status === 'PAID') {
+      return NextResponse.json({
+        success: true,
+        message: 'Pembayaran sudah diproses sebelumnya',
+      })
+    }
+
+    if (payment.status !== 'PENDING') {
+      return NextResponse.json({
+        success: true,
+        message: 'Status pembayaran sudah tidak pending',
+      })
     }
 
     if (status === 'PAID') {
