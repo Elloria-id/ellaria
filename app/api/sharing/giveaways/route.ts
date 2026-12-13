@@ -1,7 +1,7 @@
 
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
-import { z } from 'zod'
+import { Prisma, z } from '@prisma/client'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
@@ -209,83 +209,96 @@ export async function POST(req: Request) {
       )
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const inventoryItem = await tx.inventoryItem.findFirst({
-        where: {
-          id: data.inventoryItemId,
-          isTransferable: true,
-          userItems: {
-            some: {
-              userId,
-            },
-          },
-        },
-        select: {
-          id: true,
-        },
-      })
-
-      if (!inventoryItem) {
-        throw new Error('GIVEAWAY_ITEM_NOT_AVAILABLE')
-      }
-
-      const post = await tx.post.create({
-        data: {
-          userId,
-          content,
-          mediaUrls,
-          type: 'SHOP_SHARE',
-          visibility: 'PUBLIC',
-        },
-      })
-
-      const giveaway = await tx.sharingGiveaway.create({
-        data: {
-          postId: post.id,
-          creatorId: userId,
-          inventoryItemId: inventoryItem.id,
-          claimLimit: data.claimLimit,
-          status: 'OPEN',
-        },
-        include: {
-          creator: {
-            select: creatorSelect,
-          },
-          inventoryItem: {
-            select: {
-              id: true,
-              name: true,
-              description: true,
-              type: true,
-              itemId: true,
-              value: true,
-              isTransferable: true,
-            },
-          },
-          post: {
-            include: {
-              user: {
-                select: creatorSelect,
-              },
-              _count: {
-                select: {
-                  likes: true,
-                  comments: true,
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const inventoryItem = await tx.inventoryItem.findFirst({
+          where: {
+            id: data.inventoryItemId,
+            isTransferable: true,
+            userItems: {
+              some: {
+                userId,
+                deliveriesForCopy: {
+                  none: {
+                    status: {
+                      in: ['READY_TO_SEND', 'SENT'],
+                    },
+                  },
                 },
               },
             },
           },
-          _count: {
-            select: {
-              claims: true,
-              deliveries: true,
+          select: {
+            id: true,
+          },
+        })
+
+        if (!inventoryItem) {
+          throw new Error('GIVEAWAY_ITEM_NOT_AVAILABLE')
+        }
+
+        const post = await tx.post.create({
+          data: {
+            userId,
+            content,
+            mediaUrls,
+            type: 'SHOP_SHARE',
+            visibility: 'PUBLIC',
+          },
+        })
+
+        const giveaway = await tx.sharingGiveaway.create({
+          data: {
+            postId: post.id,
+            creatorId: userId,
+            inventoryItemId: inventoryItem.id,
+            claimLimit: data.claimLimit,
+            status: 'OPEN',
+          },
+          include: {
+            creator: {
+              select: creatorSelect,
+            },
+            inventoryItem: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                type: true,
+                itemId: true,
+                value: true,
+                isTransferable: true,
+              },
+            },
+            post: {
+              include: {
+                user: {
+                  select: creatorSelect,
+                },
+                _count: {
+                  select: {
+                    likes: true,
+                    comments: true,
+                  },
+                },
+              },
+            },
+            _count: {
+              select: {
+                claims: true,
+                deliveries: true,
+              },
             },
           },
-        },
-      })
+        })
 
-      return giveaway
-    })
+        return giveaway
+      },
+      {
+        isolationLevel:
+          Prisma.TransactionIsolationLevel.Serializable,
+      }
+    )
 
     return NextResponse.json(
       {
@@ -322,9 +335,23 @@ export async function POST(req: Request) {
         {
           success: false,
           message:
-            'Item tidak ditemukan, tidak dapat dibagikan, atau bukan milikmu',
+            'Tidak ada salinan item yang tersedia. Item mungkin sedang disiapkan untuk pengiriman.',
         },
         { status: 400 }
+      )
+    }
+
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2034'
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'Data inventory berubah bersamaan. Silakan coba lagi.',
+        },
+        { status: 409 }
       )
     }
 
