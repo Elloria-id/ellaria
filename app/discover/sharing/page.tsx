@@ -181,10 +181,10 @@ export default function SharingPage() {
               </Link>
 
               <Link
-                href="/discover/posts/create"
+                href="/discover/sharing/create"
                 className="shrink-0 rounded-xl border border-sky-300/20 bg-sky-300/[0.08] px-3 py-2.5 text-xs font-semibold text-sky-200"
               >
-                Buat postingan
+                Buat Giveaway
               </Link>
             </div>
           </div>
