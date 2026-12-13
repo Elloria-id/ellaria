@@ -70,6 +70,11 @@ model User {
   chatMessages      ChatMessage[]
   auditLogs         AuditLog[]
   follows           Follow[] @relation("UserFollows")
+  posts              Post[]
+  postLikes          PostLike[]
+  postBookmarks      PostBookmark[]
+  postComments       PostComment[]
+  postCommentLikes   PostCommentLike[]
   followers         Follow[] @relation("UserFollowers")
   creatorProfile    CreatorProfile?
   translatorProfile TranslatorProfile?
