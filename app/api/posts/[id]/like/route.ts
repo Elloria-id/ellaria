@@ -8,6 +8,61 @@ type Context = {
   params: { id: string }
 }
 
+async function canAccessPost(postId: string, userId: string) {
+  const post = await prisma.post.findUnique({
+    where: { id: postId },
+    select: {
+      id: true,
+      userId: true,
+      visibility: true,
+    },
+  })
+
+  if (!post) {
+    return { allowed: false, status: 404, post: null }
+  }
+
+  if (post.userId !== userId) {
+    const block = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: post.userId },
+          { blockerId: post.userId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (block) {
+      return { allowed: false, status: 403, post }
+    }
+  }
+
+  if (post.userId === userId || post.visibility === 'PUBLIC') {
+    return { allowed: true, status: 200, post }
+  }
+
+  if (post.visibility === 'PRIVATE') {
+    return { allowed: false, status: 403, post }
+  }
+
+  const follow = await prisma.follow.findUnique({
+    where: {
+      followerId_followingId: {
+        followerId: userId,
+        followingId: post.userId,
+      },
+    },
+    select: { id: true },
+  })
+
+  return {
+    allowed: !!follow,
+    status: follow ? 200 : 403,
+    post,
+  }
+}
+
 export async function POST(req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
@@ -19,52 +74,30 @@ export async function POST(req: Request, { params }: Context) {
       )
     }
 
-    const post = await prisma.post.findUnique({
-      where: { id: params.id },
-      select: { id: true, visibility: true, userId: true },
-    })
+    const access = await canAccessPost(params.id, session.user.id)
 
-    if (!post) {
+    if (!access.allowed) {
       return NextResponse.json(
-        { success: false, message: 'Postingan tidak ditemukan' },
-        { status: 404 }
-      )
-    }
-
-    if (post.visibility === 'PRIVATE' && post.userId !== session.user.id) {
-      return NextResponse.json(
-        { success: false, message: 'Postingan tidak tersedia' },
-        { status: 403 }
-      )
-    }
-
-    if (post.visibility === 'FOLLOWERS' && post.userId !== session.user.id) {
-      const follow = await prisma.follow.findUnique({
-        where: {
-          followerId_followingId: {
-            followerId: session.user.id,
-            followingId: post.userId,
-          },
+        {
+          success: false,
+          message:
+            access.status === 404
+              ? 'Postingan tidak ditemukan'
+              : 'Postingan tidak tersedia',
         },
-      })
-
-      if (!follow) {
-        return NextResponse.json(
-          { success: false, message: 'Postingan hanya untuk pengikut' },
-          { status: 403 }
-        )
-      }
+        { status: access.status }
+      )
     }
 
     await prisma.postLike.upsert({
       where: {
         postId_userId: {
-          postId: post.id,
+          postId: params.id,
           userId: session.user.id,
         },
       },
       create: {
-        postId: post.id,
+        postId: params.id,
         userId: session.user.id,
       },
       update: {},
