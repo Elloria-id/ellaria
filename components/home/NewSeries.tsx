@@ -22,7 +22,7 @@ export default function NewSeries({
       <div className="mx-auto max-w-7xl">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
-            <p className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#E8C477]/70">
+            <p className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#E8C477]/75">
               Temukan cerita baru
             </p>
             <h2 className="text-base font-bold text-white sm:text-lg">
@@ -32,63 +32,65 @@ export default function NewSeries({
 
           <Link
             href="/new-series"
-            className="flex shrink-0 items-center gap-1 text-[10px] font-semibold text-violet-300 hover:text-violet-200"
+            className="glass inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.07] px-3 py-2 text-[10px] font-semibold text-white/80 backdrop-blur-xl transition hover:bg-white/[0.14]"
           >
             Lihat Semua <ArrowRight size={12} />
           </Link>
         </div>
 
         {items.length === 0 ? (
-          <div className="rounded-lg border border-white/10 bg-[#292039]/60 px-3 py-5 text-center">
-            <p className="text-xs font-semibold text-white/75">
+          <div className="glass rounded-2xl border border-white/10 bg-white/[0.045] px-3 py-6 text-center backdrop-blur-xl">
+            <p className="text-xs font-semibold text-white/80">
               Belum ada seri baru
             </p>
-            <p className="mt-1 text-[10px] text-white/40">
+            <p className="mt-1 text-[10px] text-white/45">
               Seri yang baru diterbitkan akan muncul di sini.
             </p>
           </div>
         ) : (
-          <div className="-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-2 scrollbar-hide sm:-mx-4 sm:gap-4 sm:px-4">
+          <div className="-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-3 scrollbar-hide sm:-mx-4 sm:gap-4 sm:px-4">
             {items.map((item) => (
               <Link
                 key={item.id}
                 href={`/series/${item.slug}`}
-                className="group w-[140px] shrink-0 snap-start sm:w-[160px]"
+                className="group w-[140px] shrink-0 snap-start sm:w-[165px]"
               >
-                <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-white/10 bg-[#292039]">
+                <div className="glass relative aspect-[2/3] overflow-hidden rounded-2xl border border-white/15 bg-white/[0.06] shadow-[0_10px_30px_rgba(0,0,0,0.16)]">
                   {item.cover ? (
                     <img
                       src={item.cover}
                       alt={item.title}
                       loading="lazy"
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                     />
                   ) : (
-                    <div className="flex h-full items-center justify-center text-[10px] text-white/35">
+                    <div className="flex h-full items-center justify-center text-[10px] text-white/40">
                       Cover belum tersedia
                     </div>
                   )}
 
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#171321]/90 via-transparent to-black/10" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/20" />
 
-                  <span className="absolute left-2 top-2 rounded-md bg-[#E8C477] px-2 py-1 text-[9px] font-bold text-[#171321]">
+                  <span className="absolute left-2 top-2 rounded-lg border border-[#E8C477]/40 bg-[#E8C477]/90 px-2 py-1 text-[9px] font-bold text-[#171321] backdrop-blur-xl">
                     NEW
                   </span>
 
                   {item.is18Plus && (
-                    <span className="absolute right-2 top-2 rounded-md bg-red-600 px-2 py-1 text-[9px] font-bold text-white">
+                    <span className="absolute right-2 top-2 rounded-lg border border-red-300/30 bg-red-500/75 px-2 py-1 text-[8px] font-bold text-white backdrop-blur-xl">
                       18+
                     </span>
                   )}
 
                   {item.type && (
-                    <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-1 text-[9px] font-medium text-white/90">
+                    <span className="absolute bottom-2 left-2 rounded-lg border border-white/20 bg-white/[0.16] px-2 py-1 text-[9px] font-medium text-white/90 backdrop-blur-xl">
                       {item.type}
                     </span>
                   )}
+
+                  <div className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
                 </div>
 
-                <p className="mt-2 line-clamp-2 text-xs font-semibold leading-snug text-white/85 group-hover:text-violet-200">
+                <p className="mt-2 line-clamp-2 text-[11px] font-semibold leading-snug text-white/85 transition group-hover:text-violet-200 sm:text-xs">
                   {item.title}
                 </p>
               </Link>
