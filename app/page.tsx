@@ -120,7 +120,7 @@ export default async function HomePage() {
   }))
 
   return (
-    <div className="min-h-screen bg-[#171321] text-white">
+    <main className="relative z-[1] min-h-screen text-white">
       <Announcement />
       <Banner />
       <RankingPodium />
@@ -128,6 +128,7 @@ export default async function HomePage() {
       <Trending items={trendingItems} />
       <NewSeries items={newSeriesItems} />
       <LatestRelease items={latestItems} />
-    </div>
+    </main>
   )
 }
+      
