@@ -1,6 +1,7 @@
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
-import { addCoins } from '@/lib/coins/wallet.service'
+import { addCoinsInTransaction } from '@/lib/coins/wallet.service'
 import { tripayProvider } from '@/lib/payments/Tripay'
 
 export async function POST(req: Request) {
@@ -12,63 +13,46 @@ export async function POST(req: Request) {
 
     const payload = await req.json()
 
-    if (
-      !tripayProvider.validateCallback(
-        payload,
-        signature
-      )
-    ) {
+    if (!tripayProvider.validateCallback(payload, signature)) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Invalid signature',
-        },
+        { success: false, message: 'Invalid signature' },
         { status: 403 }
       )
     }
 
-    const merchantRef =
-      payload?.merchant_ref
+    const merchantRef = payload?.merchant_ref
+    const reference = payload?.reference
+    const status = payload?.status
 
-    const reference =
-      payload?.reference
-
-    const status =
-      payload?.status
-
-    if (!merchantRef || !reference) {
+    if (
+      typeof merchantRef !== 'string' ||
+      typeof reference !== 'string' ||
+      !merchantRef ||
+      !reference
+    ) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Data callback tidak lengkap',
-        },
+        { success: false, message: 'Data callback tidak lengkap' },
         { status: 400 }
       )
     }
 
-    const payments =
-      await prisma.payment.findMany({
-        where: {
-          status: 'PENDING',
-        },
-        include: {
-          package: true,
-          user: true,
-        },
-      })
+    const payments = await prisma.payment.findMany({
+      where: { status: 'PENDING' },
+      include: {
+        package: true,
+      },
+    })
 
     const payment = payments.find((item) => {
-      if (!item.adminNote) {
-        return false
-      }
+      if (!item.adminNote) return false
 
       try {
-        const metadata =
-          JSON.parse(item.adminNote)
+        const metadata = JSON.parse(item.adminNote)
 
         return (
-          metadata.merchantRef ===
-          merchantRef
+          metadata.merchantRef === merchantRef &&
+          metadata.reference === reference &&
+          metadata.provider === 'TRIPAY'
         )
       } catch {
         return false
@@ -77,70 +61,64 @@ export async function POST(req: Request) {
 
     if (!payment) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Payment tidak ditemukan',
-        },
+        { success: false, message: 'Payment tidak ditemukan' },
         { status: 404 }
       )
     }
 
     if (status === 'PAID') {
-      await prisma.$transaction(
-        async (tx) => {
-          const currentPayment =
-            await tx.payment.findUnique({
-              where: {
-                id: payment.id,
-              },
-            })
-
-          if (
-            !currentPayment ||
-            currentPayment.status !==
-              'PENDING'
-          ) {
-            return
-          }
-
-          await tx.payment.update({
-            where: {
-              id: payment.id,
-            },
-            data: {
+      const credited = await prisma.$transaction(async (tx) => {
+        // Atomic status transition: only one callback can claim this payment.
+        const updated = await tx.payment.updateMany({
+          where: {
+            id: payment.id,
+            status: 'PENDING',
+          },
+          data: {
+            status: 'PAID',
+            reviewedAt: new Date(),
+            adminNote: JSON.stringify({
+              merchantRef,
+              reference,
               status: 'PAID',
-              reviewedAt: new Date(),
-              adminNote: JSON.stringify({
-                merchantRef,
-                reference,
-                status,
-                provider: 'TRIPAY',
-              }),
-            },
-          })
-        }
-      )
+              provider: 'TRIPAY',
+            }),
+          },
+        })
 
-      await addCoins(
-        payment.userId,
-        payment.package.coins,
-        'TOPUP',
-        `Top up ${payment.package.coins} coin`,
-        payment.id
-      )
-    } else if (
-      status === 'EXPIRED' ||
-      status === 'FAILED'
-    ) {
-      await prisma.payment.update({
+        if (updated.count !== 1) {
+          return false
+        }
+
+        // Credit coins in the same transaction as the payment status.
+        await addCoinsInTransaction(
+          tx,
+          payment.userId,
+          payment.package.coins,
+          'TOPUP',
+          payment.id,
+          `Top up ${payment.package.coins} coin`
+        )
+
+        return true
+      })
+
+      return NextResponse.json({
+        success: true,
+        message: credited
+          ? 'Pembayaran berhasil dan coin telah ditambahkan'
+          : 'Pembayaran sudah diproses sebelumnya',
+      })
+    }
+
+    if (status === 'EXPIRED' || status === 'FAILED') {
+      await prisma.payment.updateMany({
         where: {
           id: payment.id,
+          status: 'PENDING',
         },
         data: {
-          status:
-            status === 'EXPIRED'
-              ? 'EXPIRED'
-              : 'REJECTED',
+          status: status === 'EXPIRED' ? 'EXPIRED' : 'REJECTED',
           reviewedAt: new Date(),
         },
       })
@@ -151,16 +129,10 @@ export async function POST(req: Request) {
       message: 'Callback diterima',
     })
   } catch (error) {
-    console.error(
-      'Payment webhook error:',
-      error
-    )
+    console.error('Payment webhook error:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Webhook error',
-      },
+      { success: false, message: 'Webhook error' },
       { status: 500 }
     )
   }
