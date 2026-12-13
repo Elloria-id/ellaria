@@ -45,47 +45,53 @@ model User {
   blocksMade     UserBlock[] @relation("UserBlocksMade")
   blocksReceived UserBlock[] @relation("UserBlocksReceived")
 
-  accounts          Account[]
-  userRoles         UserRole[]
-  sessions          Session[]
-  bookmarks         Bookmark[]
-  history           ReadingHistory[]
-  progress          ReadingProgress[]
-  comments          Comment[]
-  commentLikes      CommentLike[]
-  commentReplies    CommentReply[]
-  commentReports    CommentReport[]
-  reports           Report[]
-  notifications     Notification[]
-  wallet            CoinWallet?
-  transactions      CoinTransaction[]
-  vip               UserVIP?
-  badges            UserBadge[]
-  titles            UserTitle[]
-  frames            UserAvatarFrame[]
-  inventory         UserInventory[]
-  missions          UserMission[]
-  rewards           UserDailyReward[]
-  entitlements      ChapterEntitlement[]
-  payments          Payment[]
-  requests          Request[]
-  communityMembers  CommunityMember[]
-  chatMessages      ChatMessage[]
-  auditLogs         AuditLog[]
-  follows           Follow[] @relation("UserFollows")
-  posts              Post[]
-  postLikes          PostLike[]
-  postBookmarks      PostBookmark[]
-  postComments       PostComment[]
-  postCommentLikes   PostCommentLike[]
-  followers         Follow[] @relation("UserFollowers")
-  creatorProfile    CreatorProfile?
-  translatorProfile TranslatorProfile?
-  seriesOwned       Series[] @relation("OwnerSeries")
-  leaderboardEntries LeaderboardEntry[]
-  voucherRedemptions VoucherRedemption[]
-  chapterWaits ChapterWait[]
-loginAttempts LoginAttempt[] @relation("LoginAttemptUser")
+  accounts               Account[]
+  userRoles              UserRole[]
+  sessions               Session[]
+  bookmarks              Bookmark[]
+  history                ReadingHistory[]
+  progress               ReadingProgress[]
+  comments               Comment[]
+  commentLikes           CommentLike[]
+  commentReplies         CommentReply[]
+  commentReports         CommentReport[]
+  reports                Report[]
+  notifications          Notification[]
+  wallet                 CoinWallet?
+  transactions           CoinTransaction[]
+  vip                    UserVIP?
+  badges                 UserBadge[]
+  titles                 UserTitle[]
+  frames                 UserAvatarFrame[]
+  inventory              UserInventory[]
+  missions               UserMission[]
+  rewards                UserDailyReward[]
+  entitlements           ChapterEntitlement[]
+  payments               Payment[]
+  requests               Request[]
+  communityMembers       CommunityMember[]
+  chatMessages           ChatMessage[]
+  auditLogs              AuditLog[]
+  follows                Follow[] @relation("UserFollows")
+  posts                  Post[]
+  postLikes              PostLike[]
+  postBookmarks          PostBookmark[]
+  postComments           PostComment[]
+  postCommentLikes       PostCommentLike[]
+  followers              Follow[] @relation("UserFollowers")
+  creatorProfile         CreatorProfile?
+  translatorProfile      TranslatorProfile?
+  seriesOwned            Series[] @relation("OwnerSeries")
+  leaderboardEntries     LeaderboardEntry[]
+  voucherRedemptions     VoucherRedemption[]
+  chapterWaits           ChapterWait[]
+  loginAttempts          LoginAttempt[] @relation("LoginAttemptUser")
+  createdSharingGiveaways SharingGiveaway[] @relation("SharingGiveawayCreator")
+  sharingClaims          SharingClaim[] @relation("SharingClaimant")
+  sharingDeliveriesSent  SharingDelivery[] @relation("SharingDeliverySender")
+  sharingDeliveriesRecv  SharingDelivery[] @relation("SharingDeliveryRecipient")
+  transfersSent          InventoryTransfer[] @relation("InventoryTransferSender")
+  transfersReceived      InventoryTransfer[] @relation("InventoryTransferRecipient")
 }
 model UserRole {
   id        String   @id @default(cuid())
@@ -536,15 +542,17 @@ model UserAvatarFrame {
 }
 
 model InventoryItem {
-  id          String   @id @default(cuid())
-  name        String
-  description String?
-  type        String
-  itemId      String?
-  value       String?
-  createdAt   DateTime @default(now())
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  type          String
+  itemId        String?
+  value         String?
+  isTransferable Boolean @default(false)
+  createdAt     DateTime @default(now())
 
-  userItems UserInventory[]
+  userItems        UserInventory[]
+  sharingGiveaways SharingGiveaway[]
 }
 
 model UserInventory {
@@ -557,7 +565,11 @@ model UserInventory {
   user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   item InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, itemId])
+  deliveriesForCopy  SharingDelivery[]   @relation("DeliveryInventoryCopy")
+  transfersForCopy   InventoryTransfer[] @relation("TransferInventoryCopy")
+
+  @@index([userId, itemId])
+  @@index([userId, acquiredAt])
 }
 
 // ============================================================
@@ -1022,10 +1034,11 @@ model Post {
   createdAt  DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
 
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  likes     PostLike[]
-  bookmarks PostBookmark[]
-  comments  PostComment[]
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes           PostLike[]
+  bookmarks       PostBookmark[]
+  comments        PostComment[]
+  sharingGiveaway SharingGiveaway?
 
   @@index([userId, createdAt])
   @@index([visibility, createdAt])
@@ -1101,4 +1114,115 @@ model UserBlock {
 
   @@unique([blockerId, blockedId])
   @@index([blockedId, createdAt])
+}
+
+// ============================================================
+// SHARING GIVEAWAY & INVENTORY TRANSFER
+// ============================================================
+
+enum SharingGiveawayStatus {
+  OPEN
+  CLOSED
+  CANCELLED
+  COMPLETED
+}
+
+enum SharingClaimStatus {
+  CLAIMED
+  SELECTED
+  NOT_SELECTED
+  CANCELLED
+}
+
+enum SharingDeliveryStatus {
+  WAITING_FOR_ITEM
+  READY_TO_SEND
+  SENT
+  COMPLETED
+  CANCELLED
+}
+
+model SharingGiveaway {
+  id              String                @id @default(cuid())
+  postId          String?               @unique
+  creatorId       String
+  inventoryItemId String
+  claimLimit      Int
+  status          SharingGiveawayStatus @default(OPEN)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  post          Post?             @relation(fields: [postId], references: [id], onDelete: SetNull)
+  creator       User              @relation("SharingGiveawayCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem     @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  claims        SharingClaim[]
+  deliveries    SharingDelivery[]
+  transfers     InventoryTransfer[]
+
+  @@index([creatorId, status])
+  @@index([inventoryItemId])
+  @@index([status, createdAt])
+}
+
+model SharingClaim {
+  id         String             @id @default(cuid())
+  giveawayId String
+  userId     String
+  status     SharingClaimStatus @default(CLAIMED)
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  giveaway SharingGiveaway  @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
+  user     User             @relation("SharingClaimant", fields: [userId], references: [id], onDelete: Cascade)
+  delivery SharingDelivery?
+
+  @@unique([giveawayId, userId])
+  @@index([giveawayId, status])
+  @@index([userId, createdAt])
+}
+
+model SharingDelivery {
+  id                  String                @id @default(cuid())
+  giveawayId          String
+  claimId             String                @unique
+  senderId            String
+  recipientId         String
+  userInventoryId     String?
+  inventoryTransferId String?               @unique
+  status              SharingDeliveryStatus @default(WAITING_FOR_ITEM)
+  sentAt              DateTime?
+  completedAt         DateTime?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  giveaway          SharingGiveaway    @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
+  claim             SharingClaim       @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  sender            User               @relation("SharingDeliverySender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient         User               @relation("SharingDeliveryRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  userInventory     UserInventory?     @relation("DeliveryInventoryCopy", fields: [userInventoryId], references: [id], onDelete: SetNull)
+  inventoryTransfer InventoryTransfer? @relation(fields: [inventoryTransferId], references: [id], onDelete: SetNull)
+
+  @@index([giveawayId, status])
+  @@index([senderId, status])
+  @@index([recipientId, status])
+}
+
+model InventoryTransfer {
+  id              String   @id @default(cuid())
+  senderId        String
+  recipientId     String
+  userInventoryId String
+  giveawayId      String?
+  transferredAt   DateTime @default(now())
+
+  sender        User             @relation("InventoryTransferSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient     User             @relation("InventoryTransferRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  userInventory UserInventory    @relation("TransferInventoryCopy", fields: [userInventoryId], references: [id], onDelete: Cascade)
+  giveaway      SharingGiveaway? @relation(fields: [giveawayId], references: [id], onDelete: SetNull)
+  delivery      SharingDelivery?
+
+  @@index([senderId, transferredAt])
+  @@index([recipientId, transferredAt])
+  @@index([userInventoryId])
+  @@index([giveawayId])
 }
