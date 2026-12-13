@@ -9,6 +9,10 @@ const CATEGORY_BY_TYPE: Record<string, string> = {
   COMMENT_LIKE: 'commentsReplies',
   COMMUNITY_MESSAGE: 'groupMessages',
   COMMUNITY_PRIVATE_MESSAGE: 'privateMessages',
+  LEADERBOARD_REWARD: 'rankingsAchievements',
+  BADGE_EARNED: 'rankingsAchievements',
+  ACHIEVEMENT: 'rankingsAchievements',
+  DAILY_REWARD: 'rankingsAchievements',
   ANNOUNCEMENT: 'announcements',
   SYSTEM: 'announcements',
 }
