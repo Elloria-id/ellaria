@@ -23,7 +23,7 @@ type PreviewImage = {
 }
 
 const MAX_IMAGES = 10
-const MAX_SIZE = 5 * 1024 * 1024
+const MAX_SIZE = 3 * 1024 * 1024
 
 export default function CreatePostPage() {
   const router = useRouter()
@@ -58,7 +58,7 @@ export default function CreatePostPage() {
       }
 
       if (file.size > MAX_SIZE) {
-        setError(`${file.name} melebihi batas ukuran 5MB.`)
+        setError(`${file.name} melebihi batas ukuran 3MB.`)
         continue
       }
 
@@ -350,7 +350,7 @@ export default function CreatePostPage() {
         </button>
 
         <p className="mt-3 text-center text-[11px] text-white/35">
-          Gambar maksimal 5MB per file. Format JPEG, PNG, atau WebP.
+          Gambar maksimal 3MB per file. Format JPEG, PNG, atau WebP.
         </p>
       </div>
     </main>
