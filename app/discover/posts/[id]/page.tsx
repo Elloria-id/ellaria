@@ -16,6 +16,7 @@ import {
   Check,
 } from 'lucide-react'
 import ReportButton from '../report-button'
+import ShareButton from '../share-button'
 
 type User = {
   id: string
@@ -588,7 +589,7 @@ export default function PostDetailPage() {
             />
           ))}
 
-          <div className="flex items-center gap-6 border-t border-white/[0.08] px-4 py-4">
+          <div className="flex flex-wrap items-center gap-6 border-t border-white/[0.08] px-4 py-4">
             <button
               onClick={togglePostLike}
               className={`flex items-center gap-2 text-sm ${
@@ -603,6 +604,11 @@ export default function PostDetailPage() {
               <MessageCircle size={19} />
               {post._count.comments}
             </span>
+
+            <ShareButton
+              postId={post.id}
+              postContent={post.content}
+            />
 
             <button
               onClick={toggleBookmark}
