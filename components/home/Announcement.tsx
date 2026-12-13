@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pause, Play, Megaphone } from 'lucide-react'
 
 type AnnouncementItem = {
   id: string
@@ -22,7 +22,6 @@ export default function Announcement() {
   const [error, setError] = useState(false)
   const [visible, setVisible] = useState(true)
 
-  // Browser timer menggunakan number, bukan NodeJS.Timeout.
   const transitionTimer = useRef<number | null>(null)
 
   function clearTransition() {
@@ -39,9 +38,9 @@ export default function Announcement() {
     setVisible(false)
 
     transitionTimer.current = window.setTimeout(() => {
-      setActive((current) => (
+      setActive((current) =>
         (current + direction + items.length) % items.length
-      ))
+      )
       setVisible(true)
       transitionTimer.current = null
     }, TRANSITION_DURATION)
@@ -97,15 +96,11 @@ export default function Announcement() {
 
     void load()
 
-    return () => {
-      controller.abort()
-    }
+    return () => controller.abort()
   }, [])
 
   useEffect(() => {
-    if (paused || items.length <= 1) {
-      return
-    }
+    if (paused || items.length <= 1) return
 
     const timer = window.setInterval(() => {
       clearTransition()
@@ -125,17 +120,21 @@ export default function Announcement() {
   }, [paused, items.length])
 
   useEffect(() => {
-    return () => {
-      clearTransition()
-    }
+    return () => clearTransition()
   }, [])
 
   const current = items[active]
 
   return (
-    <div className="border-y border-violet-300/10 bg-[#211a30]/90">
-      <div className="mx-auto flex min-h-12 max-w-7xl items-center gap-2 px-3 sm:px-4">
-        <span className="shrink-0 rounded-md border border-violet-300/20 bg-violet-400/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-violet-200">
+    <div className="relative z-10 px-3 py-2 sm:px-4">
+      <div className="glass relative mx-auto flex min-h-12 max-w-7xl items-center gap-2 overflow-hidden rounded-2xl border border-white/15 bg-white/[0.07] px-3 shadow-[0_8px_30px_rgba(0,0,0,0.12)] backdrop-blur-2xl sm:gap-3 sm:px-4">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
+
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/[0.12] text-white/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+          <Megaphone size={15} />
+        </div>
+
+        <span className="hidden shrink-0 text-[9px] font-bold uppercase tracking-[0.16em] text-white/65 sm:block">
           Info
         </span>
 
@@ -145,7 +144,7 @@ export default function Announcement() {
           aria-live="polite"
         >
           <span
-            className={`block truncate text-[11px] font-medium text-white/75 transition-opacity duration-300 sm:text-xs ${
+            className={`block truncate text-[11px] font-medium text-white/85 transition-opacity duration-300 sm:text-xs ${
               visible ? 'opacity-100' : 'opacity-0'
             }`}
           >
@@ -157,13 +156,13 @@ export default function Announcement() {
           </span>
         </Link>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             onClick={() => changeAnnouncement(-1)}
             disabled={items.length <= 1}
             aria-label="Pengumuman sebelumnya"
-            className="rounded-md p-1.5 text-white/60 transition hover:bg-white/10 disabled:opacity-30"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-transparent text-white/65 transition hover:border-white/15 hover:bg-white/[0.12] hover:text-white disabled:opacity-25"
           >
             <ChevronLeft size={15} />
           </button>
@@ -174,9 +173,9 @@ export default function Announcement() {
             disabled={items.length <= 1}
             aria-label={paused ? 'Lanjutkan' : 'Jeda'}
             aria-pressed={paused}
-            className="rounded-md p-1.5 text-white/60 transition hover:bg-white/10 disabled:opacity-30"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-transparent text-white/65 transition hover:border-white/15 hover:bg-white/[0.12] hover:text-white disabled:opacity-25"
           >
-            {paused ? <Play size={14} /> : <Pause size={14} />}
+            {paused ? <Play size={13} /> : <Pause size={13} />}
           </button>
 
           <button
@@ -184,7 +183,7 @@ export default function Announcement() {
             onClick={() => changeAnnouncement(1)}
             disabled={items.length <= 1}
             aria-label="Pengumuman berikutnya"
-            className="rounded-md p-1.5 text-white/60 transition hover:bg-white/10 disabled:opacity-30"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-transparent text-white/65 transition hover:border-white/15 hover:bg-white/[0.12] hover:text-white disabled:opacity-25"
           >
             <ChevronRight size={15} />
           </button>
