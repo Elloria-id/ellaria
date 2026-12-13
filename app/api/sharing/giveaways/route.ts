@@ -134,6 +134,9 @@ export async function GET(req: Request) {
       selectedCount: giveaway._count.deliveries,
       isClaimed: giveaway.claims.length > 0,
       myClaimStatus: giveaway.claims[0]?.status ?? null,
+      isMine: Boolean(
+        viewerId && giveaway.creatorId === viewerId
+      ),
     }))
 
     return NextResponse.json({
@@ -294,6 +297,7 @@ export async function POST(req: Request) {
           selectedCount: 0,
           isClaimed: false,
           myClaimStatus: null,
+          isMine: true,
         },
       },
       { status: 201 }
