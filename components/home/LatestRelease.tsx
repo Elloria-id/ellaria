@@ -45,7 +45,7 @@ export default function LatestRelease({ items = [] }: { items?: LatestItem[] }) 
             {items.map((item) => (
               <Link
                 key={item.id}
-                href={`/series/${item.slug}`}
+                href={\`/series/\${item.slug}\`}
                 className="group w-[140px] shrink-0 snap-start sm:w-[165px]"
               >
                 <div className="liquid-glass relative aspect-[2/3] overflow-hidden rounded-2xl">
@@ -62,7 +62,7 @@ export default function LatestRelease({ items = [] }: { items?: LatestItem[] }) 
                     </div>
                   )}
 
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/20" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
 
                   {item.type && (
                     <span className="absolute left-2 top-2 rounded-lg border border-white/20 bg-slate-900/55 px-2 py-1 text-[9px] text-white/90 backdrop-blur-xl">
@@ -94,4 +94,4 @@ export default function LatestRelease({ items = [] }: { items?: LatestItem[] }) 
     </section>
   )
 }
-      
+    
