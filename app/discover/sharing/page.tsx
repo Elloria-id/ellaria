@@ -1,0 +1,405 @@
+
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import {
+  ArrowLeft,
+  Gift,
+  RefreshCw,
+  Clock,
+  CheckCircle2,
+  Package,
+} from 'lucide-react'
+
+type Giveaway = {
+  id: string
+  postId: string | null
+  claimLimit: number
+  status: string
+  createdAt: string
+  claimCount: number
+  selectedCount: number
+  isClaimed: boolean
+  myClaimStatus: string | null
+  creator: {
+    id: string
+    username: string
+    displayName: string | null
+    avatar: string | null
+  }
+  inventoryItem: {
+    id: string
+    name: string
+    description: string | null
+    type: string
+    itemId: string
+    value: number
+  }
+  post: {
+    id: string
+    content: string | null
+    mediaUrls: string[]
+  }
+}
+
+export default function SharingPage() {
+  const [giveaways, setGiveaways] = useState<Giveaway[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState('')
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+
+  const loadGiveaways = useCallback(async (cursor?: string) => {
+    if (cursor) {
+      setLoadingMore(true)
+    } else {
+      setLoading(true)
+      setError('')
+    }
+
+    try {
+      const params = new URLSearchParams({ limit: '20' })
+
+      if (cursor) params.set('cursor', cursor)
+
+      const response = await fetch(
+        `/api/sharing/giveaways?${params.toString()}`,
+        { cache: 'no-store' }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Gagal memuat giveaway')
+      }
+
+      setGiveaways((current) =>
+        cursor
+          ? [...current, ...(data.giveaways || [])]
+          : data.giveaways || []
+      )
+
+      setNextCursor(data.nextCursor || null)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan'
+      )
+    } finally {
+      setLoading(false)
+      setLoadingMore(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadGiveaways()
+  }, [loadGiveaways])
+
+  async function claimGiveaway(giveawayId: string) {
+    if (busyId) return
+
+    setBusyId(giveawayId)
+    setError('')
+
+    try {
+      const response = await fetch(
+        `/api/sharing/giveaways/${giveawayId}/claim`,
+        { method: 'POST' }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Gagal melakukan klaim')
+      }
+
+      await loadGiveaways()
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal melakukan klaim'
+      )
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  function getClaimLabel(giveaway: Giveaway) {
+    if (!giveaway.isClaimed) return null
+
+    switch (giveaway.myClaimStatus) {
+      case 'CLAIMED':
+        return 'Sudah diklaim'
+      case 'SELECTED':
+        return 'Terpilih'
+      case 'NOT_SELECTED':
+        return 'Tidak terpilih'
+      case 'CANCELLED':
+        return 'Klaim dibatalkan'
+      default:
+        return 'Sudah diklaim'
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[#111b29] px-4 pb-24 pt-24 text-white sm:px-6">
+      <div className="mx-auto max-w-3xl">
+        <header className="mb-6">
+          <Link
+            href="/discover"
+            className="mb-4 inline-flex items-center gap-2 text-xs text-sky-300/70"
+          >
+            <ArrowLeft size={15} />
+            Discover
+          </Link>
+
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="mb-2 flex items-center gap-2 text-sky-200">
+                <Gift size={18} />
+                <span className="text-[10px] font-semibold uppercase tracking-[0.2em]">
+                  Community sharing
+                </span>
+              </div>
+
+              <h1 className="text-2xl font-bold">Sharing</h1>
+
+              <p className="mt-2 max-w-lg text-xs leading-5 text-white/45">
+                Temukan item yang dibagikan komunitas dan ajukan klaim
+                untuk berkesempatan menerimanya.
+              </p>
+            </div>
+
+            <Link
+              href="/discover/posts/create"
+              className="shrink-0 rounded-xl border border-sky-300/20 bg-sky-300/[0.08] px-3 py-2.5 text-xs font-semibold text-sky-200"
+            >
+              Buat postingan
+            </Link>
+          </div>
+        </header>
+
+        {error && (
+          <div className="mb-4 rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-xs text-red-200">
+            {error}
+            <button
+              onClick={() => loadGiveaways()}
+              className="ml-2 underline"
+            >
+              Coba lagi
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="space-y-4">
+            {[1, 2, 3].map((item) => (
+              <div
+                key={item}
+                className="h-52 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]"
+              />
+            ))}
+          </div>
+        ) : giveaways.length === 0 ? (
+          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-5 py-16 text-center">
+            <Gift
+              size={32}
+              className="mx-auto mb-3 text-sky-200/60"
+            />
+            <h2 className="font-semibold">Belum ada giveaway</h2>
+            <p className="mx-auto mt-2 max-w-xs text-xs leading-5 text-white/45">
+              Belum ada item yang sedang dibagikan. Coba periksa lagi
+              nanti.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {giveaways.map((giveaway) => {
+              const remaining = Math.max(
+                0,
+                giveaway.claimLimit - giveaway.claimCount
+              )
+
+              const claimLabel = getClaimLabel(giveaway)
+              const isFull = remaining <= 0
+
+              return (
+                <article
+                  key={giveaway.id}
+                  className="overflow-hidden rounded-2xl border border-white/10 bg-[#192638]"
+                >
+                  <div className="flex items-center gap-3 p-4">
+                    {giveaway.creator.avatar ? (
+                      <img
+                        src={giveaway.creator.avatar}
+                        alt=""
+                        className="h-10 w-10 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-sky-300/10 font-semibold text-sky-200">
+                        {(giveaway.creator.displayName ||
+                          giveaway.creator.username)
+                          .charAt(0)
+                          .toUpperCase()}
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">
+                        {giveaway.creator.displayName ||
+                          giveaway.creator.username}
+                      </p>
+                      <p className="text-xs text-white/40">
+                        @{giveaway.creator.username}
+                      </p>
+                    </div>
+
+                    <span className="rounded-full border border-emerald-300/15 bg-emerald-300/[0.07] px-2.5 py-1 text-[10px] font-medium text-emerald-200">
+                      Dibuka
+                    </span>
+                  </div>
+
+                  {giveaway.post.mediaUrls?.length > 0 && (
+                    <div className="grid grid-cols-2 gap-1">
+                      {giveaway.post.mediaUrls.slice(0, 2).map(
+                        (url, index) => (
+                          <img
+                            key={`${giveaway.id}-${index}`}
+                            src={url}
+                            alt="Media giveaway"
+                            loading="lazy"
+                            className="max-h-64 w-full bg-black/20 object-contain"
+                          />
+                        )
+                      )}
+                    </div>
+                  )}
+
+                  <div className="p-4">
+                    {giveaway.post.content && (
+                      <p className="mb-4 whitespace-pre-wrap text-sm leading-6 text-white/80">
+                        {giveaway.post.content}
+                      </p>
+                    )}
+
+                    <div className="rounded-xl border border-sky-200/10 bg-sky-200/[0.045] p-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-200/[0.09] text-sky-200">
+                          <Package size={21} />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[10px] font-medium uppercase tracking-wider text-sky-200/60">
+                            Item giveaway
+                          </p>
+                          <h3 className="mt-1 truncate text-sm font-semibold">
+                            {giveaway.inventoryItem.name}
+                          </h3>
+                          {giveaway.inventoryItem.description && (
+                            <p className="mt-1 line-clamp-2 text-xs text-white/40">
+                              {giveaway.inventoryItem.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4">
+                      <div className="mb-2 flex items-center justify-between text-xs">
+                        <span className="text-white/55">
+                          Jumlah klaim
+                        </span>
+                        <span className="font-semibold tabular-nums">
+                          {giveaway.claimCount}/{giveaway.claimLimit}
+                        </span>
+                      </div>
+
+                      <div className="h-2 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-sky-300 transition-all"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              (giveaway.claimCount /
+                                giveaway.claimLimit) *
+                                100
+                            )}%`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-white/40">
+                        <span>
+                          {remaining > 0
+                            ? `${remaining} slot klaim tersisa`
+                            : 'Slot klaim penuh'}
+                        </span>
+                        <span>
+                          {giveaway.selectedCount} orang terpilih
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+                      <div className="flex items-center gap-1.5 text-[10px] text-white/40">
+                        <Clock size={13} />
+                        {new Date(
+                          giveaway.createdAt
+                        ).toLocaleDateString('id-ID')}
+                      </div>
+
+                      {claimLabel ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200/15 bg-sky-200/[0.07] px-3 py-2.5 text-xs font-medium text-sky-200">
+                          <CheckCircle2 size={14} />
+                          {claimLabel}
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => claimGiveaway(giveaway.id)}
+                          disabled={
+                            busyId === giveaway.id || isFull
+                          }
+                          className="rounded-xl bg-sky-300 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {busyId === giveaway.id
+                            ? 'Memproses...'
+                            : isFull
+                              ? 'Klaim penuh'
+                              : 'Claim'}
+                        </button>
+                      )}
+                    </div>
+
+                    {giveaway.postId && (
+                      <Link
+                        href={`/discover/posts/${giveaway.postId}`}
+                        className="mt-3 block text-center text-xs text-white/40 transition hover:text-sky-200"
+                      >
+                        Lihat postingan
+                      </Link>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
+
+        {!loading && nextCursor && (
+          <button
+            onClick={() => loadGiveaways(nextCursor)}
+            disabled={loadingMore}
+            className="mx-auto mt-6 flex items-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-xs text-white/60 transition hover:bg-white/[0.04] disabled:opacity-40"
+          >
+            <RefreshCw
+              size={14}
+              className={loadingMore ? 'animate-spin' : ''}
+            />
+            {loadingMore ? 'Memuat...' : 'Muat lebih banyak'}
+          </button>
+        )}
+      </div>
+    </main>
+  )
+}
+    
