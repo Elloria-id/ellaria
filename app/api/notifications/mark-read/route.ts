@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
@@ -18,39 +17,71 @@ export async function POST(req: Request) {
       )
     }
 
-    const body = await req.json()
+    let body: unknown
+
+    try {
+      body = await req.json()
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Format permintaan tidak valid',
+        },
+        { status: 400 }
+      )
+    }
 
     const notificationId =
+      body &&
+      typeof body === 'object' &&
+      'notificationId' in body &&
       typeof body.notificationId === 'string'
-        ? body.notificationId
+        ? body.notificationId.trim()
         : null
 
-    if (notificationId) {
-      const notification = await prisma.notification.findFirst({
-        where: {
-          id: notificationId,
-          userId: session.user.id,
-        },
-      })
-
-      if (!notification) {
+    if (notificationId !== null) {
+      if (!notificationId) {
         return NextResponse.json(
           {
             success: false,
-            message: 'Notifikasi tidak ditemukan',
+            message: 'ID notifikasi tidak valid',
           },
-          { status: 404 }
+          { status: 400 }
         )
       }
 
-      await prisma.notification.update({
+      const result = await prisma.notification.updateMany({
         where: {
           id: notificationId,
+          userId: session.user.id,
+          isRead: false,
         },
         data: {
           isRead: true,
         },
       })
+
+      if (result.count === 0) {
+        const exists = await prisma.notification.findFirst({
+          where: {
+            id: notificationId,
+            userId: session.user.id,
+          },
+          select: {
+            id: true,
+          },
+        })
+
+        if (!exists) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: 'Notifikasi tidak ditemukan',
+            },
+            { status: 404 }
+          )
+        }
+      }
 
       return NextResponse.json({
         success: true,
