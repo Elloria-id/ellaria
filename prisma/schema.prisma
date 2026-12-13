@@ -1054,19 +1054,24 @@ model PostBookmark {
   @@index([userId, createdAt])
 }
 
+
 model PostComment {
   id        String   @id @default(cuid())
   postId    String
   userId    String
+  parentId  String?
   content   String   @db.Text
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  post  Post             @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  likes PostCommentLike[]
+  post    Post             @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent  PostComment?    @relation("PostCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies PostComment[]   @relation("PostCommentReplies")
+  likes   PostCommentLike[]
 
   @@index([postId, createdAt])
+  @@index([parentId, createdAt])
 }
 
 model PostCommentLike {
