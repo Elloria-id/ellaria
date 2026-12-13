@@ -5,20 +5,35 @@ const CATEGORY_BY_TYPE: Record<string, string> = {
   FOLLOW: 'communityActivity',
   POST_MENTION: 'communityActivity',
   POST_SHARE: 'communityActivity',
+
+  SHARING_CLAIM: 'communityActivity',
+  SHARING_SELECTED: 'communityActivity',
+  SHARING_NOT_SELECTED: 'communityActivity',
+  SHARING_CANCELLED: 'communityActivity',
+  SHARING_WAITING_FOR_ITEM: 'communityActivity',
+  SHARING_READY_TO_SEND: 'communityActivity',
+  SHARING_SENT: 'communityActivity',
+  SHARING_COMPLETED: 'communityActivity',
+
   NEW_SERIES: 'comicUpdates',
   NEW_CHAPTER: 'comicUpdates',
+
   COMMENT: 'commentsReplies',
   COMMENT_REPLY: 'commentsReplies',
   COMMENT_LIKE: 'commentsReplies',
+
   COMMUNITY_MESSAGE: 'groupMessages',
   COMMUNITY_PRIVATE_MESSAGE: 'privateMessages',
+
   LEADERBOARD_REWARD: 'rankingsAchievements',
   BADGE_EARNED: 'rankingsAchievements',
   ACHIEVEMENT: 'rankingsAchievements',
   DAILY_REWARD: 'rankingsAchievements',
   MISSION_COMPLETED: 'rankingsAchievements',
+
   ANNOUNCEMENT: 'announcements',
   SYSTEM: 'announcements',
+
   TOPUP_COMPLETED: 'shopTransactions',
 }
 
