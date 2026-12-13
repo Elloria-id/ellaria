@@ -1,3 +1,4 @@
+
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { prisma } from '@/lib/db/prisma'
@@ -101,6 +102,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
           title: true,
           isPremium: true,
           views: true,
+          createdAt: true,
         },
       },
       _count: {
@@ -118,6 +120,8 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
   const firstChapter = hasChapters
     ? series.chapters[series.chapters.length - 1]
     : null
+
+  const newChapterLimit = Date.now() - 7 * 24 * 60 * 60 * 1000
 
   return (
     <main className="min-h-screen bg-[#171321] px-3 py-6 text-white sm:px-5">
@@ -282,34 +286,48 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
 
           {hasChapters ? (
             <div className="space-y-2">
-              {series.chapters.map((chapter) => (
-                <Link
-                  key={chapter.id}
-                  href={`/reader/${series.slug}/${chapter.id}`}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-[#292039]/70 p-3 transition hover:border-[#B98AFF]/30 hover:bg-[#302543]"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold">
-                      Chapter {chapter.chapterNumber}
-                    </p>
-                    {chapter.title && (
-                      <p className="mt-1 truncate text-[10px] text-white/40">
-                        {chapter.title}
-                      </p>
-                    )}
-                  </div>
+              {series.chapters.map((chapter) => {
+                const isNew =
+                  chapter.createdAt.getTime() >= newChapterLimit
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    {chapter.isPremium && (
-                      <Lock size={13} className="text-[#E8C477]" />
-                    )}
-                    <span className="text-[10px] text-white/40">
-                      {formatNumber(chapter.views)} views
-                    </span>
-                    <ChevronRight size={15} className="text-white/30" />
-                  </div>
-                </Link>
-              ))}
+                return (
+                  <Link
+                    key={chapter.id}
+                    href={`/reader/${series.slug}/${chapter.id}`}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-[#292039]/70 p-3 transition hover:border-[#B98AFF]/30 hover:bg-[#302543]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-semibold">
+                          Chapter {chapter.chapterNumber}
+                        </p>
+
+                        {isNew && (
+                          <span className="rounded bg-[#E8C477] px-1.5 py-0.5 text-[8px] font-bold text-[#171321]">
+                            NEW
+                          </span>
+                        )}
+                      </div>
+
+                      {chapter.title && (
+                        <p className="mt-1 truncate text-[10px] text-white/40">
+                          {chapter.title}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {chapter.isPremium && (
+                        <Lock size={13} className="text-[#E8C477]" />
+                      )}
+                      <span className="text-[10px] text-white/40">
+                        {formatNumber(chapter.views)} views
+                      </span>
+                      <ChevronRight size={15} className="text-white/30" />
+                    </div>
+                  </Link>
+                )
+              })}
             </div>
           ) : (
             <div className="rounded-lg border border-white/5 bg-[#292039]/60 px-4 py-10 text-center text-xs text-white/40">
