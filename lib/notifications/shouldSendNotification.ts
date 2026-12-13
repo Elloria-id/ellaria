@@ -1,10 +1,12 @@
-
 import { prisma } from '@/lib/db/prisma'
 
 const CATEGORY_BY_TYPE: Record<string, string> = {
   FOLLOW: 'communityActivity',
   NEW_SERIES: 'comicUpdates',
   NEW_CHAPTER: 'comicUpdates',
+  COMMENT: 'commentsReplies',
+  COMMENT_REPLY: 'commentsReplies',
+  COMMENT_LIKE: 'commentsReplies',
   ANNOUNCEMENT: 'announcements',
   SYSTEM: 'announcements',
 }
@@ -16,7 +18,6 @@ export async function shouldSendNotification(
   try {
     const category = CATEGORY_BY_TYPE[type]
 
-    // Tipe yang belum dipetakan tidak dikirim otomatis.
     if (!category) return false
 
     const setting = await prisma.siteSetting.findUnique({
@@ -28,7 +29,6 @@ export async function shouldSendNotification(
       },
     })
 
-    // Belum pernah mengaktifkan notifikasi.
     if (!setting || !setting.value || typeof setting.value !== 'object') {
       return false
     }
