@@ -1,35 +1,152 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
+import { Prisma } from '@prisma/client'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
+export const dynamic = 'force-dynamic'
+
+const noStore = {
+  'Cache-Control': 'no-store, max-age=0',
+}
+
+function jsonResponse(
+  body: Record<string, unknown>,
+  status = 200
+) {
+  return NextResponse.json(body, {
+    status,
+    headers: noStore,
+  })
+}
+
+function isPlainObject(
+  value: unknown
+): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') return false
+
+  const prototype = Object.getPrototypeOf(value)
+
+  return prototype === Object.prototype || prototype === null
+}
+
+function isJsonValue(
+  value: unknown,
+  depth = 0
+): value is Prisma.InputJsonValue {
+  if (depth > 10) return false
+
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean'
+  ) {
+    return true
+  }
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value)
+  }
+
+  if (Array.isArray(value)) {
+    return value.every((item) => isJsonValue(item, depth + 1))
+  }
+
+  if (isPlainObject(value)) {
+    return Object.values(value).every((item) =>
+      isJsonValue(item, depth + 1)
+    )
+  }
+
+  return false
+}
+
+async function getAuthenticatedSession() {
+  const session = await getServerSession(authOptions)
+
+  if (!session?.user?.id) return null
+
+  return session
+}
+
+function hasNotificationPermission(
+  session: NonNullable<
+    Awaited<ReturnType<typeof getAuthenticatedSession>>
+  >
+) {
+  const roles = new Set<string>([
+    session.user.role,
+    ...(Array.isArray(session.user.roles)
+      ? session.user.roles
+      : []),
+  ])
+
+  return ['FOUNDER', 'ADMIN', 'MODERATOR'].some((role) =>
+    roles.has(role)
+  )
+}
+
+// GET: Mengambil notifikasi milik pengguna yang sedang login.
 export async function GET(req: Request) {
   try {
-    const session = await getServerSession(authOptions)
+    const session = await getAuthenticatedSession()
 
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
-        { status: 401 }
+    if (!session) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Silakan login terlebih dahulu.',
+        },
+        401
       )
     }
 
     const { searchParams } = new URL(req.url)
-    const unreadOnly = searchParams.get('unread') === 'true'
-    const limit = Math.min(
-      Math.max(Number(searchParams.get('limit')) || 20, 1),
-      50
-    )
+    const unreadParam = searchParams.get('unread')
+    const limitParam = searchParams.get('limit')
+
+    if (
+      unreadParam !== null &&
+      unreadParam !== 'true' &&
+      unreadParam !== 'false'
+    ) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Parameter unread tidak valid.',
+        },
+        400
+      )
+    }
+
+    const parsedLimit =
+      limitParam === null ? 20 : Number(limitParam)
+
+    if (
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 50
+    ) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Limit harus berupa angka antara 1 dan 50.',
+        },
+        400
+      )
+    }
 
     const notifications = await prisma.notification.findMany({
       where: {
         userId: session.user.id,
-        ...(unreadOnly ? { isRead: false } : {}),
+        ...(unreadParam === 'true' ? { isRead: false } : {}),
+        ...(unreadParam === 'false' ? { isRead: true } : {}),
       },
       orderBy: {
         createdAt: 'desc',
       },
-      take: limit,
+      take: parsedLimit,
     })
 
     const unreadCount = await prisma.notification.count({
@@ -39,7 +156,7 @@ export async function GET(req: Request) {
       },
     })
 
-    return NextResponse.json({
+    return jsonResponse({
       success: true,
       notifications,
       unreadCount,
@@ -47,28 +164,68 @@ export async function GET(req: Request) {
   } catch (error) {
     console.error('GET NOTIFICATIONS ERROR:', error)
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: false,
-        message: 'Gagal mengambil notifikasi',
+        message: 'Gagal mengambil notifikasi.',
       },
-      { status: 500 }
+      500
     )
   }
 }
 
+// POST: Membuat notifikasi untuk pengguna tertentu.
+// Hanya FOUNDER, ADMIN, dan MODERATOR yang boleh menggunakannya.
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions)
+    const session = await getAuthenticatedSession()
 
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
-        { status: 401 }
+    if (!session) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Silakan login terlebih dahulu.',
+        },
+        401
       )
     }
 
-    const body = await req.json()
+    if (!hasNotificationPermission(session)) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Anda tidak memiliki izin membuat notifikasi.',
+        },
+        403
+      )
+    }
+
+    let body: unknown
+
+    try {
+      body = await req.json()
+    } catch {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Format JSON tidak valid.',
+        },
+        400
+      )
+    }
+
+    if (!isPlainObject(body)) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Data permintaan tidak valid.',
+        },
+        400
+      )
+    }
+
+    const userId =
+      typeof body.userId === 'string' ? body.userId.trim() : ''
 
     const title =
       typeof body.title === 'string' ? body.title.trim() : ''
@@ -77,108 +234,288 @@ export async function POST(req: Request) {
       typeof body.message === 'string' ? body.message.trim() : ''
 
     const type =
-      typeof body.type === 'string' ? body.type.trim() : 'SYSTEM'
+      typeof body.type === 'string'
+        ? body.type.trim()
+        : 'SYSTEM'
 
-    if (!title || !message) {
-      return NextResponse.json(
+    if (!userId) {
+      return jsonResponse(
         {
           success: false,
-          message: 'Title dan message diperlukan',
+          message: 'Penerima notifikasi diperlukan.',
         },
-        { status: 400 }
+        400
+      )
+    }
+
+    if (!title || title.length > 120) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Judul wajib diisi dan maksimal 120 karakter.',
+        },
+        400
+      )
+    }
+
+    if (!message || message.length > 500) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Pesan wajib diisi dan maksimal 500 karakter.',
+        },
+        400
+      )
+    }
+
+    if (!type || type.length > 50) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Tipe notifikasi tidak valid.',
+        },
+        400
+      )
+    }
+
+    let safeData: Prisma.InputJsonValue | undefined
+
+    if (body.data !== undefined && body.data !== null) {
+      if (!isJsonValue(body.data)) {
+        return jsonResponse(
+          {
+            success: false,
+            message: 'Data tambahan harus berupa JSON yang valid.',
+          },
+          400
+        )
+      }
+
+      let serializedData: string
+
+      try {
+        serializedData = JSON.stringify(body.data)
+      } catch {
+        return jsonResponse(
+          {
+            success: false,
+            message: 'Data tambahan tidak dapat diproses.',
+          },
+          400
+        )
+      }
+
+      if (serializedData.length > 4096) {
+        return jsonResponse(
+          {
+            success: false,
+            message: 'Data tambahan terlalu besar.',
+          },
+          400
+        )
+      }
+
+      safeData = body.data
+    }
+
+    const recipient = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    })
+
+    if (!recipient) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Penerima tidak ditemukan.',
+        },
+        404
       )
     }
 
     const notification = await prisma.notification.create({
       data: {
-        userId: session.user.id,
+        userId: recipient.id,
         type,
         title,
         message,
-        data: body.data ?? undefined,
+        ...(safeData !== undefined ? { data: safeData } : {}),
       },
     })
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: true,
         notification,
       },
-      { status: 201 }
+      201
     )
   } catch (error) {
     console.error('CREATE NOTIFICATION ERROR:', error)
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: false,
-        message: 'Gagal membuat notifikasi',
+        message: 'Gagal membuat notifikasi.',
       },
-      { status: 500 }
+      500
     )
   }
 }
 
+// PATCH: Menandai satu atau semua notifikasi sebagai sudah dibaca.
+export async function PATCH(req: Request) {
+  try {
+    const session = await getAuthenticatedSession()
+
+    if (!session) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Silakan login terlebih dahulu.',
+        },
+        401
+      )
+    }
+
+    let body: unknown
+
+    try {
+      body = await req.json()
+    } catch {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Format JSON tidak valid.',
+        },
+        400
+      )
+    }
+
+    if (!isPlainObject(body)) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Data permintaan tidak valid.',
+        },
+        400
+      )
+    }
+
+    const notificationId =
+      typeof body.notificationId === 'string'
+        ? body.notificationId.trim()
+        : ''
+
+    if (body.notificationId !== undefined && !notificationId) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'ID notifikasi tidak valid.',
+        },
+        400
+      )
+    }
+
+    const result = await prisma.notification.updateMany({
+      where: {
+        userId: session.user.id,
+        isRead: false,
+        ...(notificationId ? { id: notificationId } : {}),
+      },
+      data: {
+        isRead: true,
+      },
+    })
+
+    if (notificationId && result.count === 0) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Notifikasi tidak ditemukan atau sudah dibaca.',
+        },
+        404
+      )
+    }
+
+    return jsonResponse({
+      success: true,
+      updatedCount: result.count,
+      message: notificationId
+        ? 'Notifikasi ditandai sudah dibaca.'
+        : 'Semua notifikasi ditandai sudah dibaca.',
+    })
+  } catch (error) {
+    console.error('PATCH NOTIFICATIONS ERROR:', error)
+
+    return jsonResponse(
+      {
+        success: false,
+        message: 'Gagal memperbarui notifikasi.',
+      },
+      500
+    )
+  }
+}
+
+// DELETE: Menghapus notifikasi milik pengguna yang sedang login.
 export async function DELETE(req: Request) {
   try {
-    const session = await getServerSession(authOptions)
+    const session = await getAuthenticatedSession()
 
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
-        { status: 401 }
+    if (!session) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Silakan login terlebih dahulu.',
+        },
+        401
       )
     }
 
     const { searchParams } = new URL(req.url)
-    const notificationId = searchParams.get('id')
+    const notificationId = searchParams.get('id')?.trim()
 
     if (!notificationId) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-          message: 'ID notifikasi diperlukan',
+          message: 'ID notifikasi diperlukan.',
         },
-        { status: 400 }
+        400
       )
     }
 
-    const notification = await prisma.notification.findFirst({
+    const result = await prisma.notification.deleteMany({
       where: {
         id: notificationId,
         userId: session.user.id,
       },
     })
 
-    if (!notification) {
-      return NextResponse.json(
+    if (result.count === 0) {
+      return jsonResponse(
         {
           success: false,
-          message: 'Notifikasi tidak ditemukan',
+          message: 'Notifikasi tidak ditemukan.',
         },
-        { status: 404 }
+        404
       )
     }
 
-    await prisma.notification.delete({
-      where: {
-        id: notificationId,
-      },
-    })
-
-    return NextResponse.json({
+    return jsonResponse({
       success: true,
-      message: 'Notifikasi dihapus',
+      message: 'Notifikasi berhasil dihapus.',
     })
   } catch (error) {
-    console.error('DELETE NOTIFICATION ERROR:', error)
+    console.error('DELETE NOTIFICATIONS ERROR:', error)
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: false,
-        message: 'Gagal menghapus notifikasi',
+        message: 'Gagal menghapus notifikasi.',
       },
-      { status: 500 }
+      500
     )
   }
 }
