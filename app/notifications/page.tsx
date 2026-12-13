@@ -11,6 +11,7 @@ import {
   Loader2,
   RefreshCw,
   Trash2,
+  ArrowUpRight,
 } from 'lucide-react'
 
 type NotificationItem = {
@@ -43,6 +44,24 @@ function normalizeNotifications(payload: unknown): NotificationItem[] {
       typeof (item as NotificationItem).createdAt === 'string'
     )
   })
+}
+
+function getNotificationHref(item: NotificationItem): string | null {
+  if (item.type !== 'POST_MENTION') return null
+
+  if (
+    !item.data ||
+    typeof item.data !== 'object' ||
+    !('postId' in item.data)
+  ) {
+    return null
+  }
+
+  const postId = (item.data as { postId?: unknown }).postId
+
+  if (typeof postId !== 'string' || !postId.trim()) return null
+
+  return `/discover/posts/${encodeURIComponent(postId)}`
 }
 
 function formatDate(value: string): string {
@@ -106,9 +125,7 @@ export default function NotificationsPage() {
       }
 
       if (!response.ok || payload?.success === false) {
-        setErrorMessage(
-          payload?.message || 'Gagal memuat notifikasi.'
-        )
+        setErrorMessage(payload?.message || 'Gagal memuat notifikasi.')
         return
       }
 
@@ -125,20 +142,15 @@ export default function NotificationsPage() {
         'Terjadi kesalahan jaringan saat memuat notifikasi.'
       )
     } finally {
-      if (!signal?.aborted) {
-        setLoading(false)
-      }
+      if (!signal?.aborted) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     const controller = new AbortController()
-
     loadNotifications(controller.signal)
 
-    return () => {
-      controller.abort()
-    }
+    return () => controller.abort()
   }, [loadNotifications])
 
   const isProcessing = markingAll || processingId !== null
@@ -158,9 +170,7 @@ export default function NotificationsPage() {
     try {
       const response = await fetch('/api/notifications/mark-read', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notificationId }),
       })
 
@@ -190,7 +200,6 @@ export default function NotificationsPage() {
       )
 
       setUnreadCount((previous) => Math.max(0, previous - 1))
-
       setFeedback({
         type: 'success',
         message: 'Notifikasi ditandai sudah dibaca.',
@@ -214,9 +223,7 @@ export default function NotificationsPage() {
     try {
       const response = await fetch('/api/notifications/mark-read', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       })
 
@@ -231,8 +238,7 @@ export default function NotificationsPage() {
       if (!response.ok || payload?.success === false) {
         setFeedback({
           type: 'error',
-          message:
-            payload?.message || 'Gagal menandai semua notifikasi.',
+          message: payload?.message || 'Gagal menandai semua notifikasi.',
         })
         return
       }
@@ -241,7 +247,6 @@ export default function NotificationsPage() {
         previous.map((item) => ({ ...item, isRead: true }))
       )
       setUnreadCount(0)
-
       setFeedback({
         type: 'success',
         message: 'Semua notifikasi sudah ditandai dibaca.',
@@ -271,9 +276,7 @@ export default function NotificationsPage() {
     try {
       const response = await fetch(
         `/api/notifications?id=${encodeURIComponent(notificationId)}`,
-        {
-          method: 'DELETE',
-        }
+        { method: 'DELETE' }
       )
 
       let payload: { success?: boolean; message?: string } | null = null
@@ -326,7 +329,7 @@ export default function NotificationsPage() {
             </p>
 
             <h1 className="mt-2 flex items-center gap-2.5 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              <span className="h-7 w-1 rounded-full bg-[#A78BFA] shadow-[0_0_12px_rgba(167,139,250,0.6)]" />
+              <span className="h-7 w-1 rounded-full bg-[#A78BFA]" />
               Notifikasi
             </h1>
 
@@ -336,12 +339,10 @@ export default function NotificationsPage() {
           </div>
 
           {!loading && !errorMessage && (
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A78BFA]/25 bg-[#A78BFA]/10 px-3 py-1 text-xs font-semibold text-[#A78BFA]">
-                <Bell className="h-3.5 w-3.5" />
-                {unreadCount} Belum Dibaca
-              </span>
-            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A78BFA]/25 bg-[#A78BFA]/10 px-3 py-1 text-xs font-semibold text-[#A78BFA]">
+              <Bell className="h-3.5 w-3.5" />
+              {unreadCount} Belum Dibaca
+            </span>
           )}
         </div>
 
@@ -379,10 +380,7 @@ export default function NotificationsPage() {
 
         {loading ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-[#090f18]/90 px-6 py-16 text-center">
-            <Loader2
-              className="h-8 w-8 animate-spin text-[#A78BFA]"
-              aria-hidden="true"
-            />
+            <Loader2 className="h-8 w-8 animate-spin text-[#A78BFA]" />
             <p className="mt-3 text-sm font-medium text-white/70">
               Memuat notifikasi...
             </p>
@@ -408,7 +406,7 @@ export default function NotificationsPage() {
               <button
                 type="button"
                 onClick={() => loadNotifications()}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#A78BFA] px-4 text-sm font-semibold text-black transition hover:bg-[#A78BFA]/90"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#A78BFA] px-4 text-sm font-semibold text-black"
               >
                 <RefreshCw className="h-4 w-4" />
                 Coba Lagi
@@ -417,7 +415,7 @@ export default function NotificationsPage() {
               {isUnauthorized && (
                 <Link
                   href="/login"
-                  className="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] px-4 text-sm font-medium text-white/85 transition hover:bg-white/[0.09]"
+                  className="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] px-4 text-sm font-medium text-white/85"
                 >
                   Masuk Akun
                 </Link>
@@ -440,7 +438,7 @@ export default function NotificationsPage() {
 
             <Link
               href="/"
-              className="mt-6 inline-flex h-10 items-center justify-center rounded-xl bg-[#A78BFA] px-5 text-sm font-semibold text-black transition hover:bg-[#A78BFA]/90"
+              className="mt-6 inline-flex h-10 items-center justify-center rounded-xl bg-[#A78BFA] px-5 text-sm font-semibold text-black"
             >
               Kembali ke Beranda
             </Link>
@@ -449,6 +447,7 @@ export default function NotificationsPage() {
           <div className="space-y-3">
             {notifications.map((item) => {
               const isProcessingThis = processingId === item.id
+              const href = getNotificationHref(item)
 
               return (
                 <article
@@ -498,6 +497,16 @@ export default function NotificationsPage() {
                       </div>
 
                       <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {href && (
+                          <Link
+                            href={href}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-300/25 bg-sky-300/10 px-3 text-xs font-medium text-sky-200 transition hover:bg-sky-300/20"
+                          >
+                            Lihat postingan
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </Link>
+                        )}
+
                         {!item.isRead && (
                           <button
                             type="button"
@@ -539,3 +548,4 @@ export default function NotificationsPage() {
     </main>
   )
 }
+    
