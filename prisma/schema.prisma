@@ -1217,7 +1217,7 @@ model InventoryTransfer {
 
   sender        User             @relation("InventoryTransferSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient     User             @relation("InventoryTransferRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
-  userInventory UserInventory    @relation("TransferInventoryCopy", fields: [userInventoryId], references: [id], onDelete: Cascade)
+  userInventory UserInventory    @relation("TransferInventoryCopy", fields: [userInventoryId], references: [id], onDelete: Restrict)
   giveaway      SharingGiveaway? @relation(fields: [giveawayId], references: [id], onDelete: SetNull)
   delivery      SharingDelivery?
 
