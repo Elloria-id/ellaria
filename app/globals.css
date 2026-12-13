@@ -1,22 +1,24 @@
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
 
 @layer base {
   :root {
     --background: #090611;
     --foreground: #ffffff;
-    --primary: #a78bfa;
-    --primary-dark: #7c3aed;
-    --glass-bg: rgba(25, 16, 43, 0.58);
-    --glass-border: rgba(196, 181, 253, 0.16);
+    --primary: #b99aff;
+    --primary-dark: #9870e8;
+
+    --glass-bg: rgba(255, 255, 255, 0.075);
+    --glass-border: rgba(255, 255, 255, 0.2);
+    --glass-highlight: rgba(255, 255, 255, 0.28);
     --dark-400: #171024;
     --dark-500: #090611;
   }
 
   * {
-    border-color: rgba(196, 181, 253, 0.14);
+    border-color: rgba(255, 255, 255, 0.1);
   }
 
   body {
@@ -25,16 +27,8 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     background:
-      radial-gradient(
-        ellipse at 15% 0%,
-        rgba(109, 40, 217, 0.22),
-        transparent 42%
-      ),
-      radial-gradient(
-        ellipse at 90% 35%,
-        rgba(124, 58, 237, 0.12),
-        transparent 38%
-      ),
+      radial-gradient(ellipse at 15% 0%, rgba(109, 40, 217, 0.22), transparent 42%),
+      radial-gradient(ellipse at 90% 35%, rgba(124, 58, 237, 0.12), transparent 38%),
       linear-gradient(160deg, #10091c 0%, #090611 55%, #05040a 100%);
     background-attachment: fixed;
   }
@@ -49,75 +43,108 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background-color: rgba(167, 139, 250, 0.42);
+    background-color: rgba(190, 165, 255, 0.42);
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(167, 139, 250, 0.7);
+    background-color: rgba(190, 165, 255, 0.7);
   }
 }
 
-
 @layer components {
-  .glass {
-    background-color: var(--glass-bg);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+  .glass,
+  .glass-card {
+    position: relative;
+    overflow: hidden;
+    background:
+      linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.13),
+        rgba(255, 255, 255, 0.035) 45%,
+        rgba(255, 255, 255, 0.065)
+      );
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
     border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.035),
+      0 12px 36px rgba(0, 0, 0, 0.22);
   }
 
-  .aurora-glow {
-    background: linear-gradient(
-      to right,
-      rgba(59, 130, 246, 0.2),
-      transparent,
-      rgba(59, 130, 246, 0.2)
-    );
-    animation: aurora 8s ease-in-out infinite;
+  .glass {
+    border-radius: 1rem;
   }
 
   .glass-card {
-    background-color: var(--glass-bg);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid var(--glass-border);
-    border-radius: 0.75rem;
-    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1),
-      0 8px 10px -6px rgba(0, 0, 0, 0.1);
+    border-radius: 1.1rem;
   }
 
-  /* Ellaria - Fix input visibility */
-input,
-textarea,
-select {
-  color: #ffffff;
-  color-scheme: dark;
-}
+  .liquid-glass {
+    position: relative;
+    overflow: hidden;
+    background:
+      linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.16),
+        rgba(255, 255, 255, 0.045) 48%,
+        rgba(255, 255, 255, 0.075)
+      );
+    backdrop-filter: blur(30px) saturate(190%);
+    -webkit-backdrop-filter: blur(30px) saturate(190%);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.32),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+      0 14px 40px rgba(0, 0, 0, 0.24);
+  }
 
-input::placeholder,
-textarea::placeholder {
-  color: #9ca3af;
-  opacity: 1;
-}
+  .liquid-glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: linear-gradient(
+      120deg,
+      rgba(255, 255, 255, 0.12),
+      transparent 35%,
+      transparent 70%,
+      rgba(255, 255, 255, 0.045)
+    );
+  }
 
-/* Chrome / Android autofill */
-input:-webkit-autofill,
-input:-webkit-autofill:hover,
-input:-webkit-autofill:focus,
-textarea:-webkit-autofill,
-select:-webkit-autofill {
-  -webkit-text-fill-color: #ffffff !important;
-  -webkit-box-shadow: 0 0 0 1000px #121212 inset !important;
-  box-shadow: 0 0 0 1000px #121212 inset !important;
-  caret-color: #ffffff;
-}
+  input,
+  textarea,
+  select {
+    color: #ffffff;
+    color-scheme: dark;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+    opacity: 1;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: #ffffff !important;
+    -webkit-box-shadow: 0 0 0 1000px #121212 inset !important;
+    box-shadow: 0 0 0 1000px #121212 inset !important;
+    caret-color: #ffffff;
+  }
+
   .btn-primary {
     background-color: var(--primary);
-    color: #ffffff;
-    font-weight: 500;
+    color: #171321;
+    font-weight: 600;
     padding: 0.625rem 1.5rem;
-    border-radius: 0.5rem;
+    border-radius: 0.75rem;
     transition: all 200ms;
   }
 
@@ -126,25 +153,26 @@ select:-webkit-autofill {
   }
 
   .btn-secondary {
-    background-color: var(--glass-bg);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.075);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.2);
     color: #ffffff;
     font-weight: 500;
     padding: 0.625rem 1.5rem;
-    border-radius: 0.5rem;
+    border-radius: 0.75rem;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
     transition: all 200ms;
   }
 
   .btn-secondary:hover {
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: rgba(255, 255, 255, 0.14);
   }
 }
 
 @layer utilities {
   .text-gradient {
-    background: linear-gradient(to right, #A78BFA, #93c5fd);
+    background: linear-gradient(to right, #c4a8ff, #93c5fd);
     background-clip: text;
     -webkit-background-clip: text;
     color: transparent;
@@ -159,11 +187,8 @@ select:-webkit-autofill {
   }
 }
 
-/* Animations */
-
 @keyframes aurora {
-  0%,
-  100% {
+  0%, 100% {
     opacity: 0.6;
     transform: translateX(0);
   }
@@ -175,8 +200,7 @@ select:-webkit-autofill {
 }
 
 @keyframes float {
-  0%,
-  100% {
+  0%, 100% {
     transform: translateY(0);
   }
 
@@ -186,8 +210,7 @@ select:-webkit-autofill {
 }
 
 @keyframes star {
-  0%,
-  100% {
+  0%, 100% {
     opacity: 0.4;
   }
 
@@ -195,8 +218,6 @@ select:-webkit-autofill {
     opacity: 1;
   }
 }
-
-/* Stars background */
 
 .stars {
   position: fixed;
@@ -214,8 +235,6 @@ select:-webkit-autofill {
   border-radius: 50%;
   animation: star 3s ease-in-out infinite;
 }
-
-/* Novel Reader Content */
 
 .novel-content {
   max-width: 100%;
