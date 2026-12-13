@@ -29,7 +29,15 @@ export async function PATCH(req: Request, { params }: Context) {
 
     const comment = await prisma.postComment.findUnique({
       where: { id: params.commentId },
-      select: { id: true, userId: true },
+      select: {
+        id: true,
+        userId: true,
+        post: {
+          select: {
+            userId: true,
+          },
+        },
+      },
     })
 
     if (!comment) {
@@ -44,6 +52,31 @@ export async function PATCH(req: Request, { params }: Context) {
         { success: false, message: 'Kamu hanya bisa mengedit komentarmu sendiri' },
         { status: 403 }
       )
+    }
+
+    if (comment.post.userId !== session.user.id) {
+      const block = await prisma.userBlock.findFirst({
+        where: {
+          OR: [
+            {
+              blockerId: session.user.id,
+              blockedId: comment.post.userId,
+            },
+            {
+              blockerId: comment.post.userId,
+              blockedId: session.user.id,
+            },
+          ],
+        },
+        select: { id: true },
+      })
+
+      if (block) {
+        return NextResponse.json(
+          { success: false, message: 'Postingan tidak tersedia' },
+          { status: 403 }
+        )
+      }
     }
 
     const updated = await prisma.postComment.update({
@@ -95,7 +128,15 @@ export async function DELETE(req: Request, { params }: Context) {
 
     const comment = await prisma.postComment.findUnique({
       where: { id: params.commentId },
-      select: { id: true, userId: true },
+      select: {
+        id: true,
+        userId: true,
+        post: {
+          select: {
+            userId: true,
+          },
+        },
+      },
     })
 
     if (!comment) {
@@ -110,6 +151,31 @@ export async function DELETE(req: Request, { params }: Context) {
         { success: false, message: 'Kamu hanya bisa menghapus komentarmu sendiri' },
         { status: 403 }
       )
+    }
+
+    if (comment.post.userId !== session.user.id) {
+      const block = await prisma.userBlock.findFirst({
+        where: {
+          OR: [
+            {
+              blockerId: session.user.id,
+              blockedId: comment.post.userId,
+            },
+            {
+              blockerId: comment.post.userId,
+              blockedId: session.user.id,
+            },
+          ],
+        },
+        select: { id: true },
+      })
+
+      if (block) {
+        return NextResponse.json(
+          { success: false, message: 'Postingan tidak tersedia' },
+          { status: 403 }
+        )
+      }
     }
 
     await prisma.postComment.delete({
