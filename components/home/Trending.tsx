@@ -8,6 +8,7 @@ type TrendingItem = {
   slug: string
   cover?: string | null
   type?: string
+  is18Plus?: boolean
 }
 
 export default function Trending({
@@ -75,6 +76,12 @@ export default function Trending({
                   <span className="absolute left-2 top-2 rounded-md bg-[#171321]/80 px-2 py-1 text-[10px] font-bold text-violet-200">
                     #{index + 1}
                   </span>
+
+                  {item.is18Plus && (
+                    <span className="absolute right-2 top-2 rounded-md bg-red-600 px-2 py-1 text-[9px] font-bold text-white">
+                      18+
+                    </span>
+                  )}
 
                   {item.type && (
                     <span className="absolute bottom-2 left-2 rounded-md border border-white/15 bg-black/40 px-2 py-1 text-[9px] text-white/80">
