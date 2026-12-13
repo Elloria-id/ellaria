@@ -63,6 +63,7 @@ async function getHomeData() {
               slug: true,
               cover: true,
               type: true,
+              is18Plus: true,
             },
           },
         },
@@ -115,6 +116,7 @@ export default async function HomePage() {
     cover: chapter.series.cover || null,
     chapter: chapter.chapterNumber,
     type: String(chapter.series.type),
+    is18Plus: chapter.series.is18Plus,
   }))
 
   return (
