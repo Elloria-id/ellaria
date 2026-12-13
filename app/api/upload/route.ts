@@ -12,14 +12,13 @@ const uploadSchema = z.object({
   file: z.string(),
   fileName: z.string().min(1).max(255),
   mimeType: z.string(),
-  
-folder: z.enum([
-  'proofs',
-  'covers',
-  'chapters',
-  'avatars',
-  'posts',
-]).default('proofs'),
+  folder: z.enum([
+    'proofs',
+    'covers',
+    'chapters',
+    'avatars',
+    'posts',
+  ]).default('proofs'),
 })
 
 async function getCurrentUserRoles(userId: string) {
@@ -57,6 +56,24 @@ export async function POST(req: Request) {
           message: 'Unauthorized',
         },
         { status: 401 }
+      )
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        id: true,
+        isBanned: true,
+      },
+    })
+
+    if (!user || user.isBanned) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Akun tidak diizinkan mengunggah file.',
+        },
+        { status: 403 }
       )
     }
 
@@ -190,3 +207,4 @@ export async function POST(req: Request) {
     )
   }
 }
+    
