@@ -32,8 +32,9 @@ export function Navbar() {
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 10)
-
     window.addEventListener('scroll', handleScroll)
+    handleScroll()
+
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
 
@@ -47,33 +48,23 @@ export function Navbar() {
 
     const loadNotifications = async () => {
       try {
-        const res = await fetch(
-          '/api/notifications?unread=true&limit=1',
-          {
-            cache: 'no-store',
-            signal: controller.signal,
-          }
-        )
+        const res = await fetch('/api/notifications?unread=true&limit=1', {
+          cache: 'no-store',
+          signal: controller.signal,
+        })
 
         const data = await res.json()
 
         if (res.ok && data.success) {
-          setUnreadNotifications(
-            Math.max(0, Number(data.unreadCount) || 0)
-          )
+          setUnreadNotifications(Math.max(0, Number(data.unreadCount) || 0))
         }
       } catch (error) {
-        if (
-          error instanceof Error &&
-          error.name === 'AbortError'
-        ) return
-
+        if (error instanceof Error && error.name === 'AbortError') return
         setUnreadNotifications(0)
       }
     }
 
     void loadNotifications()
-
     return () => controller.abort()
   }, [session])
 
@@ -99,34 +90,38 @@ export function Navbar() {
     { href: '/shop', label: 'Shop', icon: ShoppingBag },
   ]
 
+  const glassButton =
+    'flex h-10 w-10 items-center justify-center rounded-2xl border border-white/15 bg-white/[0.07] text-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl transition hover:border-white/25 hover:bg-white/[0.13] hover:text-white'
+
   return (
     <header
       className={`
-        fixed inset-x-0 top-0 z-[100]
-        border-b transition-all duration-300
+        fixed inset-x-0 top-0 z-[100] border-b
+        transition-all duration-300
         ${
           scrolled || menuOpen || profileOpen
-            ? 'border-white/10 bg-[#171321]/95 shadow-lg backdrop-blur-xl'
-            : 'border-white/5 bg-[#171321]/85 backdrop-blur-lg'
+            ? 'border-white/15 bg-[#171321]/75 shadow-[0_8px_32px_rgba(0,0,0,0.2)] backdrop-blur-2xl'
+            : 'border-white/[0.08] bg-[#171321]/55 backdrop-blur-xl'
         }
       `}
     >
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+
       <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-3 px-4">
         <Link
           href="/"
           onClick={closeMenus}
           className="flex shrink-0 items-center gap-2"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-violet-300/25 bg-violet-400/10 text-violet-200">
+          <span className="flex h-9 w-9 items-center justify-center rounded-2xl border border-white/20 bg-white/[0.1] text-violet-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-xl">
             <BookOpen size={19} />
           </span>
-
           <span className="font-semibold tracking-[0.16em] text-white">
             ELLARIA
           </span>
         </Link>
 
-        <nav className="hidden items-center gap-1 md:flex">
+        <nav className="hidden items-center gap-1 rounded-2xl border border-white/10 bg-white/[0.035] p-1 backdrop-blur-xl md:flex">
           {links.map((item) => {
             const Icon = item.icon
             const active = isActive(item.href)
@@ -140,8 +135,8 @@ export function Navbar() {
                   text-sm transition
                   ${
                     active
-                      ? 'bg-violet-400/15 text-violet-200'
-                      : 'text-white/65 hover:bg-white/5 hover:text-white'
+                      ? 'border border-white/15 bg-white/[0.12] text-violet-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]'
+                      : 'border border-transparent text-white/60 hover:bg-white/[0.07] hover:text-white'
                   }
                 `}
               >
@@ -157,7 +152,7 @@ export function Navbar() {
             href="/search"
             onClick={closeMenus}
             aria-label="Search"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white/75 transition hover:bg-violet-400/10 hover:text-violet-200"
+            className={glassButton}
           >
             <Search size={19} />
           </Link>
@@ -167,15 +162,12 @@ export function Navbar() {
               href="/notifications"
               onClick={closeMenus}
               aria-label="Notifications"
-              className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white/75 transition hover:bg-violet-400/10 hover:text-violet-200"
+              className={`${glassButton} relative`}
             >
               <Bell size={19} />
-
               {unreadNotifications > 0 && (
-                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-400 px-1 text-[9px] font-bold text-[#171321]">
-                  {unreadNotifications > 9
-                    ? '9+'
-                    : unreadNotifications}
+                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#171321] bg-violet-300 px-1 text-[9px] font-bold text-[#171321]">
+                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
                 </span>
               )}
             </Link>
@@ -190,9 +182,9 @@ export function Navbar() {
                 }}
                 aria-label="Profile menu"
                 aria-expanded={profileOpen}
-                className="flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-1.5 transition hover:border-violet-300/30"
+                className="flex h-10 items-center gap-2 rounded-2xl border border-white/15 bg-white/[0.07] p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl transition hover:bg-white/[0.13]"
               >
-                <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border-2 border-violet-300/40 bg-violet-400/15">
+                <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-white/25 bg-violet-400/15">
                   {session.user?.avatar ? (
                     <img
                       src={session.user.avatar}
@@ -203,15 +195,11 @@ export function Navbar() {
                     <User size={16} className="text-violet-200" />
                   )}
                 </span>
-
-                <ChevronDown
-                  size={14}
-                  className="hidden text-white/50 sm:block"
-                />
+                <ChevronDown size={14} className="hidden text-white/50 sm:block" />
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 top-full mt-3 w-64 rounded-2xl border border-white/10 bg-[#292039] p-2 shadow-2xl">
+                <div className="absolute right-0 top-full mt-3 w-64 overflow-hidden rounded-2xl border border-white/15 bg-[#292039]/90 p-2 shadow-[0_16px_50px_rgba(0,0,0,0.35)] backdrop-blur-2xl">
                   <div className="border-b border-white/10 px-3 py-3">
                     <p className="truncate text-sm font-semibold text-white">
                       {session.user?.username || 'User'}
@@ -221,17 +209,8 @@ export function Navbar() {
                     </p>
                   </div>
 
-                  <DropdownLink
-                    href="/profile"
-                    label="My Profile"
-                    icon={<User size={17} />}
-                  />
-
-                  <DropdownLink
-                    href="/settings"
-                    label="Settings"
-                    icon={<Settings size={17} />}
-                  />
+                  <DropdownLink href="/profile" label="My Profile" icon={<User size={17} />} />
+                  <DropdownLink href="/settings" label="Settings" icon={<Settings size={17} />} />
 
                   <button
                     onClick={() => {
@@ -249,7 +228,7 @@ export function Navbar() {
           ) : (
             <Link
               href="/login"
-              className="rounded-xl border border-violet-300/25 bg-violet-400/10 px-4 py-2.5 text-sm font-semibold text-violet-200 transition hover:bg-violet-400/20"
+              className="rounded-2xl border border-white/20 bg-white/[0.1] px-4 py-2.5 text-sm font-semibold text-violet-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] backdrop-blur-xl transition hover:bg-white/[0.16]"
             >
               Login
             </Link>
@@ -262,7 +241,7 @@ export function Navbar() {
             }}
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white md:hidden"
+            className={`${glassButton} md:hidden`}
           >
             {menuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
@@ -270,7 +249,7 @@ export function Navbar() {
       </div>
 
       {menuOpen && (
-        <div className="max-h-[calc(100dvh-68px)] overflow-y-auto border-t border-white/10 bg-[#171321] px-4 py-3 md:hidden">
+        <div className="max-h-[calc(100dvh-68px)] overflow-y-auto border-t border-white/10 bg-[#171321]/85 px-4 py-3 shadow-xl backdrop-blur-2xl md:hidden">
           <div className="mx-auto max-w-7xl space-y-1">
             {links.map((item) => {
               const Icon = item.icon
@@ -281,11 +260,11 @@ export function Navbar() {
                   href={item.href}
                   onClick={closeMenus}
                   className={`
-                    flex items-center gap-3 rounded-xl px-4 py-3 text-sm
+                    flex items-center gap-3 rounded-xl border px-4 py-3 text-sm backdrop-blur-xl transition
                     ${
                       isActive(item.href)
-                        ? 'bg-violet-400/15 text-violet-200'
-                        : 'text-white/75 hover:bg-white/5'
+                        ? 'border-white/15 bg-white/[0.12] text-violet-200'
+                        : 'border-transparent text-white/75 hover:bg-white/[0.07]'
                     }
                   `}
                 >
@@ -298,20 +277,18 @@ export function Navbar() {
             {session && (
               <>
                 <div className="my-2 border-t border-white/10" />
-
                 <Link
                   href="/profile"
                   onClick={closeMenus}
-                  className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-white/75 hover:bg-white/5"
+                  className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-white/75 hover:bg-white/[0.07]"
                 >
                   <User size={18} />
                   My Profile
                 </Link>
-
                 <Link
                   href="/settings"
                   onClick={closeMenus}
-                  className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-white/75 hover:bg-white/5"
+                  className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-white/75 hover:bg-white/[0.07]"
                 >
                   <Settings size={18} />
                   Settings
@@ -337,7 +314,7 @@ function DropdownLink({
   return (
     <Link
       href={href}
-      className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/75 transition hover:bg-violet-400/10 hover:text-violet-200"
+      className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/75 transition hover:bg-white/[0.08] hover:text-violet-200"
     >
       {icon}
       {label}
