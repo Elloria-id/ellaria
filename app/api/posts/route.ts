@@ -85,13 +85,21 @@ export async function GET(req: Request) {
       conditions.push({ userId: { in: followingIds } })
     }
 
+    const orderBy =
+      feed === 'popular'
+        ? [
+            { likes: { _count: 'desc' as const } },
+            { createdAt: 'desc' as const },
+          ]
+        : [{ createdAt: 'desc' as const }]
+
     const posts = await prisma.post.findMany({
       where: {
         ...visibilityFilter,
         AND: conditions,
       },
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy,
       include: {
         user: { select: userSelect },
         _count: {
