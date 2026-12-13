@@ -1,7 +1,7 @@
 
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -12,6 +12,7 @@ import {
   Users,
   Lock,
   Send,
+  AtSign,
 } from 'lucide-react'
 
 type Visibility = 'PUBLIC' | 'FOLLOWERS' | 'PRIVATE'
@@ -22,12 +23,21 @@ type PreviewImage = {
   preview: string
 }
 
+type MentionUser = {
+  id: string
+  username: string
+  displayName: string | null
+  avatar: string | null
+}
+
 const MAX_IMAGES = 10
 const MAX_SIZE = 3 * 1024 * 1024
 
 export default function CreatePostPage() {
   const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const mentionStartRef = useRef<number | null>(null)
 
   const [content, setContent] = useState('')
   const [visibility, setVisibility] =
@@ -35,6 +45,108 @@ export default function CreatePostPage() {
   const [images, setImages] = useState<PreviewImage[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  const [mentionQuery, setMentionQuery] = useState('')
+  const [mentionUsers, setMentionUsers] = useState<MentionUser[]>([])
+  const [showMentions, setShowMentions] = useState(false)
+  const [searchingMentions, setSearchingMentions] = useState(false)
+
+  useEffect(() => {
+    if (!showMentions || !mentionQuery.trim()) {
+      setMentionUsers([])
+      setSearchingMentions(false)
+      return
+    }
+
+    const controller = new AbortController()
+
+    const timeout = window.setTimeout(async () => {
+      setSearchingMentions(true)
+
+      try {
+        const response = await fetch(
+          `/api/search?type=user&q=${encodeURIComponent(mentionQuery)}&limit=6`,
+          {
+            cache: 'no-store',
+            signal: controller.signal,
+          }
+        )
+
+        const data = await response.json()
+
+        if (!response.ok || !data.success) {
+          setMentionUsers([])
+          return
+        }
+
+        setMentionUsers(data.data?.users || [])
+      } catch (err) {
+        if (err instanceof Error && err.name !== 'AbortError') {
+          setMentionUsers([])
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearchingMentions(false)
+        }
+      }
+    }, 250)
+
+    return () => {
+      window.clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [mentionQuery, showMentions])
+
+  function handleContentChange(
+    event: React.ChangeEvent<HTMLTextAreaElement>
+  ) {
+    const value = event.target.value
+    const cursor = event.target.selectionStart
+
+    setContent(value)
+
+    const beforeCursor = value.slice(0, cursor)
+    const match = beforeCursor.match(/(^|\s)@([a-zA-Z0-9_.]*)$/)
+
+    if (match) {
+      const query = match[2]
+      mentionStartRef.current = cursor - query.length - 1
+      setMentionQuery(query)
+      setShowMentions(query.length > 0)
+    } else {
+      mentionStartRef.current = null
+      setShowMentions(false)
+      setMentionQuery('')
+      setMentionUsers([])
+    }
+  }
+
+  function selectMention(user: MentionUser) {
+    const textarea = textareaRef.current
+    const start = mentionStartRef.current
+
+    if (!textarea || start === null) return
+
+    const cursor = textarea.selectionStart
+    const inserted = `@${user.username} `
+    const nextContent =
+      content.slice(0, start) +
+      inserted +
+      content.slice(cursor)
+
+    const nextCursor = start + inserted.length
+
+    setContent(nextContent)
+    setShowMentions(false)
+    setMentionQuery('')
+    setMentionUsers([])
+    mentionStartRef.current = null
+
+    requestAnimationFrame(() => {
+      textarea.focus()
+      textarea.setSelectionRange(nextCursor, nextCursor)
+    })
+  }
 
   function addImages(files: FileList | null) {
     if (!files) return
@@ -217,14 +329,73 @@ export default function CreatePostPage() {
         </header>
 
         <section className="rounded-2xl border border-white/10 bg-[#192638] p-4 sm:p-5">
-          <textarea
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-            placeholder="Apa yang ingin kamu bagikan?"
-            maxLength={5000}
-            rows={7}
-            className="w-full resize-y bg-transparent text-sm leading-7 text-white outline-none placeholder:text-white/30"
-          />
+          <div className="relative">
+            <textarea
+              ref={textareaRef}
+              value={content}
+              onChange={handleContentChange}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setShowMentions(false)
+                }
+              }}
+              placeholder="Apa yang ingin kamu bagikan? Ketik @ untuk mention pengguna."
+              maxLength={5000}
+              rows={7}
+              className="w-full resize-y bg-transparent text-sm leading-7 text-white outline-none placeholder:text-white/30"
+            />
+
+            {showMentions && (
+              <div className="absolute left-0 right-0 top-full z-20 mt-2 max-h-64 overflow-y-auto rounded-xl border border-white/10 bg-[#223247] p-2 shadow-xl">
+                <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                  Mention pengguna
+                </p>
+
+                {searchingMentions ? (
+                  <p className="px-3 py-4 text-xs text-white/45">
+                    Mencari pengguna...
+                  </p>
+                ) : mentionUsers.length > 0 ? (
+                  mentionUsers.map((user) => (
+                    <button
+                      key={user.id}
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => selectMention(user)}
+                      className="flex w-full items-center gap-3 rounded-lg p-2 text-left transition hover:bg-white/[0.07]"
+                    >
+                      {user.avatar ? (
+                        <img
+                          src={user.avatar}
+                          alt=""
+                          className="h-9 w-9 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-300/10 text-sm font-semibold text-sky-200">
+                          {user.username.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">
+                          {user.displayName || user.username}
+                        </p>
+                        <p className="truncate text-xs text-white/40">
+                          @{user.username}
+                        </p>
+                      </div>
+
+                      <AtSign size={15} className="text-white/30" />
+                    </button>
+                  ))
+                ) : (
+                  <p className="px-3 py-4 text-xs text-white/45">
+                    Pengguna tidak ditemukan.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="mt-2 flex justify-end text-[11px] text-white/35">
             {content.length}/5000
