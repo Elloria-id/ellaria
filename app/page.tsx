@@ -1,3 +1,4 @@
+
 import Announcement from '@/components/home/Announcement'
 import Banner from '@/components/home/Banner'
 import RankingPodium from '@/components/home/RankingPodium'
@@ -11,11 +12,7 @@ export const dynamic = 'force-dynamic'
 
 async function getHomeData() {
   try {
-    const [
-      trendingSeries,
-      newSeries,
-      latestChapters,
-    ] = await Promise.all([
+    const [trendingSeries, newSeries, latestChapters] = await Promise.all([
       prisma.series.findMany({
         where: { published: true },
         orderBy: [
@@ -52,6 +49,7 @@ async function getHomeData() {
           series: { published: true },
         },
         orderBy: { createdAt: 'desc' },
+        distinct: ['seriesId'],
         take: 12,
         select: {
           id: true,
@@ -106,7 +104,7 @@ export default async function HomePage() {
   }))
 
   const latestItems = data.latestChapters.map((chapter) => ({
-    id: chapter.id,
+    id: chapter.series.id,
     chapterId: chapter.id,
     title: chapter.series.title,
     slug: chapter.series.slug,
@@ -118,9 +116,7 @@ export default async function HomePage() {
   return (
     <div className="min-h-screen bg-[#171321] text-white">
       <Announcement />
-
       <Banner />
-
       <RankingPodium />
       <Community />
       <Trending items={trendingItems} />
