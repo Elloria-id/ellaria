@@ -1,6 +1,7 @@
 
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
@@ -78,39 +79,41 @@ export async function GET(req: Request) {
       )
     }
 
-    const visibilityFilter = viewerId
+    const visibilityFilter: Prisma.StoryWhereInput = viewerId
       ? {
           OR: [
-            { visibility: 'PUBLIC' as const },
+            { visibility: 'PUBLIC' },
             { userId: viewerId },
             {
-              visibility: 'FOLLOWERS' as const,
+              visibility: 'FOLLOWERS',
               userId: { in: followingIds },
             },
           ],
         }
       : {
-          visibility: 'PUBLIC' as const,
+          visibility: 'PUBLIC',
         }
 
+    const where: Prisma.StoryWhereInput = {
+      AND: [
+        visibilityFilter,
+        {
+          userId: { notIn: blockedUserIds },
+        },
+        {
+          isArchived: false,
+          expiresAt: { gt: new Date() },
+        },
+        {
+          user: {
+            isBanned: false,
+          },
+        },
+      ],
+    }
+
     const stories = await prisma.story.findMany({
-      where: {
-        AND: [
-          visibilityFilter,
-          {
-            userId: { notIn: blockedUserIds },
-          },
-          {
-            isArchived: false,
-            expiresAt: { gt: new Date() },
-          },
-          {
-            user: {
-              isBanned: false,
-            },
-          },
-        ],
-      },
+      where,
       take: limit,
       orderBy: {
         createdAt: 'desc',
