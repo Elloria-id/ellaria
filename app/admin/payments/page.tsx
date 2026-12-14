@@ -21,6 +21,7 @@ type Payment = {
     id: string
     name: string
     coins: number
+    price?: number
   }
 }
 
@@ -93,6 +94,14 @@ export default function AdminPaymentsPage() {
     payment: Payment,
     action: 'APPROVE' | 'REJECT'
   ) {
+    if (
+      action === 'APPROVE' &&
+      (!payment.proofImage || !getProofUrl(payment.proofImage))
+    ) {
+      setError('Bukti pembayaran belum tersedia atau tidak valid.')
+      return
+    }
+
     const confirmation =
       action === 'APPROVE'
         ? `Setujui pembayaran ${payment.user?.username || 'pengguna'} dan tambahkan ${payment.package?.coins || 0} koin?`
@@ -242,6 +251,8 @@ export default function AdminPaymentsPage() {
             <div className="divide-y divide-white/10">
               {payments.map(payment => {
                 const proofUrl = getProofUrl(payment.proofImage)
+                const hasProof = !!proofUrl
+                const isManual = payment.provider === 'manual'
 
                 return (
                   <article
@@ -296,33 +307,31 @@ export default function AdminPaymentsPage() {
                       </div>
                     </div>
 
-                    {payment.proofImage && (
-                      <div>
-                        <p className="mb-2 text-xs text-gray-400">
-                          Bukti pembayaran
-                        </p>
+                    <div>
+                      <p className="mb-2 text-xs text-gray-400">
+                        Bukti pembayaran
+                      </p>
 
-                        {proofUrl ? (
-                          <a
-                            href={proofUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-block"
-                          >
-                            <img
-                              src={proofUrl}
-                              alt="Bukti pembayaran"
-                              loading="lazy"
-                              className="max-h-64 max-w-full rounded-xl border border-white/10 object-contain"
-                            />
-                          </a>
-                        ) : (
-                          <p className="text-sm text-red-400">
-                            Referensi bukti pembayaran tidak valid.
-                          </p>
-                        )}
-                      </div>
-                    )}
+                      {proofUrl ? (
+                        <a
+                          href={proofUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block"
+                        >
+                          <img
+                            src={proofUrl}
+                            alt="Bukti pembayaran"
+                            loading="lazy"
+                            className="max-h-64 max-w-full rounded-xl border border-white/10 object-contain"
+                          />
+                        </a>
+                      ) : (
+                        <p className="text-sm text-gray-500">
+                          Belum ada bukti pembayaran.
+                        </p>
+                      )}
+                    </div>
 
                     {payment.adminNote && (
                       <p className="rounded-lg bg-white/5 p-3 text-sm text-gray-400">
@@ -351,8 +360,19 @@ export default function AdminPaymentsPage() {
                             onClick={() =>
                               processPayment(payment, 'APPROVE')
                             }
-                            disabled={!!processingId}
-                            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium transition hover:bg-emerald-500 disabled:opacity-50"
+                            disabled={
+                              !!processingId ||
+                              !isManual ||
+                              !hasProof
+                            }
+                            title={
+                              !isManual
+                                ? 'Pembayaran ini bukan pembayaran manual'
+                                : !hasProof
+                                  ? 'Unggah bukti pembayaran terlebih dahulu'
+                                  : 'Setujui pembayaran'
+                            }
+                            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             {processingId === payment.id
                               ? 'Memproses...'
@@ -363,7 +383,7 @@ export default function AdminPaymentsPage() {
                             onClick={() =>
                               processPayment(payment, 'REJECT')
                             }
-                            disabled={!!processingId}
+                            disabled={!!processingId || !isManual}
                             className="rounded-xl bg-red-600/80 px-4 py-2 text-sm font-medium transition hover:bg-red-500 disabled:opacity-50"
                           >
                             Tolak Pembayaran
