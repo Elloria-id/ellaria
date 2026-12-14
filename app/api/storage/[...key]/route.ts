@@ -53,31 +53,6 @@ function getMimeType(key: string): string {
   }
 }
 
-async function isAdmin(userId: string): Promise<boolean> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      role: true,
-      isBanned: true,
-      userRoles: {
-        select: { role: true },
-      },
-    },
-  })
-
-  if (!user || user.isBanned) return false
-
-  const roles = new Set<Role>([
-    user.role,
-    ...user.userRoles.map((item) => item.role),
-  ])
-
-  return (
-    roles.has(Role.ADMIN) ||
-    roles.has(Role.FOUNDER)
-  )
-}
-
 export async function GET(
   _request: Request,
   context: RouteContext
@@ -113,9 +88,39 @@ export async function GET(
         )
       }
 
-      const allowed = await isAdmin(session.user.id)
+      const viewer = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: {
+          role: true,
+          isBanned: true,
+          userRoles: {
+            select: { role: true },
+          },
+        },
+      })
 
-      if (!allowed) {
+      if (!viewer || viewer.isBanned) {
+        return NextResponse.json(
+          { success: false, message: 'Tidak memiliki akses' },
+          { status: 403 }
+        )
+      }
+
+      const roles = new Set<Role>([
+        viewer.role,
+        ...viewer.userRoles.map((item) => item.role),
+      ])
+
+      const isPrivileged =
+        roles.has(Role.ADMIN) ||
+        roles.has(Role.FOUNDER)
+
+      // Pemilik hanya dapat melihat bukti miliknya sendiri.
+      const isOwner = key.startsWith(
+        `proofs/${session.user.id}-`
+      )
+
+      if (!isOwner && !isPrivileged) {
         return NextResponse.json(
           { success: false, message: 'Tidak memiliki akses' },
           { status: 403 }
