@@ -1,0 +1,304 @@
+
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useSession } from 'next-auth/react'
+import Link from 'next/link'
+import {
+  ArrowLeft,
+  Archive,
+  Clock,
+  Eye,
+  Bookmark,
+  Loader2,
+  AlertCircle,
+  Image as ImageIcon,
+  Video,
+  RefreshCw,
+} from 'lucide-react'
+
+type ArchivedStory = {
+  id: string
+  mediaUrl: string
+  mediaType: 'IMAGE' | 'VIDEO'
+  caption: string | null
+  visibility: 'PUBLIC' | 'FOLLOWERS' | 'PRIVATE'
+  createdAt: string
+  expiresAt: string
+  _count?: {
+    views: number
+    saves: number
+  }
+}
+
+export default function StoryArchivePage() {
+  const router = useRouter()
+  const { status } = useSession()
+
+  const [stories, setStories] = useState<ArchivedStory[]>([])
+  const [loading, setLoading] = useState(true)
+  const [enabled, setEnabled] = useState(true)
+  const [error, setError] = useState('')
+
+  const loadArchive = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch('/api/stories/archive', {
+        cache: 'no-store',
+      })
+
+      const result = await response.json()
+
+      if (response.status === 401) {
+        router.replace('/login')
+        return
+      }
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Gagal memuat arsip Story.'
+        )
+      }
+
+      setEnabled(result.enabled === true)
+      setStories(
+        Array.isArray(result.stories)
+          ? result.stories
+          : []
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat memuat arsip.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [router])
+
+  useEffect(() => {
+    if (status === 'unauthenticated') {
+      router.replace('/login')
+      return
+    }
+
+    if (status === 'authenticated') {
+      loadArchive()
+    }
+  }, [status, router, loadArchive])
+
+  function formatDate(value: string) {
+    const date = new Date(value)
+
+    if (Number.isNaN(date.getTime())) {
+      return 'Tanggal tidak tersedia'
+    }
+
+    return new Intl.DateTimeFormat('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date)
+  }
+
+  function visibilityLabel(
+    visibility: ArchivedStory['visibility']
+  ) {
+    if (visibility === 'PRIVATE') return 'Pribadi'
+    if (visibility === 'FOLLOWERS') return 'Pengikut'
+    return 'Publik'
+  }
+
+  if (status === 'loading' || loading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#05070a] text-white">
+        <div className="flex items-center gap-3 text-sm text-white/50">
+          <Loader2 className="h-5 w-5 animate-spin text-[#A78BFA]" />
+          Memuat arsip Story...
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="min-h-screen bg-[#05070a] px-4 pb-12 pt-8 text-white">
+      <div className="mx-auto max-w-5xl">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href="/settings/profile"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/60 transition hover:border-[#A78BFA]/30 hover:text-[#A78BFA]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Kembali
+          </Link>
+
+          <button
+            type="button"
+            onClick={loadArchive}
+            disabled={loading}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/60 transition hover:text-white disabled:opacity-50"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Muat ulang
+          </button>
+        </div>
+
+        <header className="mb-7">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#A78BFA]/20 bg-[#A78BFA]/10 text-[#A78BFA]">
+            <Archive className="h-6 w-6" />
+          </div>
+
+          <h1 className="text-2xl font-bold">
+            Arsip Story
+          </h1>
+
+          <p className="mt-2 max-w-xl text-sm leading-6 text-white/45">
+            Kumpulan Story milikmu yang sudah melewati masa tayangnya.
+            Hanya kamu yang dapat melihat arsip ini.
+          </p>
+        </header>
+
+        {!enabled && (
+          <div className="mb-6 rounded-2xl border border-amber-400/20 bg-amber-400/5 p-5">
+            <h2 className="text-sm font-semibold text-amber-200">
+              Arsip Story sedang nonaktif
+            </h2>
+
+            <p className="mt-2 text-sm leading-6 text-white/50">
+              Story yang kedaluwarsa tidak akan dikumpulkan selama
+              fitur arsip dinonaktifkan.
+            </p>
+
+            <Link
+              href="/settings/profile"
+              className="mt-4 inline-flex text-sm font-semibold text-[#C4B5FD] hover:text-white"
+            >
+              Buka pengaturan profil
+            </Link>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+              <p>{error}</p>
+              <button
+                type="button"
+                onClick={loadArchive}
+                className="mt-2 font-semibold underline underline-offset-4"
+              >
+                Coba lagi
+              </button>
+            </div>
+          </div>
+        )}
+
+        {enabled && !error && stories.length === 0 && (
+          <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-5 text-center">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-white/5 text-white/30">
+              <Archive className="h-6 w-6" />
+            </div>
+
+            <h2 className="text-base font-semibold text-white/80">
+              Belum ada Story di arsip
+            </h2>
+
+            <p className="mt-2 max-w-sm text-sm leading-6 text-white/40">
+              Story yang sudah kedaluwarsa akan muncul di sini
+              ketika fitur arsip aktif.
+            </p>
+          </div>
+        )}
+
+        {enabled && stories.length > 0 && (
+          <>
+            <div className="mb-4 flex items-center justify-between">
+              <p className="text-sm text-white/45">
+                {stories.length} Story tersimpan
+              </p>
+              <span className="text-xs text-white/30">
+                Terbaru lebih dahulu
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+              {stories.map((story) => (
+                <article
+                  key={story.id}
+                  className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016]"
+                >
+                  <div className="relative aspect-[3/4] overflow-hidden bg-black">
+                    {story.mediaType === 'VIDEO' ? (
+                      <video
+                        src={story.mediaUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={story.mediaUrl}
+                        alt={story.caption || 'Story arsip'}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+
+                    <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2 py-1 text-[10px] text-white/80">
+                      {story.mediaType === 'VIDEO' ? (
+                        <Video className="h-3 w-3" />
+                      ) : (
+                        <ImageIcon className="h-3 w-3" />
+                      )}
+                      {story.mediaType === 'VIDEO' ? 'Video' : 'Foto'}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 p-3">
+                    {story.caption && (
+                      <p className="line-clamp-2 text-xs leading-5 text-white/75">
+                        {story.caption}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-3 text-[11px] text-white/40">
+                      <span className="inline-flex items-center gap-1">
+                        <Eye className="h-3 w-3" />
+                        {story._count?.views ?? 0}
+                      </span>
+
+                      <span className="inline-flex items-center gap-1">
+                        <Bookmark className="h-3 w-3" />
+                        {story._count?.saves ?? 0}
+                      </span>
+                    </div>
+
+                    <div className="border-t border-white/10 pt-2">
+                      <p className="text-[11px] text-white/35">
+                        {visibilityLabel(story.visibility)}
+                      </p>
+
+                      <p className="mt-1 inline-flex items-center gap-1 text-[11px] leading-4 text-white/45">
+                        <Clock className="h-3 w-3 shrink-0" />
+                        {formatDate(story.createdAt)}
+                      </p>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </main>
+  )
+}
+    
