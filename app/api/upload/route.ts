@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { getStorageProvider } from '@/lib/storage/provider'
+import { uploadToCloudinary } from '@/lib/storage/Cloudinary'
 import { prisma } from '@/lib/db/prisma'
 import { Role } from '@prisma/client'
 import { z } from 'zod'
@@ -233,6 +234,29 @@ export async function POST(req: Request) {
         },
         { status: 400 }
       )
+    }
+
+    if (
+      data.folder === 'avatars' ||
+      data.folder === 'covers' ||
+      data.folder === 'posts'
+    ) {
+      const uploaded = await uploadToCloudinary(
+        buffer,
+        data.mimeType,
+        data.folder
+      )
+
+      return NextResponse.json({
+        success: true,
+        data: {
+          url: uploaded.url,
+          storageKey: uploaded.publicId,
+          fileName: data.fileName,
+          mimeType: data.mimeType,
+          size: buffer.length,
+        },
+      })
     }
 
     const fileExt =
