@@ -95,20 +95,14 @@ export async function GET() {
       stories,
     })
   } catch (error) {
-    const details =
+    const diagnosticError =
       error instanceof Error
-        ? {
-            name: error.name,
-            message: error.message,
-            stack: error.stack,
-          }
-        : {
-            message: String(error),
-          }
+        ? `${error.name}: ${error.message}`.slice(0, 500)
+        : String(error).slice(0, 500)
 
     console.error('[GET STORY ARCHIVE ERROR]', {
       stage,
-      ...details,
+      diagnosticError,
     })
 
     return NextResponse.json(
@@ -116,6 +110,7 @@ export async function GET() {
         success: false,
         message: 'Gagal mengambil arsip Story',
         diagnosticStage: stage,
+        diagnosticError,
       },
       { status: 500 }
     )
