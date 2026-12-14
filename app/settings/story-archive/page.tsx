@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
   Video,
   RefreshCw,
+  Trash2,
 } from 'lucide-react'
 
 type ArchivedStory = {
@@ -40,6 +41,7 @@ export default function StoryArchivePage() {
   const [loading, setLoading] = useState(true)
   const [enabled, setEnabled] = useState(true)
   const [error, setError] = useState('')
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const loadArchive = useCallback(async () => {
     setLoading(true)
@@ -90,6 +92,51 @@ export default function StoryArchivePage() {
       loadArchive()
     }
   }, [status, router, loadArchive])
+
+  async function deleteStory(story: ArchivedStory) {
+    const confirmed = window.confirm(
+      'Hapus Story ini secara permanen? Tindakan ini tidak dapat dibatalkan.'
+    )
+
+    if (!confirmed) return
+
+    setDeletingId(story.id)
+    setError('')
+
+    try {
+      const response = await fetch(
+        `/api/stories/${encodeURIComponent(story.id)}/archive`,
+        {
+          method: 'DELETE',
+        }
+      )
+
+      const result = await response.json()
+
+      if (response.status === 401) {
+        router.replace('/login')
+        return
+      }
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Gagal menghapus Story.'
+        )
+      }
+
+      setStories((current) =>
+        current.filter((item) => item.id !== story.id)
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat menghapus Story.'
+      )
+    } finally {
+      setDeletingId(null)
+    }
+  }
 
   function formatDate(value: string) {
     const date = new Date(value)
@@ -229,71 +276,89 @@ export default function StoryArchivePage() {
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-              {stories.map((story) => (
-                <article
-                  key={story.id}
-                  className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016]"
-                >
-                  <div className="relative aspect-[3/4] overflow-hidden bg-black">
-                    {story.mediaType === 'VIDEO' ? (
-                      <video
-                        src={story.mediaUrl}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <img
-                        src={story.mediaUrl}
-                        alt={story.caption || 'Story arsip'}
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    )}
+              {stories.map((story) => {
+                const isDeleting = deletingId === story.id
 
-                    <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2 py-1 text-[10px] text-white/80">
+                return (
+                  <article
+                    key={story.id}
+                    className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016]"
+                  >
+                    <div className="relative aspect-[3/4] overflow-hidden bg-black">
                       {story.mediaType === 'VIDEO' ? (
-                        <Video className="h-3 w-3" />
+                        <video
+                          src={story.mediaUrl}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="h-full w-full object-cover"
+                        />
                       ) : (
-                        <ImageIcon className="h-3 w-3" />
+                        <img
+                          src={story.mediaUrl}
+                          alt={story.caption || 'Story arsip'}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
                       )}
-                      {story.mediaType === 'VIDEO' ? 'Video' : 'Foto'}
-                    </div>
-                  </div>
 
-                  <div className="space-y-3 p-3">
-                    {story.caption && (
-                      <p className="line-clamp-2 text-xs leading-5 text-white/75">
-                        {story.caption}
-                      </p>
-                    )}
-
-                    <div className="flex items-center gap-3 text-[11px] text-white/40">
-                      <span className="inline-flex items-center gap-1">
-                        <Eye className="h-3 w-3" />
-                        {story._count?.views ?? 0}
-                      </span>
-
-                      <span className="inline-flex items-center gap-1">
-                        <Bookmark className="h-3 w-3" />
-                        {story._count?.saves ?? 0}
-                      </span>
+                      <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2 py-1 text-[10px] text-white/80">
+                        {story.mediaType === 'VIDEO' ? (
+                          <Video className="h-3 w-3" />
+                        ) : (
+                          <ImageIcon className="h-3 w-3" />
+                        )}
+                        {story.mediaType === 'VIDEO' ? 'Video' : 'Foto'}
+                      </div>
                     </div>
 
-                    <div className="border-t border-white/10 pt-2">
-                      <p className="text-[11px] text-white/35">
-                        {visibilityLabel(story.visibility)}
-                      </p>
+                    <div className="space-y-3 p-3">
+                      {story.caption && (
+                        <p className="line-clamp-2 text-xs leading-5 text-white/75">
+                          {story.caption}
+                        </p>
+                      )}
 
-                      <p className="mt-1 inline-flex items-center gap-1 text-[11px] leading-4 text-white/45">
-                        <Clock className="h-3 w-3 shrink-0" />
-                        {formatDate(story.createdAt)}
-                      </p>
+                      <div className="flex items-center gap-3 text-[11px] text-white/40">
+                        <span className="inline-flex items-center gap-1">
+                          <Eye className="h-3 w-3" />
+                          {story._count?.views ?? 0}
+                        </span>
+
+                        <span className="inline-flex items-center gap-1">
+                          <Bookmark className="h-3 w-3" />
+                          {story._count?.saves ?? 0}
+                        </span>
+                      </div>
+
+                      <div className="border-t border-white/10 pt-2">
+                        <p className="text-[11px] text-white/35">
+                          {visibilityLabel(story.visibility)}
+                        </p>
+
+                        <p className="mt-1 inline-flex items-center gap-1 text-[11px] leading-4 text-white/45">
+                          <Clock className="h-3 w-3 shrink-0" />
+                          {formatDate(story.createdAt)}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteStory(story)}
+                        disabled={deletingId !== null}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2.5 text-xs font-semibold text-red-300 transition hover:border-red-500/40 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isDeleting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
+                        {isDeleting ? 'Menghapus...' : 'Hapus permanen'}
+                      </button>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                )
+              })}
             </div>
           </>
         )}
