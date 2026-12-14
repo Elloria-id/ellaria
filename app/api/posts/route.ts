@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 import { z } from 'zod'
+import type { Prisma } from '@prisma/client'
 
 const userSelect = {
   id: true,
@@ -192,7 +193,7 @@ export async function GET(req: Request) {
         }
       : { visibility: 'PUBLIC' as const }
 
-    const conditions = [
+    const conditions: Prisma.PostWhereInput[] = [
       { userId: { notIn: blockedUserIds } },
     ]
 
