@@ -64,6 +64,15 @@ export class LocalStorageProvider implements StorageProvider {
       .join('/')}`
   }
 
+  private publicUrl(key: string): string {
+    const safeKey = this.validateKey(key)
+
+    return `${this.baseUrl}/${safeKey
+      .split('/')
+      .map(encodeURIComponent)
+      .join('/')}`
+  }
+
   async upload(
     key: string,
     data: Buffer,
@@ -85,14 +94,9 @@ export class LocalStorageProvider implements StorageProvider {
 
     await writeFile(fullPath, data)
 
-    if (isPrivate) {
-      return this.storageUrl(safeKey)
-    }
-
-    return `${this.baseUrl}/${safeKey
-      .split('/')
-      .map(encodeURIComponent)
-      .join('/')}`
+    return isPrivate
+      ? this.storageUrl(safeKey)
+      : this.publicUrl(safeKey)
   }
 
   async getUrl(
@@ -101,21 +105,26 @@ export class LocalStorageProvider implements StorageProvider {
   ): Promise<string> {
     const safeKey = this.validateKey(key)
 
-    if (safeKey.startsWith('proofs/') || signed) {
+    if (safeKey.startsWith('proofs/')) {
       return this.storageUrl(safeKey)
     }
 
-    return `${this.baseUrl}/${safeKey
-      .split('/')
-      .map(encodeURIComponent)
-      .join('/')}`
+    return signed
+      ? this.storageUrl(safeKey)
+      : this.publicUrl(safeKey)
   }
 
   async getSignedUrl(
     key: string,
     expiresIn?: number
   ): Promise<string> {
-    return this.getUrl(key, true)
+    const safeKey = this.validateKey(key)
+
+    if (safeKey.startsWith('proofs/')) {
+      return this.storageUrl(safeKey)
+    }
+
+    return this.publicUrl(safeKey)
   }
 
   async readPrivateFile(key: string): Promise<Buffer> {
