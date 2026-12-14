@@ -3,24 +3,71 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useSession } from 'next-auth/react'
 import {
   Home,
   Compass,
-  Users,
-  Bell,
+  Plus,
+  ShoppingBag,
+  MessageCircle,
   User,
 } from 'lucide-react'
 
-const navItems = [
-  { label: 'Home', href: '/', icon: Home },
-  { label: 'Discover', href: '/discover', icon: Compass },
-  { label: 'Community', href: '/community', icon: Users },
-  { label: 'Notifications', href: '/notifications', icon: Bell },
-  { label: 'Profile', href: '/profile', icon: User },
+const creatorRoles = [
+  'CREATOR',
+  'TRANSLATOR',
+  'FOUNDER',
+  'ADMIN',
 ]
 
 export function BottomNav() {
   const pathname = usePathname()
+  const { data: session } = useSession()
+
+  const userRoles = Array.from(
+    new Set([
+      session?.user?.role,
+      ...(session?.user?.roles ?? []),
+    ].filter(Boolean))
+  )
+
+  const hasCreatorAccess = userRoles.some((role) =>
+    creatorRoles.includes(role)
+  )
+
+  const navItems = [
+    {
+      label: 'Home',
+      href: '/',
+      icon: Home,
+    },
+    {
+      label: 'Discover',
+      href: '/discover',
+      icon: Compass,
+    },
+    hasCreatorAccess
+      ? {
+          label: 'Create',
+          href: '/create',
+          icon: Plus,
+        }
+      : {
+          label: 'Shop',
+          href: '/shop',
+          icon: ShoppingBag,
+        },
+    {
+      label: 'Chat',
+      href: '/community/chat',
+      icon: MessageCircle,
+    },
+    {
+      label: 'Profile',
+      href: '/profile',
+      icon: User,
+    },
+  ]
 
   return (
     <nav
@@ -34,8 +81,13 @@ export function BottomNav() {
           const active =
             item.href === '/'
               ? pathname === '/'
-              : pathname === item.href ||
-                pathname.startsWith(`${item.href}/`)
+              : item.href === '/community/chat'
+                ? pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`)
+                : pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`)
+
+          const isCreate = item.label === 'Create'
 
           return (
             <Link
@@ -49,7 +101,11 @@ export function BottomNav() {
             >
               <span
                 className={`flex h-8 w-10 items-center justify-center rounded-xl ${
-                  active ? 'bg-sky-200/10' : ''
+                  active
+                    ? 'bg-sky-200/10'
+                    : isCreate
+                      ? 'bg-sky-200/[0.07]'
+                      : ''
                 }`}
               >
                 <Icon
@@ -72,4 +128,3 @@ export function BottomNav() {
     </nav>
   )
 }
-    
