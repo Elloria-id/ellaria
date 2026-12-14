@@ -14,15 +14,20 @@ const avatarSchema = z
       value.startsWith('/uploads/') ||
       value.startsWith('/api/storage/')
     ) {
-      return !value.includes('..') &&
+      return (
+        !value.includes('..') &&
         !value.includes('\\')
+      )
     }
 
     // Tetap izinkan URL HTTPS untuk kompatibilitas data lama.
     try {
       const parsed = new URL(value)
-      return parsed.protocol === 'https:' ||
+
+      return (
+        parsed.protocol === 'https:' ||
         parsed.protocol === 'http:'
+      )
     } catch {
       return false
     }
@@ -46,6 +51,10 @@ const updateSchema = z.object({
     .optional(),
 
   show18Plus: z
+    .boolean()
+    .optional(),
+
+  storyArchiveEnabled: z
     .boolean()
     .optional(),
 })
@@ -103,12 +112,16 @@ export async function PATCH(req: Request) {
           avatar: true,
           bio: true,
           role: true,
+
           userRoles: {
             select: {
               role: true,
             },
           },
+
           show18Plus: true,
+          storyArchiveEnabled: true,
+
           exp: true,
           level: true,
           followersCount: true,
@@ -124,7 +137,9 @@ export async function PATCH(req: Request) {
         roles: Array.from(
           new Set([
             user.role,
-            ...user.userRoles.map((item) => item.role),
+            ...user.userRoles.map(
+              (item) => item.role
+            ),
           ])
         ),
       },
