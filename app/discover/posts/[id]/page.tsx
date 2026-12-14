@@ -15,7 +15,6 @@ import {
   X,
   Check,
   RefreshCw,
-  UserRound,
 } from 'lucide-react'
 import ReportButton from '../report-button'
 import ShareButton from '../share-button'
@@ -921,4 +920,3 @@ export default function PostDetailPage() {
     </main>
   )
 }
-    
