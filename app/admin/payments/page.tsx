@@ -24,6 +24,30 @@ type Payment = {
   }
 }
 
+function getProofUrl(value?: string | null): string | null {
+  if (!value) return null
+
+  const key = value.trim()
+
+  if (
+    !key.startsWith('proofs/') ||
+    key.split('/').some(
+      part =>
+        !part ||
+        part === '.' ||
+        part === '..' ||
+        part.includes('\\')
+    )
+  ) {
+    return null
+  }
+
+  return `/api/storage/${key
+    .split('/')
+    .map(encodeURIComponent)
+    .join('/')}`
+}
+
 export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([])
   const [loading, setLoading] = useState(true)
@@ -44,13 +68,17 @@ export default function AdminPaymentsPage() {
       const result = await response.json()
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Gagal mengambil pembayaran')
+        throw new Error(
+          result.message || 'Gagal mengambil pembayaran'
+        )
       }
 
       setPayments(result.data || [])
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Terjadi kesalahan'
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan'
       )
     } finally {
       setLoading(false)
@@ -92,15 +120,21 @@ export default function AdminPaymentsPage() {
       const result = await response.json()
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Gagal memproses pembayaran')
+        throw new Error(
+          result.message || 'Gagal memproses pembayaran'
+        )
       }
 
-      setMessage(result.message || 'Pembayaran berhasil diproses')
+      setMessage(
+        result.message || 'Pembayaran berhasil diproses'
+      )
 
       await loadPayments()
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Terjadi kesalahan'
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan'
       )
     } finally {
       setProcessingId('')
@@ -164,23 +198,33 @@ export default function AdminPaymentsPage() {
             },
             {
               label: 'Menunggu',
-              value: payments.filter(p => p.status === 'PENDING').length,
+              value: payments.filter(
+                p => p.status === 'PENDING'
+              ).length,
             },
             {
               label: 'Disetujui',
-              value: payments.filter(p => p.status === 'PAID').length,
+              value: payments.filter(
+                p => p.status === 'PAID'
+              ).length,
             },
             {
               label: 'Ditolak',
-              value: payments.filter(p => p.status === 'REJECTED').length,
+              value: payments.filter(
+                p => p.status === 'REJECTED'
+              ).length,
             },
           ].map(item => (
             <div
               key={item.label}
               className="rounded-xl border border-white/10 bg-white/[0.03] p-4"
             >
-              <p className="text-xs text-gray-400">{item.label}</p>
-              <p className="mt-1 text-2xl font-bold">{item.value}</p>
+              <p className="text-xs text-gray-400">
+                {item.label}
+              </p>
+              <p className="mt-1 text-2xl font-bold">
+                {item.value}
+              </p>
             </div>
           ))}
         </div>
@@ -196,117 +240,140 @@ export default function AdminPaymentsPage() {
             </div>
           ) : (
             <div className="divide-y divide-white/10">
-              {payments.map(payment => (
-                <article key={payment.id} className="space-y-4 p-4 md:p-5">
-                  <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
-                    <div className="min-w-0">
-                      <p className="font-semibold">
-                        @{payment.user?.username || 'Unknown User'}
-                      </p>
+              {payments.map(payment => {
+                const proofUrl = getProofUrl(payment.proofImage)
 
-                      <p className="text-xs text-gray-500">
-                        {payment.user?.email || '-'}
-                      </p>
-
-                      <p className="mt-2 text-xs text-gray-500">
-                        {new Date(payment.createdAt).toLocaleString('id-ID')}
-                      </p>
-
-                      <p className="mt-2 text-sm text-gray-300">
-                        Paket: {payment.package?.name || 'Tidak diketahui'}
-                      </p>
-
-                      <p className="text-sm text-gray-400">
-                        {payment.package?.coins || 0} koin
-                      </p>
-
-                      {payment.provider && (
-                        <p className="mt-1 text-xs text-gray-500">
-                          Metode: {payment.provider}
+                return (
+                  <article
+                    key={payment.id}
+                    className="space-y-4 p-4 md:p-5"
+                  >
+                    <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
+                      <div className="min-w-0">
+                        <p className="font-semibold">
+                          @{payment.user?.username || 'Unknown User'}
                         </p>
-                      )}
 
-                      {payment.providerRef && (
-                        <p className="mt-1 break-all text-xs text-gray-500">
-                          Referensi: {payment.providerRef}
+                        <p className="text-xs text-gray-500">
+                          {payment.user?.email || '-'}
                         </p>
-                      )}
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                      <p className="font-semibold">
-                        Rp {Number(payment.amount || 0).toLocaleString('id-ID')}
-                      </p>
+                        <p className="mt-2 text-xs text-gray-500">
+                          {new Date(payment.createdAt).toLocaleString('id-ID')}
+                        </p>
 
-                      <span className={`rounded-lg px-3 py-2 text-xs ${statusStyle(payment.status)}`}>
-                        {payment.status}
-                      </span>
-                    </div>
-                  </div>
+                        <p className="mt-2 text-sm text-gray-300">
+                          Paket: {payment.package?.name || 'Tidak diketahui'}
+                        </p>
 
-                  {payment.proofImage && (
-                    <div>
-                      <p className="mb-2 text-xs text-gray-400">
-                        Bukti pembayaran
-                      </p>
-                      <a
-                        href={payment.proofImage}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block"
-                      >
-                        <img
-                          src={payment.proofImage}
-                          alt="Bukti pembayaran"
-                          className="max-h-64 max-w-full rounded-xl border border-white/10 object-contain"
-                        />
-                      </a>
-                    </div>
-                  )}
+                        <p className="text-sm text-gray-400">
+                          {payment.package?.coins || 0} koin
+                        </p>
 
-                  {payment.adminNote && (
-                    <p className="rounded-lg bg-white/5 p-3 text-sm text-gray-400">
-                      Catatan admin: {payment.adminNote}
-                    </p>
-                  )}
+                        {payment.provider && (
+                          <p className="mt-1 text-xs text-gray-500">
+                            Metode: {payment.provider}
+                          </p>
+                        )}
 
-                  {payment.status === 'PENDING' && (
-                    <div className="space-y-3 border-t border-white/10 pt-4">
-                      <textarea
-                        value={notes[payment.id] || ''}
-                        onChange={event =>
-                          setNotes(previous => ({
-                            ...previous,
-                            [payment.id]: event.target.value,
-                          }))
-                        }
-                        maxLength={500}
-                        rows={2}
-                        placeholder="Catatan admin (opsional)..."
-                        className="w-full rounded-xl border border-white/10 bg-black/20 p-3 text-sm outline-none focus:border-white/30"
-                      />
+                        {payment.providerRef && (
+                          <p className="mt-1 break-all text-xs text-gray-500">
+                            Referensi: {payment.providerRef}
+                          </p>
+                        )}
+                      </div>
 
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          onClick={() => processPayment(payment, 'APPROVE')}
-                          disabled={!!processingId}
-                          className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium transition hover:bg-emerald-500 disabled:opacity-50"
+                      <div className="flex flex-wrap items-center gap-3">
+                        <p className="font-semibold">
+                          Rp {Number(payment.amount || 0).toLocaleString('id-ID')}
+                        </p>
+
+                        <span
+                          className={`rounded-lg px-3 py-2 text-xs ${statusStyle(payment.status)}`}
                         >
-                          {processingId === payment.id ? 'Memproses...' : 'Setujui Pembayaran'}
-                        </button>
-
-                        <button
-                          onClick={() => processPayment(payment, 'REJECT')}
-                          disabled={!!processingId}
-                          className="rounded-xl bg-red-600/80 px-4 py-2 text-sm font-medium transition hover:bg-red-500 disabled:opacity-50"
-                        >
-                          Tolak Pembayaran
-                        </button>
+                          {payment.status}
+                        </span>
                       </div>
                     </div>
-                  )}
-                </article>
-              ))}
+
+                    {payment.proofImage && (
+                      <div>
+                        <p className="mb-2 text-xs text-gray-400">
+                          Bukti pembayaran
+                        </p>
+
+                        {proofUrl ? (
+                          <a
+                            href={proofUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-block"
+                          >
+                            <img
+                              src={proofUrl}
+                              alt="Bukti pembayaran"
+                              loading="lazy"
+                              className="max-h-64 max-w-full rounded-xl border border-white/10 object-contain"
+                            />
+                          </a>
+                        ) : (
+                          <p className="text-sm text-red-400">
+                            Referensi bukti pembayaran tidak valid.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {payment.adminNote && (
+                      <p className="rounded-lg bg-white/5 p-3 text-sm text-gray-400">
+                        Catatan admin: {payment.adminNote}
+                      </p>
+                    )}
+
+                    {payment.status === 'PENDING' && (
+                      <div className="space-y-3 border-t border-white/10 pt-4">
+                        <textarea
+                          value={notes[payment.id] || ''}
+                          onChange={event =>
+                            setNotes(previous => ({
+                              ...previous,
+                              [payment.id]: event.target.value,
+                            }))
+                          }
+                          maxLength={500}
+                          rows={2}
+                          placeholder="Catatan admin (opsional)..."
+                          className="w-full rounded-xl border border-white/10 bg-black/20 p-3 text-sm outline-none focus:border-white/30"
+                        />
+
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={() =>
+                              processPayment(payment, 'APPROVE')
+                            }
+                            disabled={!!processingId}
+                            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium transition hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            {processingId === payment.id
+                              ? 'Memproses...'
+                              : 'Setujui Pembayaran'}
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              processPayment(payment, 'REJECT')
+                            }
+                            disabled={!!processingId}
+                            className="rounded-xl bg-red-600/80 px-4 py-2 text-sm font-medium transition hover:bg-red-500 disabled:opacity-50"
+                          >
+                            Tolak Pembayaran
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
             </div>
           )}
         </div>
@@ -314,3 +381,4 @@ export default function AdminPaymentsPage() {
     </main>
   )
 }
+    
