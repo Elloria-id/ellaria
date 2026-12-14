@@ -8,11 +8,30 @@ import { shouldSendNotification } from '@/lib/notifications/shouldSendNotificati
 export async function POST(req: Request) {
   try {
     const signature =
-      req.headers.get('x-callback-signature') ||
-      req.headers.get('x-signature') ||
-      ''
+      req.headers.get('x-callback-signature') || ''
 
-    const payload = await req.json()
+    const callbackEvent =
+      req.headers.get('x-callback-event')
+
+    if (callbackEvent !== 'payment_status') {
+      return NextResponse.json(
+        { success: false, message: 'Event callback tidak valid' },
+        { status: 400 }
+      )
+    }
+
+    const rawBody = await req.text()
+
+    let payload: Record<string, unknown>
+
+    try {
+      payload = JSON.parse(rawBody)
+    } catch {
+      return NextResponse.json(
+        { success: false, message: 'Payload JSON tidak valid' },
+        { status: 400 }
+      )
+    }
 
     if (!tripayProvider.validateCallback(payload, signature)) {
       return NextResponse.json(
@@ -21,18 +40,24 @@ export async function POST(req: Request) {
       )
     }
 
-    const merchantRef = payload?.merchant_ref
-    const reference = payload?.reference
-    const status = payload?.status
+    const merchantRef = payload.merchant_ref
+    const reference = payload.reference
+    const status = payload.status
+    const totalAmount = payload.total_amount
 
     if (
       typeof merchantRef !== 'string' ||
-      typeof reference !== 'string' ||
       !merchantRef ||
-      !reference
+      typeof reference !== 'string' ||
+      !reference ||
+      typeof status !== 'string' ||
+      !['PAID', 'FAILED', 'EXPIRED', 'REFUND'].includes(status) ||
+      typeof totalAmount !== 'number' ||
+      !Number.isSafeInteger(totalAmount) ||
+      totalAmount <= 0
     ) {
       return NextResponse.json(
-        { success: false, message: 'Data callback tidak lengkap' },
+        { success: false, message: 'Data callback tidak valid' },
         { status: 400 }
       )
     }
@@ -42,8 +67,11 @@ export async function POST(req: Request) {
         status: {
           in: ['PENDING', 'PAID'],
         },
+        provider: 'TRIPAY',
       },
-      include: { package: true },
+      include: {
+        package: true,
+      },
     })
 
     const payment = payments.find((item) => {
@@ -66,6 +94,19 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { success: false, message: 'Payment tidak ditemukan' },
         { status: 404 }
+      )
+    }
+
+    if (payment.amount !== totalAmount) {
+      console.error('Tripay callback amount mismatch', {
+        paymentId: payment.id,
+        expected: payment.amount,
+        received: totalAmount,
+      })
+
+      return NextResponse.json(
+        { success: false, message: 'Nominal pembayaran tidak cocok' },
+        { status: 400 }
       )
     }
 
@@ -98,11 +139,14 @@ export async function POST(req: Request) {
               reference,
               status: 'PAID',
               provider: 'TRIPAY',
+              totalAmount,
             }),
           },
         })
 
-        if (updated.count !== 1) return false
+        if (updated.count !== 1) {
+          return false
+        }
 
         await addCoinsInTransaction(
           tx,
@@ -180,3 +224,4 @@ export async function POST(req: Request) {
     )
   }
 }
+    
