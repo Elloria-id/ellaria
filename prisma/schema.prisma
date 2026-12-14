@@ -44,6 +44,10 @@ model User {
 
   blocksMade     UserBlock[] @relation("UserBlocksMade")
   blocksReceived UserBlock[] @relation("UserBlocksReceived")
+  
+ stories       Story[]
+ storySaves    StorySave[]
+ storyViews    StoryView[]
 
   accounts               Account[]
   userRoles              UserRole[]
@@ -1024,6 +1028,18 @@ enum PostType {
   SHOP_SHARE
 }
 
+
+enum StoryVisibility {
+  PUBLIC
+  FOLLOWERS
+  PRIVATE
+}
+
+enum StoryMediaType {
+  IMAGE
+  VIDEO
+}
+
 model Post {
   id         String         @id @default(cuid())
   userId     String
@@ -1033,6 +1049,53 @@ model Post {
   visibility PostVisibility @default(PUBLIC)
   createdAt  DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
+ 
+  
+model Story {
+  id          String          @id @default(cuid())
+  userId      String
+  mediaUrl    String
+  mediaType   StoryMediaType  @default(IMAGE)
+  caption     String?         @db.Text
+  visibility  StoryVisibility @default(PUBLIC)
+  allowSave   Boolean         @default(false)
+  isArchived  Boolean         @default(false)
+  expiresAt   DateTime
+  createdAt   DateTime        @default(now())
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  saves StorySave[]
+  views StoryView[]
+
+  @@index([userId, createdAt])
+  @@index([visibility, expiresAt])
+}
+
+model StorySave {
+  id        String   @id @default(cuid())
+  storyId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
+  @@index([userId, createdAt])
+}
+
+model StoryView {
+  id        String   @id @default(cuid())
+  storyId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
+  @@index([userId, createdAt])
+}
 
   user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   likes           PostLike[]
