@@ -7,7 +7,7 @@ import { Home, Compass, PlusSquare, MessageCircle, User } from 'lucide-react'
 
 const navItems = [
   { label: 'Home', href: '/', icon: Home },
-  { label: 'Discover', href: '/search', icon: Compass },
+  { label: 'Discover', href: '/discover', icon: Compass },
   { label: 'Create', href: '/create', icon: PlusSquare },
   { label: 'Chat', href: '/chat', icon: MessageCircle },
   { label: 'Profile', href: '/profile', icon: User },
