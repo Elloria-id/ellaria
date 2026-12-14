@@ -46,7 +46,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id" className={`${jakartaSans.variable} ${dmSerif.variable}`}>
-      <body className="min-h-screen bg-[#0c1421] font-sans text-white antialiased">
+      <body className="min-h-screen bg-[#192838] font-sans text-white antialiased">
         <Providers>
           <Navbar />
           <main className="min-h-screen pb-[calc(16px+env(safe-area-inset-bottom))] md:pb-0">
