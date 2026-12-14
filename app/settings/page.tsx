@@ -8,7 +8,7 @@ import Link from 'next/link'
 import {
   ArrowLeft,
   Settings,
-  UserRound,
+  User,
   Bell,
   Archive,
   ChevronRight,
@@ -21,7 +21,7 @@ const SETTINGS_ITEMS = [
     title: 'Pengaturan Profil',
     description: 'Ubah informasi profil, foto, dan bio akunmu.',
     href: '/settings/profile',
-    icon: UserRound,
+    icon: User,
   },
   {
     title: 'Notifikasi',
@@ -49,9 +49,9 @@ export default function SettingsPage() {
 
   if (status === 'loading' || status === 'unauthenticated') {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#05070a] text-white">
+      <main className="flex min-h-screen items-center justify-center bg-[#192838] text-white">
         <div className="flex items-center gap-3 text-sm text-white/50">
-          <Loader2 className="h-5 w-5 animate-spin text-[#A78BFA]" />
+          <Loader2 className="h-5 w-5 animate-spin text-[#A8C9EE]" />
           Memuat pengaturan...
         </div>
       </main>
@@ -59,18 +59,18 @@ export default function SettingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#05070a] px-4 pb-12 pt-8 text-white">
+    <main className="min-h-screen bg-[#192838] px-4 pb-12 pt-8 text-white">
       <div className="mx-auto max-w-3xl">
         <Link
           href="/profile"
-          className="mb-7 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm text-white/60 transition hover:border-[#A78BFA]/30 hover:text-[#A78BFA]"
+          className="liquid-glass mb-7 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm text-white/75 transition hover:border-[#A8C9EE]/40 hover:text-[#D6E8FA]"
         >
           <ArrowLeft className="h-4 w-4" />
           Kembali ke Profil
         </Link>
 
         <header className="mb-8">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#A78BFA]/20 bg-[#A78BFA]/10 text-[#A78BFA]">
+          <div className="liquid-glass mb-4 flex h-12 w-12 items-center justify-center rounded-2xl text-[#C3DCF7]">
             <Settings className="h-6 w-6" />
           </div>
 
@@ -78,7 +78,7 @@ export default function SettingsPage() {
             Pengaturan
           </h1>
 
-          <p className="mt-2 text-sm leading-6 text-white/45">
+          <p className="mt-2 text-sm leading-6 text-white/55">
             Kelola preferensi dan pengaturan akun Ellaria kamu
             dari satu tempat.
           </p>
@@ -86,15 +86,15 @@ export default function SettingsPage() {
 
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-white/35">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#AFC5DD]/65">
               Akun dan Preferensi
             </h2>
-            <span className="text-xs text-white/30">
+            <span className="text-xs text-white/40">
               {SETTINGS_ITEMS.length} menu
             </span>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016]">
+          <div className="liquid-glass overflow-hidden rounded-2xl">
             {SETTINGS_ITEMS.map((item, index) => {
               const Icon = item.icon
 
@@ -102,13 +102,13 @@ export default function SettingsPage() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`group flex items-center gap-4 p-4 transition hover:bg-white/[0.04] sm:p-5 ${
+                  className={`group flex items-center gap-4 p-4 transition hover:bg-[#A8C9EE]/[0.07] sm:p-5 ${
                     index !== SETTINGS_ITEMS.length - 1
-                      ? 'border-b border-white/[0.07]'
+                      ? 'border-b border-white/[0.09]'
                       : ''
                   }`}
                 >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#A78BFA]/15 bg-[#A78BFA]/[0.08] text-[#A78BFA] transition group-hover:border-[#A78BFA]/30 group-hover:bg-[#A78BFA]/15">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#A8C9EE]/20 bg-[#A8C9EE]/[0.09] text-[#C3DCF7] transition group-hover:border-[#A8C9EE]/40 group-hover:bg-[#A8C9EE]/[0.16]">
                     <Icon className="h-5 w-5" />
                   </div>
 
@@ -116,26 +116,26 @@ export default function SettingsPage() {
                     <h3 className="text-sm font-semibold text-white/90">
                       {item.title}
                     </h3>
-                    <p className="mt-1 text-xs leading-5 text-white/40">
+                    <p className="mt-1 text-xs leading-5 text-white/50">
                       {item.description}
                     </p>
                   </div>
 
-                  <ChevronRight className="h-5 w-5 shrink-0 text-white/25 transition group-hover:translate-x-0.5 group-hover:text-[#A78BFA]" />
+                  <ChevronRight className="h-5 w-5 shrink-0 text-[#AFC5DD]/50 transition group-hover:translate-x-0.5 group-hover:text-[#C3DCF7]" />
                 </Link>
               )
             })}
           </div>
         </section>
 
-        <div className="mt-6 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+        <div className="liquid-glass mt-6 rounded-2xl p-4">
           <div className="flex items-start gap-3">
-            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#A78BFA]" />
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C3DCF7]" />
             <div>
-              <h3 className="text-sm font-medium text-white/75">
+              <h3 className="text-sm font-medium text-white/85">
                 Pengaturan akun
               </h3>
-              <p className="mt-1 text-xs leading-5 text-white/40">
+              <p className="mt-1 text-xs leading-5 text-white/50">
                 Beberapa preferensi disimpan pada akunmu dan
                 dapat digunakan kembali saat kamu masuk dari
                 perangkat lain.
@@ -144,7 +144,7 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <p className="mt-8 text-center text-xs text-white/25">
+        <p className="mt-8 text-center text-xs text-white/35">
           Ellaria Settings
         </p>
       </div>
