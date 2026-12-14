@@ -71,6 +71,7 @@ export async function GET() {
             id: true,
             name: true,
             coins: true,
+            price: true,
           },
         },
       },
@@ -179,7 +180,6 @@ export async function PATCH(request: NextRequest) {
       )
     }
 
-    // Pembayaran otomatis hanya boleh diproses oleh provider.
     if (payment.provider !== 'manual') {
       return NextResponse.json(
         {
@@ -200,20 +200,30 @@ export async function PATCH(request: NextRequest) {
       )
     }
 
-    if (
-      action === 'APPROVE' &&
-      (
+    if (action === 'APPROVE') {
+      if (!payment.proofImage) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Bukti pembayaran belum diunggah',
+          },
+          { status: 400 }
+        )
+      }
+
+      if (
         payment.package.coins <= 0 ||
-        payment.amount <= 0
-      )
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Data nominal pembayaran atau paket tidak valid',
-        },
-        { status: 400 }
-      )
+        payment.amount <= 0 ||
+        payment.amount !== payment.package.price
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Nominal pembayaran atau data paket tidak valid',
+          },
+          { status: 400 }
+        )
+      }
     }
 
     const result = await prisma.$transaction(async (tx) => {
@@ -261,6 +271,26 @@ export async function PATCH(request: NextRequest) {
         })
 
         newBalance = wallet?.balance ?? null
+
+        await tx.notification.create({
+          data: {
+            userId: payment.userId,
+            type: 'PAYMENT_APPROVED',
+            title: 'Pembayaran Disetujui',
+            message: `${payment.package.coins} koin berhasil ditambahkan ke akun Anda.`,
+          },
+        })
+      } else {
+        await tx.notification.create({
+          data: {
+            userId: payment.userId,
+            type: 'PAYMENT_REJECTED',
+            title: 'Pembayaran Ditolak',
+            message:
+              adminNote ||
+              'Pembayaran Anda ditolak. Silakan hubungi admin.',
+          },
+        })
       }
 
       await tx.auditLog.create({
