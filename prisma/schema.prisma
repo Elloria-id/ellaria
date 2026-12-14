@@ -1040,6 +1040,7 @@ enum StoryMediaType {
   VIDEO
 }
 
+
 model Post {
   id         String         @id @default(cuid())
   userId     String
@@ -1049,8 +1050,17 @@ model Post {
   visibility PostVisibility @default(PUBLIC)
   createdAt  DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
- 
-  
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes           PostLike[]
+  bookmarks       PostBookmark[]
+  comments        PostComment[]
+  sharingGiveaway SharingGiveaway?
+
+  @@index([userId, createdAt])
+  @@index([visibility, createdAt])
+}
+
 model Story {
   id          String          @id @default(cuid())
   userId      String
@@ -1097,15 +1107,6 @@ model StoryView {
   @@index([userId, createdAt])
 }
 
-  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  likes           PostLike[]
-  bookmarks       PostBookmark[]
-  comments        PostComment[]
-  sharingGiveaway SharingGiveaway?
-
-  @@index([userId, createdAt])
-  @@index([visibility, createdAt])
-}
 
 model PostLike {
   id        String   @id @default(cuid())
