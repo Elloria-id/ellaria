@@ -1,6 +1,34 @@
-import { StorageProvider } from './StorageProvider'
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
+
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+} from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import type { StorageProvider } from './StorageProvider'
+
+function validateKey(key: string): string {
+  if (
+    !key ||
+    key.startsWith('/') ||
+    key.includes('\\') ||
+    key.split('/').some(
+      (part) => !part || part === '.' || part === '..'
+    )
+  ) {
+    throw new Error('Invalid storage key')
+  }
+
+  return key
+}
+
+function storageRoute(key: string): string {
+  return `/api/storage/${validateKey(key)
+    .split('/')
+    .map(encodeURIComponent)
+    .join('/')}`
+}
 
 export class R2StorageProvider implements StorageProvider {
   private client: S3Client
@@ -8,55 +36,101 @@ export class R2StorageProvider implements StorageProvider {
   private publicUrl: string
 
   constructor() {
-    if (!process.env.R2_ACCOUNT_ID || !process.env.R2_ACCESS_KEY_ID || !process.env.R2_SECRET_ACCESS_KEY) {
+    const accountId = process.env.R2_ACCOUNT_ID
+    const accessKeyId = process.env.R2_ACCESS_KEY_ID
+    const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY
+
+    if (!accountId || !accessKeyId || !secretAccessKey) {
       throw new Error('R2 credentials not configured')
     }
 
     this.client = new S3Client({
       region: 'auto',
-      endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+      endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
       credentials: {
-        accessKeyId: process.env.R2_ACCESS_KEY_ID,
-        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+        accessKeyId,
+        secretAccessKey,
       },
     })
 
     this.bucket = process.env.R2_BUCKET_NAME || 'ellaria'
-    this.publicUrl = process.env.R2_PUBLIC_URL || ''
+    this.publicUrl = (process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '')
   }
 
-  async upload(key: string, data: Buffer, mimeType: string): Promise<string> {
-    const command = new PutObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-      Body: data,
-      ContentType: mimeType,
-    })
+  async upload(
+    key: string,
+    data: Buffer,
+    mimeType: string
+  ): Promise<string> {
+    const safeKey = validateKey(key)
 
-    await this.client.send(command)
-    return this.publicUrl ? `${this.publicUrl}/${key}` : `https://${this.bucket}.r2.cloudflarestorage.com/${key}`
-  }
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: safeKey,
+        Body: data,
+        ContentType: mimeType,
+      })
+    )
 
-  async getUrl(key: string, signed?: boolean): Promise<string> {
-    if (signed) {
-      return this.getSignedUrl(key)
+    if (safeKey.startsWith('proofs/')) {
+      return storageRoute(safeKey)
     }
-    return this.publicUrl ? `${this.publicUrl}/${key}` : `https://${this.bucket}.r2.cloudflarestorage.com/${key}`
+
+    return this.publicUrl
+      ? `${this.publicUrl}/${safeKey.split('/').map(encodeURIComponent).join('/')}`
+      : storageRoute(safeKey)
+  }
+
+  async getUrl(
+    key: string,
+    signed = false
+  ): Promise<string> {
+    const safeKey = validateKey(key)
+
+    if (safeKey.startsWith('proofs/')) {
+      return storageRoute(safeKey)
+    }
+
+    if (signed) {
+      return this.getSignedUrl(safeKey)
+    }
+
+    return this.publicUrl
+      ? `${this.publicUrl}/${safeKey.split('/').map(encodeURIComponent).join('/')}`
+      : storageRoute(safeKey)
+  }
+
+  async getSignedUrl(
+    key: string,
+    expiresIn = 300
+  ): Promise<string> {
+    const safeKey = validateKey(key)
+
+    const duration = Math.min(
+      Math.max(Math.floor(expiresIn), 1),
+      3600
+    )
+
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: safeKey,
+      }),
+      { expiresIn: duration }
+    )
   }
 
   async delete(key: string): Promise<void> {
-    const command = new DeleteObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-    })
-    await this.client.send(command)
-  }
+    const safeKey = validateKey(key)
 
-  async getSignedUrl(key: string, expiresIn: number = 3600): Promise<string> {
-    const command = new GetObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-    })
-    return await getSignedUrl(this.client, command, { expiresIn })
+    await this.client.send(
+      new DeleteObjectCommand({
+        Bucket: this.bucket,
+        Key: safeKey,
+      })
+    )
   }
 }
+    
