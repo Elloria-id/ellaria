@@ -1,4 +1,6 @@
 
+import { unstable_cache } from 'next/cache'
+
 import Announcement from '@/components/home/Announcement'
 import Banner from '@/components/home/Banner'
 import RankingPodium from '@/components/home/RankingPodium'
@@ -10,8 +12,8 @@ import { prisma } from '@/lib/db/prisma'
 
 export const dynamic = 'force-dynamic'
 
-async function getHomeData() {
-  try {
+const getCachedHomeData = unstable_cache(
+  async () => {
     const [trendingSeries, newSeries, latestChapters] = await Promise.all([
       prisma.series.findMany({
         where: { published: true },
@@ -75,6 +77,16 @@ async function getHomeData() {
       newSeries,
       latestChapters,
     }
+  },
+  ['ellaria-home-data-v1'],
+  {
+    revalidate: 60,
+  }
+)
+
+async function getHomeData() {
+  try {
+    return await getCachedHomeData()
   } catch (error) {
     console.error('HOME DATA ERROR:', error)
 
@@ -131,4 +143,4 @@ export default async function HomePage() {
     </main>
   )
 }
-      
+    
