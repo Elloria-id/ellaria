@@ -12,6 +12,108 @@ type Context = {
   }
 }
 
+export async function POST(
+  _req: Request,
+  { params }: Context
+) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Silakan login terlebih dahulu',
+        },
+        { status: 401 }
+      )
+    }
+
+    const userId = session.user.id
+    const storyId = params.id
+
+    if (!storyId || typeof storyId !== 'string') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'ID Story tidak valid',
+        },
+        { status: 400 }
+      )
+    }
+
+    const archivedStory = await prisma.story.findFirst({
+      where: {
+        id: storyId,
+        userId,
+        isArchived: true,
+      },
+      select: {
+        mediaUrl: true,
+        mediaType: true,
+        caption: true,
+        visibility: true,
+        allowSave: true,
+      },
+    })
+
+    if (!archivedStory) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Story tidak ditemukan dalam arsip',
+        },
+        { status: 404 }
+      )
+    }
+
+    const now = new Date()
+    const expiresAt = new Date(
+      now.getTime() + 24 * 60 * 60 * 1000
+    )
+
+    const newStory = await prisma.story.create({
+      data: {
+        userId,
+        mediaUrl: archivedStory.mediaUrl,
+        mediaType: archivedStory.mediaType,
+        caption: archivedStory.caption,
+        visibility: archivedStory.visibility,
+        allowSave: archivedStory.allowSave,
+        isArchived: false,
+        createdAt: now,
+        expiresAt,
+      },
+      select: {
+        id: true,
+        mediaUrl: true,
+        mediaType: true,
+        caption: true,
+        visibility: true,
+        allowSave: true,
+        createdAt: true,
+        expiresAt: true,
+      },
+    })
+
+    return NextResponse.json({
+      success: true,
+      message: 'Story berhasil diterbitkan ulang',
+      story: newStory,
+    })
+  } catch (error) {
+    console.error('REPUBLISH ARCHIVED STORY ERROR:', error)
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: 'Gagal menerbitkan ulang Story',
+      },
+      { status: 500 }
+    )
+  }
+}
+
 export async function DELETE(
   _req: Request,
   { params }: Context
