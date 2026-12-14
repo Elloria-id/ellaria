@@ -24,11 +24,13 @@ export function BottomNav() {
   const pathname = usePathname()
   const { data: session } = useSession()
 
-  const userRoles = Array.from(
-    new Set([
-      session?.user?.role,
-      ...(session?.user?.roles ?? []),
-    ].filter(Boolean))
+  const userRoles: string[] = Array.from(
+    new Set(
+      [
+        session?.user?.role,
+        ...(session?.user?.roles ?? []),
+      ].filter((role): role is string => typeof role === 'string')
+    )
   )
 
   const hasCreatorAccess = userRoles.some((role) =>
@@ -128,3 +130,4 @@ export function BottomNav() {
     </nav>
   )
 }
+    
