@@ -7,6 +7,8 @@ import { prisma } from '@/lib/db/prisma'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  let stage = 'SESSION'
+
   try {
     const session = await getServerSession(authOptions)
 
@@ -21,6 +23,8 @@ export async function GET() {
     }
 
     const userId = session.user.id
+
+    stage = 'USER_SETTINGS'
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -49,6 +53,8 @@ export async function GET() {
 
     const now = new Date()
 
+    stage = 'ARCHIVE_EXPIRED_STORIES'
+
     await prisma.story.updateMany({
       where: {
         userId,
@@ -61,6 +67,8 @@ export async function GET() {
         isArchived: true,
       },
     })
+
+    stage = 'FETCH_ARCHIVED_STORIES'
 
     const stories = await prisma.story.findMany({
       where: {
@@ -87,12 +95,27 @@ export async function GET() {
       stories,
     })
   } catch (error) {
-    console.error('GET STORY ARCHIVE ERROR:', error)
+    const details =
+      error instanceof Error
+        ? {
+            name: error.name,
+            message: error.message,
+            stack: error.stack,
+          }
+        : {
+            message: String(error),
+          }
+
+    console.error('[GET STORY ARCHIVE ERROR]', {
+      stage,
+      ...details,
+    })
 
     return NextResponse.json(
       {
         success: false,
         message: 'Gagal mengambil arsip Story',
+        diagnosticStage: stage,
       },
       { status: 500 }
     )
