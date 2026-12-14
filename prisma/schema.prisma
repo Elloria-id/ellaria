@@ -35,6 +35,7 @@ model User {
   level          Int      @default(1)
   isBanned       Boolean  @default(false)
   show18Plus     Boolean  @default(false)
+  storyArchiveEnabled Boolean @default(true)
   lastActiveAt   DateTime?
   timezone       String   @default("Asia/Jakarta")
   followersCount Int      @default(0)
@@ -195,7 +196,6 @@ model Series {
   readingCount     Int          @default(0)
   completedCount   Int          @default(0)
   is18Plus         Boolean      @default(false)
-  storyArchiveEnabled Boolean @default(true)
   isPremium        Boolean      @default(false)
   contentWarning   String?
   published        Boolean      @default(true)
