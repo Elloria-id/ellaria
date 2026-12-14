@@ -14,6 +14,8 @@ import {
   Trash2,
   X,
   Check,
+  RefreshCw,
+  UserRound,
 } from 'lucide-react'
 import ReportButton from '../report-button'
 import ShareButton from '../share-button'
@@ -54,6 +56,53 @@ type Post = {
   user: User
 }
 
+function formatDate(value: string) {
+  const date = new Date(value)
+
+  if (Number.isNaN(date.getTime())) return ''
+
+  return date.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+function Avatar({
+  user,
+  size = 'normal',
+}: {
+  user: User
+  size?: 'normal' | 'small'
+}) {
+  const dimension = size === 'small' ? 'h-9 w-9' : 'h-11 w-11'
+
+  return (
+    <Link
+      href={`/profile/${user.username}`}
+      className="block shrink-0"
+      aria-label={`Profil ${user.username}`}
+    >
+      {user.avatar ? (
+        <img
+          src={user.avatar}
+          alt=""
+          loading="lazy"
+          className={`${dimension} rounded-full border border-white/10 object-cover`}
+        />
+      ) : (
+        <div
+          className={`flex ${dimension} items-center justify-center rounded-full border border-sky-200/10 bg-sky-300/[0.09] font-semibold text-sky-200`}
+        >
+          {(user.displayName || user.username)
+            .charAt(0)
+            .toUpperCase()}
+        </div>
+      )}
+    </Link>
+  )
+}
+
 export default function PostDetailPage() {
   const params = useParams()
   const router = useRouter()
@@ -67,6 +116,7 @@ export default function PostDetailPage() {
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [busyAction, setBusyAction] = useState('')
 
   const [editing, setEditing] = useState(false)
   const [editContent, setEditContent] = useState('')
@@ -88,8 +138,10 @@ export default function PostDetailPage() {
         fetch(`/api/posts/${postId}/comments`, { cache: 'no-store' }),
       ])
 
-      const postData = await postRes.json()
-      const commentData = await commentRes.json()
+      const [postData, commentData] = await Promise.all([
+        postRes.json(),
+        commentRes.json(),
+      ])
 
       if (!postRes.ok || !postData.success) {
         throw new Error(postData.message || 'Postingan tidak tersedia')
@@ -103,7 +155,9 @@ export default function PostDetailPage() {
       setComments(commentData.comments || [])
       setEditContent(postData.post.content || '')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Terjadi kesalahan')
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan'
+      )
     } finally {
       setLoading(false)
     }
@@ -139,7 +193,9 @@ export default function PostDetailPage() {
       setReplyTo(null)
       await loadData()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Terjadi kesalahan')
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan'
+      )
     } finally {
       setSending(false)
     }
@@ -167,7 +223,9 @@ export default function PostDetailPage() {
       setEditing(false)
       await loadData()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mengedit postingan')
+      setError(
+        err instanceof Error ? err.message : 'Gagal mengedit postingan'
+      )
     } finally {
       setSavingEdit(false)
     }
@@ -176,7 +234,11 @@ export default function PostDetailPage() {
   async function deletePost() {
     if (!post || deleting) return
 
-    if (!window.confirm('Yakin ingin menghapus postingan ini? Tindakan ini tidak dapat dibatalkan.')) {
+    if (
+      !window.confirm(
+        'Yakin ingin menghapus postingan ini? Tindakan ini tidak dapat dibatalkan.'
+      )
+    ) {
       return
     }
 
@@ -196,7 +258,9 @@ export default function PostDetailPage() {
 
       router.replace('/discover/posts')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghapus postingan')
+      setError(
+        err instanceof Error ? err.message : 'Gagal menghapus postingan'
+      )
       setDeleting(false)
     }
   }
@@ -208,11 +272,16 @@ export default function PostDetailPage() {
     setError('')
 
     try {
-      const response = await fetch(`/api/posts/comments/${commentId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: editingCommentContent.trim() }),
-      })
+      const response = await fetch(
+        `/api/posts/comments/${commentId}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            content: editingCommentContent.trim(),
+          }),
+        }
+      )
 
       const data = await response.json()
 
@@ -224,7 +293,9 @@ export default function PostDetailPage() {
       setEditingCommentContent('')
       await loadData()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mengedit komentar')
+      setError(
+        err instanceof Error ? err.message : 'Gagal mengedit komentar'
+      )
     } finally {
       setSavingComment(false)
     }
@@ -239,9 +310,10 @@ export default function PostDetailPage() {
     setError('')
 
     try {
-      const response = await fetch(`/api/posts/comments/${commentId}`, {
-        method: 'DELETE',
-      })
+      const response = await fetch(
+        `/api/posts/comments/${commentId}`,
+        { method: 'DELETE' }
+      )
 
       const data = await response.json()
 
@@ -250,108 +322,165 @@ export default function PostDetailPage() {
       }
 
       if (replyTo?.id === commentId) setReplyTo(null)
-      if (editingCommentId === commentId) setEditingCommentId(null)
+      if (editingCommentId === commentId) {
+        setEditingCommentId(null)
+        setEditingCommentContent('')
+      }
 
       await loadData()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghapus komentar')
+      setError(
+        err instanceof Error ? err.message : 'Gagal menghapus komentar'
+      )
     } finally {
       setDeletingCommentId(null)
     }
   }
 
   async function togglePostLike() {
-    if (!post) return
+    if (!post || busyAction) return
 
     const liked = post.isLiked
-
-    setPost({
-      ...post,
-      isLiked: !liked,
-      _count: {
-        ...post._count,
-        likes: Math.max(0, post._count.likes + (liked ? -1 : 1)),
-      },
-    })
+    setBusyAction('post-like')
 
     try {
       const response = await fetch(`/api/posts/${postId}/like`, {
         method: liked ? 'DELETE' : 'POST',
       })
 
-      if (!response.ok) throw new Error()
-    } catch {
-      await loadData()
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Gagal memperbarui suka')
+      }
+
+      setPost((current) =>
+        current
+          ? {
+              ...current,
+              isLiked: !liked,
+              _count: {
+                ...current._count,
+                likes: Math.max(
+                  0,
+                  current._count.likes + (liked ? -1 : 1)
+                ),
+              },
+            }
+          : current
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal memperbarui suka'
+      )
+    } finally {
+      setBusyAction('')
     }
   }
 
   async function toggleBookmark() {
-    if (!post) return
+    if (!post || busyAction) return
 
     const bookmarked = post.isBookmarked
-
-    setPost({ ...post, isBookmarked: !bookmarked })
+    setBusyAction('bookmark')
 
     try {
-      const response = await fetch(`/api/posts/${postId}/bookmark`, {
-        method: bookmarked ? 'DELETE' : 'POST',
-      })
+      const response = await fetch(
+        `/api/posts/${postId}/bookmark`,
+        { method: bookmarked ? 'DELETE' : 'POST' }
+      )
 
-      if (!response.ok) throw new Error()
-    } catch {
-      await loadData()
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Gagal memperbarui bookmark')
+      }
+
+      setPost((current) =>
+        current
+          ? { ...current, isBookmarked: !bookmarked }
+          : current
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal memperbarui bookmark'
+      )
+    } finally {
+      setBusyAction('')
     }
   }
 
   async function toggleCommentLike(commentId: string, liked: boolean) {
-    try {
-      const response = await fetch(`/api/posts/comments/${commentId}/like`, {
-        method: liked ? 'DELETE' : 'POST',
-      })
+    if (busyAction) return
 
-      if (!response.ok) throw new Error()
+    setBusyAction(`comment-${commentId}`)
+
+    try {
+      const response = await fetch(
+        `/api/posts/comments/${commentId}/like`,
+        { method: liked ? 'DELETE' : 'POST' }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Gagal memperbarui suka komentar')
+      }
+
       await loadData()
-    } catch {
-      setError('Gagal memperbarui suka komentar')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memperbarui suka komentar'
+      )
+    } finally {
+      setBusyAction('')
     }
   }
 
   function renderComment(comment: Comment, isReply = false) {
     const isEditingThis = editingCommentId === comment.id
+    const isDeletingThis = deletingCommentId === comment.id
 
     return (
-      <div key={comment.id} className={isReply ? 'ml-8 mt-3' : 'mt-5'}>
+      <div
+        key={comment.id}
+        className={isReply ? 'ml-5 mt-3 sm:ml-10' : 'mt-5'}
+      >
         <div className="flex items-start gap-3">
-          {comment.user.avatar ? (
-            <img
-              src={comment.user.avatar}
-              alt=""
-              className="h-9 w-9 rounded-full object-cover"
-            />
-          ) : (
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-200/10 text-sm font-semibold text-sky-200">
-              {comment.user.username.charAt(0).toUpperCase()}
-            </div>
-          )}
+          <Avatar user={comment.user} size="small" />
 
           <div className="min-w-0 flex-1">
-            <div className="rounded-2xl bg-white/[0.045] p-3">
-              <p className="text-xs font-semibold">
-                {comment.user.displayName || comment.user.username}
-              </p>
+            <div className="rounded-2xl border border-white/[0.06] bg-white/[0.035] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Link
+                  href={`/profile/${comment.user.username}`}
+                  className="truncate text-xs font-semibold hover:text-sky-200"
+                >
+                  {comment.user.displayName || comment.user.username}
+                </Link>
+
+                <span className="text-[10px] text-white/30">
+                  {formatDate(comment.createdAt)}
+                </span>
+              </div>
 
               {isEditingThis ? (
                 <div className="mt-2">
                   <textarea
                     value={editingCommentContent}
-                    onChange={(event) => setEditingCommentContent(event.target.value)}
+                    onChange={(event) =>
+                      setEditingCommentContent(event.target.value)
+                    }
                     maxLength={2000}
                     rows={3}
-                    className="w-full resize-y rounded-xl border border-white/10 bg-black/20 p-2 text-sm leading-6 outline-none focus:border-sky-300/50"
+                    className="w-full resize-y rounded-xl border border-white/10 bg-[#111b29] p-2 text-sm leading-6 outline-none focus:border-sky-300/50"
                   />
 
                   <div className="mt-2 flex justify-end gap-2">
                     <button
+                      type="button"
                       onClick={() => {
                         setEditingCommentId(null)
                         setEditingCommentContent('')
@@ -363,8 +492,11 @@ export default function PostDetailPage() {
                     </button>
 
                     <button
+                      type="button"
                       onClick={() => saveCommentEdit(comment.id)}
-                      disabled={!editingCommentContent.trim() || savingComment}
+                      disabled={
+                        !editingCommentContent.trim() || savingComment
+                      }
                       className="flex items-center gap-1 rounded-lg bg-sky-300 px-3 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40"
                     >
                       <Check size={13} />
@@ -373,7 +505,7 @@ export default function PostDetailPage() {
                   </div>
                 </div>
               ) : (
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-white/75">
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-white/75">
                   {comment.content}
                 </p>
               )}
@@ -381,51 +513,71 @@ export default function PostDetailPage() {
 
             <div className="mt-2 flex flex-wrap items-center gap-4 px-2 text-xs text-white/45">
               <button
-                onClick={() => toggleCommentLike(comment.id, comment.isLiked)}
-                className={comment.isLiked ? 'text-pink-300' : ''}
+                type="button"
+                disabled={busyAction === `comment-${comment.id}`}
+                onClick={() =>
+                  toggleCommentLike(comment.id, comment.isLiked)
+                }
+                className={`inline-flex items-center gap-1 transition disabled:opacity-40 ${
+                  comment.isLiked
+                    ? 'text-pink-300'
+                    : 'hover:text-pink-200'
+                }`}
               >
-                <span className="inline-flex items-center gap-1">
-                  <Heart size={14} fill={comment.isLiked ? 'currentColor' : 'none'} />
-                  {comment._count.likes}
-                </span>
+                <Heart
+                  size={14}
+                  fill={comment.isLiked ? 'currentColor' : 'none'}
+                />
+                {comment._count.likes}
               </button>
 
               {!isReply && (
-                <button onClick={() => setReplyTo(comment)}>
+                <button
+                  type="button"
+                  onClick={() => setReplyTo(comment)}
+                  className="transition hover:text-sky-200"
+                >
                   Balas
                 </button>
               )}
 
               {!comment.isOwner && !isEditingThis && (
-                <ReportButton targetType="POST_COMMENT" targetId={comment.id} />
+                <ReportButton
+                  targetType="POST_COMMENT"
+                  targetId={comment.id}
+                />
               )}
 
               {comment.isOwner && !isEditingThis && (
                 <>
                   <button
+                    type="button"
                     onClick={() => {
                       setEditingCommentId(comment.id)
                       setEditingCommentContent(comment.content)
                     }}
-                    className="inline-flex items-center gap-1 hover:text-sky-300"
+                    className="inline-flex items-center gap-1 transition hover:text-sky-300"
                   >
                     <Pencil size={12} />
                     Edit
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => deleteComment(comment.id)}
-                    disabled={deletingCommentId === comment.id}
-                    className="inline-flex items-center gap-1 hover:text-red-300 disabled:opacity-40"
+                    disabled={isDeletingThis}
+                    className="inline-flex items-center gap-1 transition hover:text-red-300 disabled:opacity-40"
                   >
                     <Trash2 size={12} />
-                    {deletingCommentId === comment.id ? 'Menghapus...' : 'Hapus'}
+                    {isDeletingThis ? 'Menghapus...' : 'Hapus'}
                   </button>
                 </>
               )}
             </div>
 
-            {comment.replies?.map((reply) => renderComment(reply, true))}
+            {comment.replies?.map((reply) =>
+              renderComment(reply, true)
+            )}
           </div>
         </div>
       </div>
@@ -434,10 +586,21 @@ export default function PostDetailPage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-[#111b29] px-4 pt-24 text-white">
+      <main className="min-h-screen bg-[#111b29] px-4 pb-24 pt-24 text-white">
         <div className="mx-auto max-w-2xl animate-pulse space-y-4">
-          <div className="h-32 rounded-2xl bg-white/[0.06]" />
-          <div className="h-48 rounded-2xl bg-white/[0.06]" />
+          <div className="h-8 w-32 rounded-lg bg-white/[0.06]" />
+          <div className="rounded-2xl border border-white/[0.08] bg-[#192638] p-4">
+            <div className="flex items-center gap-3">
+              <div className="h-11 w-11 rounded-full bg-white/[0.07]" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3 w-28 rounded bg-white/[0.07]" />
+                <div className="h-2.5 w-20 rounded bg-white/[0.05]" />
+              </div>
+            </div>
+            <div className="mt-5 h-3 w-full rounded bg-white/[0.06]" />
+            <div className="mt-2 h-3 w-3/4 rounded bg-white/[0.06]" />
+            <div className="mt-5 h-40 rounded-xl bg-white/[0.04]" />
+          </div>
         </div>
       </main>
     )
@@ -445,16 +608,23 @@ export default function PostDetailPage() {
 
   if (!post) {
     return (
-      <main className="min-h-screen bg-[#111b29] px-4 pt-24 text-white">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="text-sm text-white/60">
-            {error || 'Postingan tidak ditemukan'}
+      <main className="min-h-screen bg-[#111b29] px-4 pb-24 pt-24 text-white">
+        <div className="mx-auto max-w-2xl rounded-2xl border border-white/[0.08] bg-[#192638] px-5 py-16 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.04]">
+            <MessageCircle size={24} className="text-sky-200/60" />
+          </div>
+
+          <h1 className="font-semibold">Postingan tidak tersedia</h1>
+
+          <p className="mt-2 text-xs text-white/45">
+            {error || 'Postingan mungkin sudah dihapus atau tidak dapat diakses.'}
           </p>
 
           <Link
             href="/discover/posts"
-            className="mt-4 inline-block text-sm text-sky-300"
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2.5 text-xs font-semibold text-slate-950"
           >
+            <ArrowLeft size={14} />
             Kembali ke Posts
           </Link>
         </div>
@@ -463,42 +633,58 @@ export default function PostDetailPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#111b29] px-4 pb-24 pt-24 text-white sm:px-6">
+    <main className="min-h-screen bg-[#111b29] px-4 pb-28 pt-24 text-white sm:px-6">
       <div className="mx-auto max-w-2xl">
-        <Link
-          href="/discover/posts"
-          className="mb-5 inline-flex items-center gap-2 text-sm text-white/60"
-        >
-          <ArrowLeft size={17} />
-          Kembali
-        </Link>
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <Link
+            href="/discover/posts"
+            className="inline-flex items-center gap-2 text-sm text-white/55 transition hover:text-sky-200"
+          >
+            <ArrowLeft size={17} />
+            Kembali ke Posts
+          </Link>
+
+          <button
+            type="button"
+            onClick={loadData}
+            className="rounded-xl border border-white/[0.08] bg-white/[0.035] p-2 text-white/50 transition hover:text-sky-200"
+            aria-label="Muat ulang"
+          >
+            <RefreshCw size={16} />
+          </button>
+        </div>
 
         {error && (
-          <p className="mb-4 rounded-xl bg-red-400/10 p-3 text-xs text-red-200">
-            {error}
-          </p>
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-300/15 bg-red-300/[0.07] p-3 text-xs text-red-200">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError('')}
+              className="shrink-0"
+              aria-label="Tutup pesan"
+            >
+              <X size={15} />
+            </button>
+          </div>
         )}
 
-        <article className="overflow-hidden rounded-2xl border border-white/10 bg-[#192638]">
+        <article className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#192638]/95 shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
           <div className="flex items-center gap-3 p-4">
-            {post.user.avatar ? (
-              <img
-                src={post.user.avatar}
-                alt=""
-                className="h-11 w-11 rounded-full object-cover"
-              />
-            ) : (
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-sky-200/10 font-semibold text-sky-200">
-                {post.user.username.charAt(0).toUpperCase()}
-              </div>
-            )}
+            <Avatar user={post.user} />
 
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">
+              <Link
+                href={`/profile/${post.user.username}`}
+                className="block truncate text-sm font-semibold transition hover:text-sky-200"
+              >
                 {post.user.displayName || post.user.username}
-              </p>
-              <p className="text-xs text-white/40">
-                @{post.user.username} · {new Date(post.createdAt).toLocaleDateString('id-ID')}
+              </Link>
+
+              <p className="mt-0.5 truncate text-[11px] text-white/40">
+                @{post.user.username}
+                {formatDate(post.createdAt) && (
+                  <> · {formatDate(post.createdAt)}</>
+                )}
               </p>
             </div>
 
@@ -509,22 +695,24 @@ export default function PostDetailPage() {
             {post.isOwner && (
               <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   onClick={() => {
                     setEditContent(post.content || '')
                     setEditing((value) => !value)
                   }}
                   disabled={deleting || savingEdit}
                   aria-label="Edit postingan"
-                  className="rounded-xl p-2 text-white/60 transition hover:bg-white/10 hover:text-sky-300 disabled:opacity-40"
+                  className="rounded-xl p-2 text-white/55 transition hover:bg-white/10 hover:text-sky-300 disabled:opacity-40"
                 >
                   {editing ? <X size={18} /> : <Pencil size={18} />}
                 </button>
 
                 <button
+                  type="button"
                   onClick={deletePost}
                   disabled={deleting || savingEdit}
                   aria-label="Hapus postingan"
-                  className="rounded-xl p-2 text-white/60 transition hover:bg-red-400/10 hover:text-red-300 disabled:opacity-40"
+                  className="rounded-xl p-2 text-white/55 transition hover:bg-red-400/10 hover:text-red-300 disabled:opacity-40"
                 >
                   <Trash2 size={18} />
                 </button>
@@ -540,7 +728,7 @@ export default function PostDetailPage() {
                 maxLength={5000}
                 rows={5}
                 placeholder="Tulis sesuatu..."
-                className="w-full resize-y rounded-xl border border-white/10 bg-black/20 p-3 text-sm leading-7 outline-none focus:border-sky-300/50"
+                className="w-full resize-y rounded-xl border border-white/10 bg-[#111b29] p-3 text-sm leading-7 outline-none focus:border-sky-300/50"
               />
 
               <div className="mt-2 flex items-center justify-between">
@@ -550,6 +738,7 @@ export default function PostDetailPage() {
 
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => {
                       setEditing(false)
                       setEditContent(post.content || '')
@@ -561,6 +750,7 @@ export default function PostDetailPage() {
                   </button>
 
                   <button
+                    type="button"
                     onClick={saveEdit}
                     disabled={savingEdit}
                     className="flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40"
@@ -573,34 +763,53 @@ export default function PostDetailPage() {
             </div>
           ) : (
             post.content && (
-              <p className="whitespace-pre-wrap px-4 pb-4 text-sm leading-7 text-white/85">
+              <p className="whitespace-pre-wrap break-words px-4 pb-4 text-sm leading-7 text-white/85">
                 {post.content}
               </p>
             )
           )}
 
-          {post.mediaUrls.map((url, index) => (
-            <img
-              key={`${post.id}-${index}`}
-              src={url}
-              alt="Media postingan"
-              loading="lazy"
-              className="max-h-[600px] w-full bg-black/20 object-contain"
-            />
-          ))}
-
-          <div className="flex flex-wrap items-center gap-6 border-t border-white/[0.08] px-4 py-4">
-            <button
-              onClick={togglePostLike}
-              className={`flex items-center gap-2 text-sm ${
-                post.isLiked ? 'text-pink-300' : 'text-white/60'
+          {post.mediaUrls.length > 0 && (
+            <div
+              className={`grid gap-1 ${
+                post.mediaUrls.length > 1 ? 'grid-cols-2' : 'grid-cols-1'
               }`}
             >
-              <Heart size={19} fill={post.isLiked ? 'currentColor' : 'none'} />
+              {post.mediaUrls.map((url, index) => (
+                <img
+                  key={`${post.id}-${index}`}
+                  src={url}
+                  alt={`Media postingan ${index + 1}`}
+                  loading="lazy"
+                  className={`w-full bg-black/20 object-contain ${
+                    post.mediaUrls.length === 1
+                      ? 'max-h-[600px]'
+                      : 'aspect-square max-h-80'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-5 border-t border-white/[0.07] px-4 py-4">
+            <button
+              type="button"
+              onClick={togglePostLike}
+              disabled={busyAction === 'post-like'}
+              className={`flex items-center gap-2 text-sm transition disabled:opacity-40 ${
+                post.isLiked
+                  ? 'text-pink-300'
+                  : 'text-white/55 hover:text-pink-200'
+              }`}
+            >
+              <Heart
+                size={19}
+                fill={post.isLiked ? 'currentColor' : 'none'}
+              />
               {post._count.likes}
             </button>
 
-            <span className="flex items-center gap-2 text-sm text-white/60">
+            <span className="flex items-center gap-2 text-sm text-white/55">
               <MessageCircle size={19} />
               {post._count.comments}
             </span>
@@ -611,46 +820,76 @@ export default function PostDetailPage() {
             />
 
             <button
+              type="button"
               onClick={toggleBookmark}
-              aria-label="Simpan postingan"
-              className={`ml-auto ${post.isBookmarked ? 'text-sky-300' : 'text-white/60'}`}
+              disabled={busyAction === 'bookmark'}
+              aria-label={
+                post.isBookmarked
+                  ? 'Hapus bookmark'
+                  : 'Simpan postingan'
+              }
+              className={`ml-auto transition disabled:opacity-40 ${
+                post.isBookmarked
+                  ? 'text-sky-300'
+                  : 'text-white/55 hover:text-sky-200'
+              }`}
             >
-              <Bookmark size={19} fill={post.isBookmarked ? 'currentColor' : 'none'} />
+              <Bookmark
+                size={19}
+                fill={post.isBookmarked ? 'currentColor' : 'none'}
+              />
             </button>
           </div>
         </article>
 
-        <section className="mt-6">
-          <h2 className="text-base font-semibold">
-            Komentar ({post._count.comments})
-          </h2>
+        <section className="mt-7">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold">Komentar</h2>
+              <p className="mt-1 text-xs text-white/40">
+                {post._count.comments} komentar dan balasan
+              </p>
+            </div>
+          </div>
 
-          <div className="mt-4 rounded-2xl border border-white/10 bg-[#192638] p-3">
+          <div className="rounded-2xl border border-white/[0.09] bg-[#192638]/95 p-3 sm:p-4">
             {replyTo && (
-              <div className="mb-2 flex items-center justify-between text-xs text-sky-200">
-                Membalas @{replyTo.user.username}
-                <button onClick={() => setReplyTo(null)}>Batal</button>
+              <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-sky-200/10 bg-sky-200/[0.055] px-3 py-2 text-xs text-sky-200">
+                <span className="truncate">
+                  Membalas @{replyTo.user.username}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setReplyTo(null)}
+                  className="shrink-0 text-white/50 hover:text-white"
+                >
+                  <X size={15} />
+                </button>
               </div>
             )}
 
             <textarea
               value={content}
               onChange={(event) => setContent(event.target.value)}
-              placeholder={replyTo ? 'Tulis balasan...' : 'Tulis komentar...'}
+              placeholder={
+                replyTo ? 'Tulis balasan...' : 'Tulis komentar...'
+              }
               maxLength={2000}
               rows={3}
-              className="w-full resize-none bg-transparent p-2 text-sm outline-none placeholder:text-white/30"
+              className="w-full resize-none rounded-xl border border-white/[0.06] bg-[#111b29]/70 p-3 text-sm leading-6 outline-none placeholder:text-white/30 focus:border-sky-300/30"
             />
 
-            <div className="flex items-center justify-between border-t border-white/[0.08] pt-3">
+            <div className="mt-3 flex items-center justify-between">
               <span className="text-[10px] text-white/35">
                 {content.length}/2000
               </span>
 
               <button
+                type="button"
                 onClick={submitComment}
                 disabled={!content.trim() || sending}
-                className="flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40"
+                className="flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-200 disabled:opacity-40"
               >
                 <Send size={14} />
                 {sending ? 'Mengirim...' : 'Kirim'}
@@ -659,11 +898,21 @@ export default function PostDetailPage() {
           </div>
 
           {comments.length === 0 ? (
-            <p className="py-10 text-center text-sm text-white/40">
-              Belum ada komentar. Mulai percakapan pertama.
-            </p>
+            <div className="mt-4 rounded-2xl border border-white/[0.07] bg-white/[0.025] px-5 py-12 text-center">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.04]">
+                <MessageCircle size={21} className="text-sky-200/60" />
+              </div>
+
+              <p className="text-sm font-medium text-white/75">
+                Belum ada komentar
+              </p>
+
+              <p className="mt-1 text-xs text-white/40">
+                Jadilah yang pertama memulai percakapan.
+              </p>
+            </div>
           ) : (
-            <div className="mt-4">
+            <div className="mt-5">
               {comments.map((comment) => renderComment(comment))}
             </div>
           )}
