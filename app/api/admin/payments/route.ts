@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
-import { PaymentStatus, Role, TransactionType } from '@prisma/client'
+import { WalletService } from '@/lib/coins/wallet.service'
+import { PaymentStatus, Role } from '@prisma/client'
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions)
@@ -106,7 +107,19 @@ export async function PATCH(request: NextRequest) {
       )
     }
 
-    const body = await request.json()
+    let body: Record<string, unknown>
+
+    try {
+      body = await request.json()
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Format permintaan tidak valid',
+        },
+        { status: 400 }
+      )
+    }
 
     const paymentId =
       typeof body.paymentId === 'string'
@@ -166,6 +179,17 @@ export async function PATCH(request: NextRequest) {
       )
     }
 
+    // Pembayaran otomatis hanya boleh diproses oleh provider.
+    if (payment.provider !== 'manual') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Pembayaran ini bukan pembayaran manual',
+        },
+        { status: 403 }
+      )
+    }
+
     if (payment.status !== PaymentStatus.PENDING) {
       return NextResponse.json(
         {
@@ -176,11 +200,17 @@ export async function PATCH(request: NextRequest) {
       )
     }
 
-    if (action === 'APPROVE' && payment.package.coins <= 0) {
+    if (
+      action === 'APPROVE' &&
+      (
+        payment.package.coins <= 0 ||
+        payment.amount <= 0
+      )
+    ) {
       return NextResponse.json(
         {
           success: false,
-          message: 'Jumlah koin paket tidak valid',
+          message: 'Data nominal pembayaran atau paket tidak valid',
         },
         { status: 400 }
       )
@@ -192,12 +222,11 @@ export async function PATCH(request: NextRequest) {
           ? PaymentStatus.PAID
           : PaymentStatus.REJECTED
 
-      // Mengunci proses berdasarkan status PENDING.
-      // Mencegah pembayaran diproses dua kali.
       const updated = await tx.payment.updateMany({
         where: {
           id: paymentId,
           status: PaymentStatus.PENDING,
+          provider: 'manual',
         },
         data: {
           status: newStatus,
@@ -213,32 +242,25 @@ export async function PATCH(request: NextRequest) {
       let newBalance: number | null = null
 
       if (action === 'APPROVE') {
-        const updatedUser = await tx.user.update({
+        await WalletService.addCoinsInTransaction(
+          tx,
+          payment.userId,
+          payment.package.coins,
+          'TOPUP',
+          payment.id,
+          `Top up ${payment.package.name}`
+        )
+
+        const wallet = await tx.coinWallet.findUnique({
           where: {
-            id: payment.userId,
-          },
-          data: {
-            coins: {
-              increment: payment.package.coins,
-            },
+            userId: payment.userId,
           },
           select: {
-            coins: true,
+            balance: true,
           },
         })
 
-        newBalance = updatedUser.coins
-
-        await tx.coinTransaction.create({
-          data: {
-            userId: payment.userId,
-            type: TransactionType.TOPUP,
-            amount: payment.package.coins,
-            balance: updatedUser.coins,
-            referenceId: payment.id,
-            description: `Top up ${payment.package.name}`,
-          },
-        })
+        newBalance = wallet?.balance ?? null
       }
 
       await tx.auditLog.create({
@@ -258,6 +280,7 @@ export async function PATCH(request: NextRequest) {
               action === 'APPROVE'
                 ? payment.package.coins
                 : 0,
+            provider: payment.provider,
             adminNote,
           },
         },
@@ -306,3 +329,4 @@ export async function PATCH(request: NextRequest) {
     )
   }
 }
+    
