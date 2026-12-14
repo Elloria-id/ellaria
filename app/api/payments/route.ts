@@ -3,7 +3,10 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
+import { PaymentService } from '@/lib/payments/payment.service'
 import { tripayProvider } from '@/lib/payments/Tripay'
+
+export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
   let paymentId: string | null = null
@@ -13,7 +16,7 @@ export async function POST(req: Request) {
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
+        { success: false, message: 'Silakan login terlebih dahulu.' },
         { status: 401 }
       )
     }
@@ -30,7 +33,7 @@ export async function POST(req: Request) {
 
     if (!user || user.isBanned) {
       return NextResponse.json(
-        { success: false, message: 'Akun tidak dapat melakukan pembayaran' },
+        { success: false, message: 'Akun tidak dapat melakukan pembayaran.' },
         { status: 403 }
       )
     }
@@ -41,7 +44,7 @@ export async function POST(req: Request) {
       body = await req.json()
     } catch {
       return NextResponse.json(
-        { success: false, message: 'Format permintaan tidak valid' },
+        { success: false, message: 'Format permintaan tidak valid.' },
         { status: 400 }
       )
     }
@@ -60,14 +63,14 @@ export async function POST(req: Request) {
 
     if (!packageId) {
       return NextResponse.json(
-        { success: false, message: 'Paket coin wajib dipilih' },
+        { success: false, message: 'Paket koin wajib dipilih.' },
         { status: 400 }
       )
     }
 
     if (!/^[A-Z0-9_]{2,20}$/.test(method)) {
       return NextResponse.json(
-        { success: false, message: 'Metode pembayaran tidak valid' },
+        { success: false, message: 'Metode pembayaran tidak valid.' },
         { status: 400 }
       )
     }
@@ -85,7 +88,7 @@ export async function POST(req: Request) {
 
     if (!coinPackage || !coinPackage.isActive) {
       return NextResponse.json(
-        { success: false, message: 'Paket coin tidak tersedia' },
+        { success: false, message: 'Paket koin tidak tersedia.' },
         { status: 404 }
       )
     }
@@ -97,8 +100,55 @@ export async function POST(req: Request) {
       coinPackage.coins <= 0
     ) {
       return NextResponse.json(
-        { success: false, message: 'Data paket tidak valid' },
+        { success: false, message: 'Data paket tidak valid.' },
         { status: 400 }
+      )
+    }
+
+    const providerName = PaymentService.getProvider().name.toLowerCase()
+
+    if (providerName === 'manual') {
+      const payment = await PaymentService.createPayment(
+        user.id,
+        coinPackage.id,
+        {
+          method,
+          username: user.username || 'Ellaria User',
+          email: user.email || '',
+        }
+      )
+
+      paymentId = payment.id
+
+      const metadata =
+        payment.metadata &&
+        typeof payment.metadata === 'object'
+          ? payment.metadata as Record<string, unknown>
+          : {}
+
+      return NextResponse.json({
+        success: true,
+        paymentId: payment.id,
+        amount: coinPackage.price,
+        status: payment.status,
+        provider: 'manual',
+        checkoutUrl: payment.paymentUrl || null,
+        qrUrl: payment.qrImage || null,
+        expiredAt: payment.expiresAt || null,
+        instructions:
+          typeof metadata.instructions === 'string'
+            ? metadata.instructions
+            : 'Silakan lakukan pembayaran dan unggah bukti pembayaran.',
+      })
+    }
+
+    if (providerName !== 'tripay') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Provider pembayaran ini belum dihubungkan ke alur pembayaran Ellaria.',
+        },
+        { status: 503 }
       )
     }
 
@@ -167,6 +217,7 @@ export async function POST(req: Request) {
         reference: result.providerReference,
         amount: coinPackage.price,
         status: result.status || 'PENDING',
+        provider: 'TRIPAY',
         checkoutUrl: result.paymentUrl || null,
         qrUrl: result.qrImage || null,
         expiredAt: result.expiresAt || null,
@@ -179,7 +230,7 @@ export async function POST(req: Request) {
         data: {
           status: 'REJECTED',
           reviewedAt: new Date(),
-          adminNote: 'Provider gagal membuat pembayaran',
+          adminNote: 'Provider gagal membuat pembayaran.',
         },
       })
 
@@ -198,7 +249,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         success: false,
-        message: 'Terjadi kesalahan saat membuat pembayaran',
+        message: 'Terjadi kesalahan saat membuat pembayaran.',
         paymentId,
       },
       { status: 500 }
