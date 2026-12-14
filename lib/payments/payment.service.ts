@@ -1,3 +1,4 @@
+
 import { prisma } from '@/lib/db/prisma'
 import { WalletService } from '@/lib/coins/wallet.service'
 import type {
@@ -19,29 +20,25 @@ export class PaymentService {
   private static provider?: PaymentProvider
 
   static getProvider(): PaymentProvider {
-    if (this.provider) {
-      return this.provider
-    }
+    if (this.provider) return this.provider
 
-    const providerName = process.env.PAYMENT_PROVIDER || 'manual'
+    const providerName = (
+      process.env.PAYMENT_PROVIDER || 'manual'
+    ).toLowerCase()
 
     switch (providerName) {
       case 'midtrans':
         this.provider = new MidtransProvider()
         break
-
       case 'xendit':
         this.provider = new XenditProvider()
         break
-
       case 'tripay':
         this.provider = new TripayProvider()
         break
-
       case 'duitku':
         this.provider = new DuitkuProvider()
         break
-
       case 'manual':
       default:
         this.provider = new ManualQRISProvider()
@@ -66,6 +63,41 @@ export class PaymentService {
       throw new Error('Paket tidak ditemukan')
     }
 
+    const merchantRef = `ELLARIA-${Date.now()}-${userId.slice(0, 6)}`
+
+    const params: CreatePaymentParams = {
+      merchantRef,
+      amount: packageData.price,
+      method:
+        typeof metadata?.method === 'string'
+          ? metadata.method
+          : undefined,
+      customerName:
+        typeof metadata?.username === 'string'
+          ? metadata.username
+          : undefined,
+      customerEmail:
+        typeof metadata?.email === 'string'
+          ? metadata.email
+          : undefined,
+      customerPhone:
+        typeof metadata?.phone === 'string'
+          ? metadata.phone
+          : undefined,
+      itemName: packageData.name,
+      callbackUrl:
+        typeof metadata?.callbackUrl === 'string'
+          ? metadata.callbackUrl
+          : process.env.PAYMENT_CALLBACK_URL || undefined,
+      returnUrl:
+        typeof metadata?.returnUrl === 'string'
+          ? metadata.returnUrl
+          : process.env.NEXT_PUBLIC_APP_URL || undefined,
+      metadata,
+      userId,
+      packageId,
+    }
+
     const payment = await prisma.payment.create({
       data: {
         userId,
@@ -76,74 +108,41 @@ export class PaymentService {
       },
     })
 
-    const merchantRef = `ELLARIA-${Date.now()}-${userId.slice(0, 6)}`
+    try {
+      const providerResult: PaymentResult =
+        await provider.createPayment(params)
 
-    const params: CreatePaymentParams = {
-      merchantRef,
-      amount: packageData.price,
+      const providerRef =
+        providerResult.providerReference ||
+        providerResult.reference ||
+        providerResult.merchantRef ||
+        merchantRef
 
-      method:
-        typeof metadata?.method === 'string'
-          ? metadata.method
-          : undefined,
+      await prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          providerRef,
+          expiresAt: providerResult.expiresAt
+            ? typeof providerResult.expiresAt === 'string'
+              ? new Date(providerResult.expiresAt)
+              : providerResult.expiresAt
+            : undefined,
+        },
+      })
 
-      customerName:
-        typeof metadata?.username === 'string'
-          ? metadata.username
-          : undefined,
-
-      customerEmail:
-        typeof metadata?.email === 'string'
-          ? metadata.email
-          : undefined,
-
-      customerPhone:
-        typeof metadata?.phone === 'string'
-          ? metadata.phone
-          : undefined,
-
-      itemName: packageData.name,
-
-      callbackUrl:
-        typeof metadata?.callbackUrl === 'string'
-          ? metadata.callbackUrl
-          : process.env.PAYMENT_CALLBACK_URL || undefined,
-
-      returnUrl:
-        typeof metadata?.returnUrl === 'string'
-          ? metadata.returnUrl
-          : process.env.NEXT_PUBLIC_APP_URL || undefined,
-
-      metadata,
-      userId,
-      packageId,
-    }
-
-    const providerResult: PaymentResult =
-      await provider.createPayment(params)
-
-    const providerRef =
-      providerResult.providerReference ||
-      providerResult.reference ||
-      providerResult.merchantRef ||
-      merchantRef
-
-    await prisma.payment.update({
-      where: { id: payment.id },
-      data: {
+      return {
+        ...payment,
+        ...providerResult,
+        provider: provider.name,
         providerRef,
-        expiresAt: providerResult.expiresAt
-          ? typeof providerResult.expiresAt === 'string'
-            ? new Date(providerResult.expiresAt)
-            : providerResult.expiresAt
-          : undefined,
-      },
-    })
+      }
+    } catch (error) {
+      await prisma.payment.update({
+        where: { id: payment.id },
+        data: { status: 'FAILED' },
+      })
 
-    return {
-      ...payment,
-      ...providerResult,
-      providerRef,
+      throw error
     }
   }
 
@@ -152,7 +151,21 @@ export class PaymentService {
     body: unknown,
     signature?: string
   ): Promise<{ success: boolean; message: string }> {
+    const normalizedProvider = provider.toLowerCase()
+
+    if (
+      !['midtrans', 'xendit', 'tripay', 'duitku'].includes(
+        normalizedProvider
+      )
+    ) {
+      throw new Error('Provider webhook tidak didukung')
+    }
+
     const providerInstance = this.getProvider()
+
+    if (providerInstance.name.toLowerCase() !== normalizedProvider) {
+      throw new Error('Provider webhook tidak cocok')
+    }
 
     const isValidWebhook =
       (typeof providerInstance.validateCallback === 'function' &&
@@ -170,57 +183,46 @@ export class PaymentService {
         : {}
 
     let providerReference = ''
-    let status: PrismaPaymentStatus | 'PENDING' = 'PENDING'
+    let status: PrismaPaymentStatus = 'PENDING'
 
-    switch (provider) {
+    switch (normalizedProvider) {
       case 'midtrans': {
-        const orderId =
+        providerReference =
           typeof payload.order_id === 'string'
             ? payload.order_id
-            : ''
+            : typeof payload.transaction_id === 'string'
+              ? payload.transaction_id
+              : ''
 
-        const transactionId =
-          typeof payload.transaction_id === 'string'
-            ? payload.transaction_id
-            : ''
-
-        providerReference = orderId || transactionId
-
-        const transactionStatus =
+        const value =
           typeof payload.transaction_status === 'string'
             ? payload.transaction_status
             : ''
 
         status =
-          transactionStatus === 'settlement' ||
-          transactionStatus === 'capture'
+          value === 'settlement' || value === 'capture'
             ? 'PAID'
-            : transactionStatus === 'expire'
+            : value === 'expire'
               ? 'EXPIRED'
               : 'PENDING'
-
         break
       }
 
       case 'xendit': {
         providerReference =
-          typeof payload.id === 'string'
-            ? payload.id
-            : ''
+          typeof payload.id === 'string' ? payload.id : ''
 
-        const xenditStatus =
+        const value =
           typeof payload.status === 'string'
             ? payload.status
             : ''
 
         status =
-          xenditStatus === 'PAID' ||
-          xenditStatus === 'SETTLED'
+          value === 'PAID' || value === 'SETTLED'
             ? 'PAID'
-            : xenditStatus === 'EXPIRED'
+            : value === 'EXPIRED'
               ? 'EXPIRED'
               : 'PENDING'
-
         break
       }
 
@@ -230,19 +232,17 @@ export class PaymentService {
             ? payload.reference
             : ''
 
-        const tripayStatus =
+        const value =
           typeof payload.status === 'string'
             ? payload.status
             : ''
 
         status =
-          tripayStatus === 'PAID' ||
-          tripayStatus === 'SETTLED'
+          value === 'PAID' || value === 'SETTLED'
             ? 'PAID'
-            : tripayStatus === 'EXPIRED'
+            : value === 'EXPIRED'
               ? 'EXPIRED'
               : 'PENDING'
-
         break
       }
 
@@ -254,36 +254,17 @@ export class PaymentService {
               ? payload.Reference
               : ''
 
-        const statusCode =
+        const value =
           typeof payload.statusCode === 'string'
             ? payload.statusCode
             : ''
 
         status =
-          statusCode === '00'
+          value === '00'
             ? 'PAID'
-            : statusCode === '02'
+            : value === '02'
               ? 'EXPIRED'
               : 'PENDING'
-
-        break
-      }
-
-      default: {
-        providerReference =
-          typeof payload.providerReference === 'string'
-            ? payload.providerReference
-            : typeof payload.reference === 'string'
-              ? payload.reference
-              : ''
-
-        const rawStatus =
-          typeof payload.status === 'string'
-            ? payload.status
-            : 'PENDING'
-
-        status = rawStatus as PrismaPaymentStatus
-
         break
       }
     }
@@ -295,13 +276,24 @@ export class PaymentService {
 
       const result = await this.processPaymentInternal(
         providerReference,
-        provider
+        normalizedProvider
       )
 
       return {
-        success: true,
-        message: `Payment processed: ${result.message}`,
+        success: result.success,
+        message: result.message,
       }
+    }
+
+    if (status === 'EXPIRED' && providerReference) {
+      await prisma.payment.updateMany({
+        where: {
+          providerRef: providerReference,
+          provider: normalizedProvider,
+          status: 'PENDING',
+        },
+        data: { status: 'EXPIRED' },
+      })
     }
 
     return {
@@ -314,7 +306,7 @@ export class PaymentService {
     providerReference: string,
     provider: string
   ): Promise<{ success: boolean; message: string }> {
-    return await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findFirst({
         where: {
           providerRef: providerReference,
@@ -406,57 +398,56 @@ export class PaymentService {
       throw new Error('Payment tidak ditemukan')
     }
 
-    const providerRef = payment.providerRef
-
+    // Pembayaran manual hanya dapat diubah oleh admin.
     if (
-      payment.provider !== 'manual' &&
-      payment.status === 'PENDING' &&
-      providerRef
+      payment.provider === 'manual' ||
+      payment.status !== 'PENDING' ||
+      !payment.providerRef
     ) {
-      const provider = this.getProvider()
+      return payment
+    }
 
-      try {
-        let result:
-          | { status: string; metadata?: unknown }
-          | undefined
+    const provider = this.getProvider()
 
-        if (typeof provider.verifyPayment === 'function') {
-          result = await provider.verifyPayment(providerRef)
-        } else if (
-          typeof provider.getPaymentStatus === 'function'
-        ) {
-          result = await provider.getPaymentStatus(providerRef)
-        }
+    if (provider.name.toLowerCase() !== payment.provider.toLowerCase()) {
+      return payment
+    }
 
- if (result?.status === 'PAID') {
-  if (!payment.provider) {
-    throw new Error('Payment provider tidak ditemukan')
-  }
+    try {
+      let result:
+        | { status: string; metadata?: unknown }
+        | undefined
 
-  await this.processPaymentInternal(
-    providerRef,
-    payment.provider
-  )
-
-  const updated = await prisma.payment.findUnique({
-    where: { id: paymentId },
-    include: {
-      package: true,
-      user: {
-        select: {
-          id: true,
-          username: true,
-          avatar: true,
-        },
-      },
-    },
-  })
-
-  return updated
-}
-      } catch {
-        // Keep current payment status if provider verification fails.
+      if (typeof provider.verifyPayment === 'function') {
+        result = await provider.verifyPayment(payment.providerRef)
+      } else if (
+        typeof provider.getPaymentStatus === 'function'
+      ) {
+        result = await provider.getPaymentStatus(payment.providerRef)
       }
+
+      if (result?.status?.toUpperCase() === 'PAID') {
+        await this.processPaymentInternal(
+          payment.providerRef,
+          payment.provider
+        )
+
+        return await prisma.payment.findUnique({
+          where: { id: paymentId },
+          include: {
+            package: true,
+            user: {
+              select: {
+                id: true,
+                username: true,
+                avatar: true,
+              },
+            },
+          },
+        })
+      }
+    } catch {
+      // Status database tetap digunakan jika verifikasi gagal.
     }
 
     return payment
@@ -469,7 +460,7 @@ export class PaymentService {
   ) {
     void adminUserId
 
-    return await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUnique({
         where: { id: paymentId },
         include: { package: true },
@@ -479,8 +470,8 @@ export class PaymentService {
         throw new Error('Payment tidak ditemukan')
       }
 
-      if (payment.status === 'PAID') {
-        throw new Error('Payment sudah diproses')
+      if (payment.provider !== 'manual') {
+        throw new Error('Payment bukan pembayaran manual')
       }
 
       if (payment.status !== 'PENDING') {
@@ -493,6 +484,7 @@ export class PaymentService {
         where: {
           id: paymentId,
           status: 'PENDING',
+          provider: 'manual',
         },
         data: {
           status: 'PAID',
@@ -534,7 +526,7 @@ export class PaymentService {
   ) {
     void adminUserId
 
-    return await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUnique({
         where: { id: paymentId },
       })
@@ -543,8 +535,8 @@ export class PaymentService {
         throw new Error('Payment tidak ditemukan')
       }
 
-      if (payment.status === 'PAID') {
-        throw new Error('Payment sudah diproses')
+      if (payment.provider !== 'manual') {
+        throw new Error('Payment bukan pembayaran manual')
       }
 
       if (payment.status !== 'PENDING') {
@@ -557,6 +549,7 @@ export class PaymentService {
         where: {
           id: paymentId,
           status: 'PENDING',
+          provider: 'manual',
         },
         data: {
           status: 'REJECTED',
@@ -584,3 +577,4 @@ export class PaymentService {
     })
   }
 }
+    
