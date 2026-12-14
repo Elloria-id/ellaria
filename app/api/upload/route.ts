@@ -9,9 +9,13 @@ import { z } from 'zod'
 import { randomUUID } from 'crypto'
 
 const uploadSchema = z.object({
-  file: z.string(),
+  file: z.string().min(1),
   fileName: z.string().min(1).max(255),
-  mimeType: z.string(),
+  mimeType: z.enum([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+  ]),
   folder: z.enum([
     'proofs',
     'covers',
@@ -21,6 +25,9 @@ const uploadSchema = z.object({
   ]).default('proofs'),
 })
 
+const MAX_FILE_SIZE = 5 * 1024 * 1024
+const AVATAR_MAX_SIZE = 3 * 1024 * 1024
+
 async function getCurrentUserRoles(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -28,9 +35,7 @@ async function getCurrentUserRoles(userId: string) {
       role: true,
       isBanned: true,
       userRoles: {
-        select: {
-          role: true,
-        },
+        select: { role: true },
       },
     },
   })
@@ -45,16 +50,97 @@ async function getCurrentUserRoles(userId: string) {
   )
 }
 
+function getImageType(buffer: Buffer): string | null {
+  if (
+    buffer.length >= 3 &&
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff
+  ) {
+    return 'image/jpeg'
+  }
+
+  if (
+    buffer.length >= 8 &&
+    buffer.subarray(0, 8).equals(
+      Buffer.from([
+        0x89, 0x50, 0x4e, 0x47,
+        0x0d, 0x0a, 0x1a, 0x0a,
+      ])
+    )
+  ) {
+    return 'image/png'
+  }
+
+  if (
+    buffer.length >= 12 &&
+    buffer.toString('ascii', 0, 4) === 'RIFF' &&
+    buffer.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp'
+  }
+
+  return null
+}
+
+function decodeImage(
+  input: string,
+  expectedMime: string,
+  maxSize: number
+): Buffer | null {
+  let base64 = input
+
+  if (input.startsWith('data:')) {
+    const match = input.match(
+      /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/
+    )
+
+    if (!match || match[1] !== expectedMime) {
+      return null
+    }
+
+    base64 = match[2]
+  }
+
+  if (
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(base64) ||
+    base64.length % 4 !== 0
+  ) {
+    return null
+  }
+
+  const estimatedSize = Math.floor(
+    (base64.length * 3) / 4
+  )
+
+  if (estimatedSize > maxSize + 2) {
+    return null
+  }
+
+  const buffer = Buffer.from(base64, 'base64')
+
+  if (!buffer.length || buffer.length > maxSize) {
+    return null
+  }
+
+  if (buffer.toString('base64') !== base64) {
+    return null
+  }
+
+  if (getImageType(buffer) !== expectedMime) {
+    return null
+  }
+
+  return buffer
+}
+
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions)
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Unauthorized',
-        },
+        { success: false, message: 'Unauthorized' },
         { status: 401 }
       )
     }
@@ -77,13 +163,36 @@ export async function POST(req: Request) {
       )
     }
 
-    const body = await req.json()
-    const validated = uploadSchema.parse(body)
+    let body: unknown
 
-    if (validated.folder === 'chapters') {
-      const roles = await getCurrentUserRoles(
-        session.user.id
+    try {
+      body = await req.json()
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Format permintaan tidak valid.',
+        },
+        { status: 400 }
       )
+    }
+
+    const validated = uploadSchema.safeParse(body)
+
+    if (!validated.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Input upload tidak valid.',
+        },
+        { status: 400 }
+      )
+    }
+
+    const data = validated.data
+
+    if (data.folder === 'chapters') {
+      const roles = await getCurrentUserRoles(user.id)
 
       if (
         !roles ||
@@ -97,82 +206,49 @@ export async function POST(req: Request) {
           {
             success: false,
             message:
-              'Hanya admin atau founder yang dapat mengupload halaman chapter',
+              'Hanya admin atau founder yang dapat mengupload halaman chapter.',
           },
           { status: 403 }
         )
       }
     }
 
-    const allowedTypes = [
-      'image/jpeg',
-      'image/png',
-      'image/webp',
-    ]
-
-    if (!allowedTypes.includes(validated.mimeType)) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            'Format file tidak didukung. Gunakan JPEG, PNG, atau WebP.',
-        },
-        { status: 400 }
-      )
-    }
-
-    const base64Data =
-      validated.file.split(',')[1] || validated.file
-
-    const buffer = Buffer.from(base64Data, 'base64')
-
-    if (!buffer.length) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'File gambar kosong atau tidak valid.',
-        },
-        { status: 400 }
-      )
-    }
-
-    const fileSize = buffer.length
-
     const maxSize =
-      validated.folder === 'avatars'
-        ? 3 * 1024 * 1024
-        : 5 * 1024 * 1024
+      data.folder === 'avatars'
+        ? AVATAR_MAX_SIZE
+        : MAX_FILE_SIZE
 
-    if (fileSize > maxSize) {
+    const buffer = decodeImage(
+      data.file,
+      data.mimeType,
+      maxSize
+    )
+
+    if (!buffer) {
       return NextResponse.json(
         {
           success: false,
           message:
-            validated.folder === 'avatars'
-              ? 'Ukuran foto profil maksimal 3MB.'
-              : 'Ukuran file maksimal 5MB.',
+            'File gambar tidak valid atau formatnya tidak sesuai.',
         },
         { status: 400 }
       )
     }
-
-    const uniqueId =
-      `${session.user.id}-${randomUUID()}`
 
     const fileExt =
-      validated.mimeType === 'image/png'
+      data.mimeType === 'image/png'
         ? 'png'
-        : validated.mimeType === 'image/webp'
+        : data.mimeType === 'image/webp'
           ? 'webp'
           : 'jpg'
 
     const storageKey =
-      `${validated.folder}/${uniqueId}.${fileExt}`
+      `${data.folder}/${user.id}-${randomUUID()}.${fileExt}`
 
     const url = await getStorageProvider().upload(
       storageKey,
       buffer,
-      validated.mimeType
+      data.mimeType
     )
 
     return NextResponse.json({
@@ -180,22 +256,12 @@ export async function POST(req: Request) {
       data: {
         url,
         storageKey,
-        fileName: validated.fileName,
-        mimeType: validated.mimeType,
-        size: fileSize,
+        fileName: data.fileName,
+        mimeType: data.mimeType,
+        size: buffer.length,
       },
     })
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Input upload tidak valid.',
-        },
-        { status: 400 }
-      )
-    }
-
     console.error('POST /api/upload:', error)
 
     return NextResponse.json(
