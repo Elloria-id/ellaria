@@ -19,7 +19,7 @@ export async function GET(
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, message: 'Unauthorized' },
+        { success: false, message: 'Silakan login terlebih dahulu.' },
         { status: 401 }
       )
     }
@@ -30,19 +30,22 @@ export async function GET(
 
     if (!paymentId) {
       return NextResponse.json(
-        { success: false, message: 'ID pembayaran tidak valid' },
+        { success: false, message: 'ID pembayaran tidak valid.' },
         { status: 400 }
       )
     }
 
     const paymentAccess = await prisma.payment.findUnique({
       where: { id: paymentId },
-      select: { id: true, userId: true },
+      select: {
+        id: true,
+        userId: true,
+      },
     })
 
     if (!paymentAccess) {
       return NextResponse.json(
-        { success: false, message: 'Payment tidak ditemukan' },
+        { success: false, message: 'Pembayaran tidak ditemukan.' },
         { status: 404 }
       )
     }
@@ -53,13 +56,15 @@ export async function GET(
         id: true,
         role: true,
         isBanned: true,
-        userRoles: { select: { role: true } },
+        userRoles: {
+          select: { role: true },
+        },
       },
     })
 
     if (!user || user.isBanned) {
       return NextResponse.json(
-        { success: false, message: 'Akun tidak memiliki akses' },
+        { success: false, message: 'Akun tidak memiliki akses.' },
         { status: 403 }
       )
     }
@@ -76,7 +81,7 @@ export async function GET(
 
     if (!isOwner && !isAdmin) {
       return NextResponse.json(
-        { success: false, message: 'Forbidden' },
+        { success: false, message: 'Akses ditolak.' },
         { status: 403 }
       )
     }
@@ -85,7 +90,7 @@ export async function GET(
 
     if (!payment) {
       return NextResponse.json(
-        { success: false, message: 'Payment tidak ditemukan' },
+        { success: false, message: 'Pembayaran tidak ditemukan.' },
         { status: 404 }
       )
     }
@@ -114,7 +119,7 @@ export async function GET(
     return NextResponse.json(
       {
         success: false,
-        message: 'Gagal mengambil status pembayaran',
+        message: 'Gagal mengambil status pembayaran.',
       },
       { status: 500 }
     )
@@ -130,7 +135,7 @@ export async function POST(
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, message: 'Unauthorized' },
+        { success: false, message: 'Silakan login terlebih dahulu.' },
         { status: 401 }
       )
     }
@@ -141,19 +146,22 @@ export async function POST(
 
     if (!paymentId) {
       return NextResponse.json(
-        { success: false, message: 'ID pembayaran tidak valid' },
+        { success: false, message: 'ID pembayaran tidak valid.' },
         { status: 400 }
       )
     }
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { id: true, isBanned: true },
+      select: {
+        id: true,
+        isBanned: true,
+      },
     })
 
     if (!user || user.isBanned) {
       return NextResponse.json(
-        { success: false, message: 'Akun tidak memiliki akses' },
+        { success: false, message: 'Akun tidak memiliki akses.' },
         { status: 403 }
       )
     }
@@ -164,7 +172,7 @@ export async function POST(
       body = await req.json()
     } catch {
       return NextResponse.json(
-        { success: false, message: 'Format permintaan tidak valid' },
+        { success: false, message: 'Format permintaan tidak valid.' },
         { status: 400 }
       )
     }
@@ -175,7 +183,7 @@ export async function POST(
       typeof (body as Record<string, unknown>).storageKey !== 'string'
     ) {
       return NextResponse.json(
-        { success: false, message: 'Bukti pembayaran tidak valid' },
+        { success: false, message: 'Bukti pembayaran tidak valid.' },
         { status: 400 }
       )
     }
@@ -196,7 +204,7 @@ export async function POST(
 
     if (!proofPattern.test(storageKey)) {
       return NextResponse.json(
-        { success: false, message: 'Bukti bukan milik akun ini' },
+        { success: false, message: 'Bukti bukan milik akun ini.' },
         { status: 400 }
       )
     }
@@ -210,27 +218,52 @@ export async function POST(
         id: true,
         status: true,
         provider: true,
+        proofImage: true,
+        expiresAt: true,
       },
     })
 
     if (!payment) {
       return NextResponse.json(
-        { success: false, message: 'Payment tidak ditemukan' },
+        { success: false, message: 'Pembayaran tidak ditemukan.' },
         { status: 404 }
+      )
+    }
+
+    if (payment.provider !== 'manual') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Unggah bukti hanya tersedia untuk pembayaran manual.',
+        },
+        { status: 400 }
       )
     }
 
     if (payment.status !== 'PENDING') {
       return NextResponse.json(
-        { success: false, message: 'Pembayaran tidak lagi menunggu bukti' },
+        { success: false, message: 'Pembayaran tidak lagi menunggu bukti.' },
         { status: 409 }
       )
     }
 
-    if (payment.provider === 'TRIPAY') {
+    if (
+      payment.expiresAt &&
+      payment.expiresAt.getTime() <= Date.now()
+    ) {
       return NextResponse.json(
-        { success: false, message: 'Pembayaran ini menggunakan checkout otomatis' },
-        { status: 400 }
+        { success: false, message: 'Masa pembayaran sudah berakhir.' },
+        { status: 409 }
+      )
+    }
+
+    if (payment.proofImage) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Bukti pembayaran sudah pernah dikirim.',
+        },
+        { status: 409 }
       )
     }
 
@@ -239,7 +272,8 @@ export async function POST(
         id: payment.id,
         userId: user.id,
         status: 'PENDING',
-        provider: payment.provider,
+        provider: 'manual',
+        proofImage: null,
       },
       data: {
         proofImage: storageKey,
@@ -248,14 +282,17 @@ export async function POST(
 
     if (updated.count !== 1) {
       return NextResponse.json(
-        { success: false, message: 'Pembayaran berubah. Muat ulang dan coba lagi.' },
+        {
+          success: false,
+          message: 'Pembayaran berubah. Muat ulang dan coba lagi.',
+        },
         { status: 409 }
       )
     }
 
     return NextResponse.json({
       success: true,
-      message: 'Bukti pembayaran berhasil dikaitkan',
+      message: 'Bukti pembayaran berhasil dikirim untuk diperiksa.',
     })
   } catch (error) {
     console.error('PAYMENT PROOF ATTACH ERROR:', error)
@@ -263,7 +300,7 @@ export async function POST(
     return NextResponse.json(
       {
         success: false,
-        message: 'Gagal menyimpan bukti pembayaran',
+        message: 'Gagal menyimpan bukti pembayaran.',
       },
       { status: 500 }
     )
