@@ -51,9 +51,6 @@ export default function Banner() {
     const controller = new AbortController()
 
     async function loadBanners() {
-      setIsLoading(true)
-      setHasError(false)
-
       try {
         const response = await fetch('/api/banners', {
           method: 'GET',
@@ -81,11 +78,8 @@ export default function Banner() {
         if (controller.signal.aborted) return
 
         setBanners(validBanners)
-        setActive((current) =>
-          validBanners.length === 0 || current >= validBanners.length
-            ? 0
-            : current
-        )
+        setActive(0)
+        setHasError(false)
       } catch (error) {
         if (controller.signal.aborted) return
 
@@ -153,27 +147,27 @@ export default function Banner() {
 
   return (
     <section className="px-3 py-4 sm:px-4 sm:py-5">
-      <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[24px] border border-sky-100/15 bg-slate-900/50 shadow-[0_18px_55px_rgba(0,0,0,0.3)] backdrop-blur-2xl">
+      <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[24px] border border-sky-100/15 bg-slate-900/50 shadow-[0_10px_28px_rgba(0,0,0,0.22)]">
         {banner?.image ? (
           <img
             key={banner.id}
             src={banner.image}
             alt={trimmedTitle || 'Ellaria Featured'}
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover"
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-[#263e5b] via-[#17283d] to-[#0c1421]">
-            <div className="absolute -right-10 -top-20 h-56 w-56 rounded-full bg-sky-400/15 blur-3xl" />
-            <div className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-blue-500/15 blur-3xl" />
-          </div>
+          <div className="absolute inset-0 bg-gradient-to-br from-[#263e5b] via-[#17283d] to-[#0c1421]" />
         )}
 
         <div className="absolute inset-0 bg-gradient-to-r from-[#0b1422]/90 via-[#0b1422]/65 to-[#0b1422]/20" />
-        <div className="absolute inset-0 bg-gradient-to-b from-white/[0.08] via-transparent to-black/20" />
+        <div className="absolute inset-0 bg-gradient-to-b from-white/[0.06] via-transparent to-black/20" />
 
         <div className="relative flex min-h-[230px] items-center px-5 py-8 sm:min-h-[280px] sm:px-10 md:min-h-[320px]">
           <div className="max-w-xl">
-            <span className="inline-flex rounded-full border border-sky-100/20 bg-sky-100/[0.1] px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-sky-100/90 shadow-inner backdrop-blur-xl">
+            <span className="inline-flex rounded-full border border-sky-100/20 bg-sky-100/[0.1] px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-sky-100/90 shadow-inner backdrop-blur-[4px]">
               Ellaria Featured
             </span>
 
@@ -188,7 +182,7 @@ export default function Banner() {
             {showCtaButton && (
               <Link
                 href={hrefTarget}
-                className="mt-5 inline-flex rounded-xl border border-sky-100/25 bg-sky-100/[0.14] px-4 py-2.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-xl transition hover:bg-sky-100/[0.22]"
+                className="mt-5 inline-flex rounded-xl border border-sky-100/25 bg-sky-100/[0.14] px-4 py-2.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-[4px] transition-colors hover:bg-sky-100/[0.22]"
               >
                 Jelajahi Sekarang
               </Link>
@@ -202,7 +196,7 @@ export default function Banner() {
               type="button"
               onClick={previous}
               aria-label="Banner sebelumnya"
-              className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-sky-100/20 bg-slate-900/35 text-white shadow-lg backdrop-blur-xl transition hover:bg-sky-100/20 sm:left-4 sm:h-9 sm:w-9"
+              className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-sky-100/20 bg-slate-900/45 text-white transition-colors hover:bg-sky-100/20 sm:left-4 sm:h-9 sm:w-9"
             >
               <ChevronLeft size={18} />
             </button>
@@ -211,7 +205,7 @@ export default function Banner() {
               type="button"
               onClick={next}
               aria-label="Banner berikutnya"
-              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-sky-100/20 bg-slate-900/35 text-white shadow-lg backdrop-blur-xl transition hover:bg-sky-100/20 sm:right-4 sm:h-9 sm:w-9"
+              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-sky-100/20 bg-slate-900/45 text-white transition-colors hover:bg-sky-100/20 sm:right-4 sm:h-9 sm:w-9"
             >
               <ChevronRight size={18} />
             </button>
@@ -235,7 +229,7 @@ export default function Banner() {
           </>
         )}
 
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent" />
       </div>
     </section>
   )
