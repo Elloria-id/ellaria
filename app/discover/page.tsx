@@ -11,7 +11,40 @@ import {
   ArrowUpRight,
   Compass,
   ChevronRight,
+  Plus,
+  Clock3,
 } from 'lucide-react'
+
+const destinations = [
+  {
+    title: 'Comics',
+    description: 'Temukan manga, manhwa, manhua, novel, dan cerita lainnya.',
+    href: '/search?type=series',
+    icon: BookOpen,
+    label: 'Jelajahi bacaan',
+  },
+  {
+    title: 'Posts',
+    description: 'Lihat Stories, foto, tulisan, dan aktivitas pengguna.',
+    href: '/discover/posts',
+    icon: ImageIcon,
+    label: 'Buka Community Feed',
+  },
+  {
+    title: 'People',
+    description: 'Temukan kreator, pembaca, dan pengguna Ellaria.',
+    href: '/search?type=user',
+    icon: Users,
+    label: 'Temukan pengguna',
+  },
+  {
+    title: 'Sharing',
+    description: 'Jelajahi giveaway dan item yang dibagikan komunitas.',
+    href: '/discover/sharing',
+    icon: Gift,
+    label: 'Lihat Sharing',
+  },
+]
 
 const shortcuts = [
   {
@@ -30,7 +63,7 @@ const shortcuts = [
     title: 'New Updates',
     description: 'Chapter terbaru',
     href: '/new-update',
-    icon: BookOpen,
+    icon: Clock3,
   },
 ]
 
@@ -51,7 +84,8 @@ export default function DiscoverPage() {
           </h1>
 
           <p className="mt-2 max-w-xl text-sm leading-6 text-white/60">
-            Temukan cerita, kenali kreator, dan jelajahi komunitas Ellaria.
+            Temukan bacaan baru, kenali pengguna lain, dan jelajahi
+            berbagai aktivitas komunitas Ellaria.
           </p>
 
           <Link
@@ -66,155 +100,133 @@ export default function DiscoverPage() {
           </Link>
         </header>
 
-        <section className="mb-8">
-          <div className="mb-3 flex items-center justify-between">
+        <section className="mb-9">
+          <div className="mb-4">
+            <h2 className="text-lg font-semibold">
+              Explore Categories
+            </h2>
+            <p className="mt-1 text-xs text-white/55">
+              Empat bagian utama untuk menjelajahi Ellaria.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {destinations.map((item) => {
+              const Icon = item.icon
+
+              return (
+                <Link
+                  key={item.title}
+                  href={item.href}
+                  className="group flex min-h-[154px] flex-col rounded-2xl border border-white/10 bg-[#222e3b] p-5 transition-colors hover:border-sky-200/30 hover:bg-[#293746]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="flex h-12 w-12 items-center justify-center rounded-xl border border-sky-200/10 bg-sky-200/[0.08] text-sky-200">
+                      <Icon size={23} />
+                    </span>
+
+                    <ArrowUpRight
+                      size={19}
+                      className="text-white/35 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-sky-200"
+                    />
+                  </div>
+
+                  <div className="mt-5">
+                    <h3 className="text-lg font-semibold">
+                      {item.title}
+                    </h3>
+
+                    <p className="mt-1 max-w-sm text-xs leading-5 text-white/55">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  <span className="mt-4 text-xs font-medium text-sky-200">
+                    {item.label}
+                  </span>
+                </Link>
+              )
+            })}
+          </div>
+        </section>
+
+        <section className="mb-9">
+          <div className="mb-3 flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold">Postingan</h2>
+              <h2 className="text-lg font-semibold">
+                Community Feed
+              </h2>
               <p className="mt-1 text-xs text-white/55">
-                Cerita dan aktivitas komunitas Ellaria.
+                Bagikan momen dan ikuti aktivitas komunitas.
               </p>
             </div>
 
             <Link
               href="/discover/posts"
-              className="flex items-center gap-1 text-xs font-medium text-sky-200 hover:text-sky-100"
+              className="flex shrink-0 items-center gap-1 text-xs font-medium text-sky-200 hover:text-sky-100"
             >
-              Jelajahi
+              Lihat semua
               <ArrowUpRight size={15} />
             </Link>
           </div>
 
-          <Link
-            href="/discover/posts"
-            className="group block rounded-2xl border border-white/10 bg-[#222e3b] p-5 transition-colors hover:border-sky-200/30 hover:bg-[#293746]"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-sky-200/10 text-sky-200">
+          <div className="rounded-2xl border border-white/10 bg-[#222e3b] p-5 sm:p-6">
+            <div className="flex items-start gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-sky-200/[0.08] text-sky-200">
                 <ImageIcon size={23} />
               </div>
 
-              <ArrowUpRight
-                size={19}
-                className="text-white/40 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
-              />
+              <div className="min-w-0 flex-1">
+                <h3 className="font-semibold">
+                  Stories & Posts
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-white/55">
+                  Lihat cerita singkat, foto, tulisan, dan
+                  postingan dari pengguna Ellaria.
+                </p>
+              </div>
             </div>
-
-            <h3 className="mt-5 text-xl font-semibold">
-              Community Feed
-            </h3>
-
-            <p className="mt-2 max-w-lg text-sm leading-6 text-white/60">
-              Lihat Stories, foto, tulisan, dan berbagai postingan dari pengguna Ellaria.
-            </p>
 
             <div className="mt-5 flex flex-wrap gap-2">
-              <span className="rounded-full bg-white/[0.07] px-3 py-1.5 text-xs text-white/70">
-                Stories
-              </span>
-              <span className="rounded-full bg-white/[0.07] px-3 py-1.5 text-xs text-white/70">
-                Posts
-              </span>
-              <span className="rounded-full bg-white/[0.07] px-3 py-1.5 text-xs text-white/70">
-                Community
-              </span>
-            </div>
-          </Link>
-        </section>
-
-        <section className="mb-8">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">Bagi-bagi</h2>
-              <p className="mt-1 text-xs text-white/55">
-                Berbagi dan temukan kesempatan baru.
-              </p>
+              {['Stories', 'Posts', 'Comments', 'Bookmarks'].map(
+                (item) => (
+                  <span
+                    key={item}
+                    className="rounded-full border border-white/[0.07] bg-white/[0.05] px-3 py-1.5 text-[11px] text-white/65"
+                  >
+                    {item}
+                  </span>
+                )
+              )}
             </div>
 
-            <Link
-              href="/discover/sharing"
-              className="flex items-center gap-1 text-xs font-medium text-sky-200 hover:text-sky-100"
-            >
-              Lihat
-              <ArrowUpRight size={15} />
-            </Link>
-          </div>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Link
+                href="/discover/posts"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-sky-200 px-4 text-xs font-semibold text-[#14202d] transition hover:bg-sky-100"
+              >
+                <ImageIcon size={15} />
+                Buka Posts
+              </Link>
 
-          <Link
-            href="/discover/sharing"
-            className="group flex items-center gap-4 rounded-2xl border border-white/10 bg-[#222e3b] p-4 transition-colors hover:border-sky-200/30 hover:bg-[#293746]"
-          >
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-amber-200/10 text-amber-200">
-              <Gift size={26} />
+              <Link
+                href="/discover/posts/create"
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-4 text-xs font-medium text-white/75 transition hover:bg-white/[0.1]"
+              >
+                <Plus size={15} />
+                Buat Post
+              </Link>
             </div>
-
-            <div className="min-w-0 flex-1">
-              <h3 className="font-semibold">Sharing Community</h3>
-              <p className="mt-1 text-xs leading-5 text-white/55">
-                Temukan giveaway dan item yang dibagikan komunitas.
-              </p>
-            </div>
-
-            <ChevronRight
-              size={19}
-              className="shrink-0 text-white/40"
-            />
-          </Link>
-        </section>
-
-        <section className="mb-8">
-          <div className="mb-3">
-            <h2 className="text-lg font-semibold">Jelajahi Ellaria</h2>
-            <p className="mt-1 text-xs text-white/55">
-              Temukan bacaan dan pengguna baru.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <Link
-              href="/search"
-              className="group rounded-2xl border border-white/10 bg-[#222e3b] p-4 transition-colors hover:border-sky-200/30 hover:bg-[#293746]"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-200/10 text-violet-200">
-                <BookOpen size={21} />
-              </div>
-
-              <h3 className="mt-4 font-semibold">Comics</h3>
-              <p className="mt-1 text-xs leading-5 text-white/55">
-                Temukan manga, manhwa, dan cerita lainnya.
-              </p>
-
-              <div className="mt-4 flex items-center gap-1 text-xs text-sky-200">
-                Jelajahi
-                <ArrowUpRight size={14} />
-              </div>
-            </Link>
-
-            <Link
-              href="/search?type=user"
-              className="group rounded-2xl border border-white/10 bg-[#222e3b] p-4 transition-colors hover:border-sky-200/30 hover:bg-[#293746]"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-200/10 text-emerald-200">
-                <Users size={21} />
-              </div>
-
-              <h3 className="mt-4 font-semibold">People</h3>
-              <p className="mt-1 text-xs leading-5 text-white/55">
-                Temukan kreator dan pengguna Ellaria.
-              </p>
-
-              <div className="mt-4 flex items-center gap-1 text-xs text-sky-200">
-                Lihat
-                <ArrowUpRight size={14} />
-              </div>
-            </Link>
           </div>
         </section>
 
         <section>
           <div className="mb-3">
-            <h2 className="text-lg font-semibold">Quick Explore</h2>
+            <h2 className="text-lg font-semibold">
+              Quick Explore
+            </h2>
             <p className="mt-1 text-xs text-white/55">
-              Akses cepat ke koleksi Ellaria.
+              Akses cepat ke koleksi dan pembaruan Ellaria.
             </p>
           </div>
 
@@ -228,7 +240,7 @@ export default function DiscoverPage() {
                   href={item.href}
                   className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#222e3b] p-3 transition-colors hover:border-sky-200/30 hover:bg-[#293746]"
                 >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-200/10 text-sky-200">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-200/[0.08] text-sky-200">
                     <Icon size={19} />
                   </span>
 
