@@ -139,7 +139,7 @@ export class PaymentService {
     } catch (error) {
       await prisma.payment.update({
         where: { id: payment.id },
-        data: { status: 'FAILED' },
+        data: { status: 'CANCELLED' },
       })
 
       throw error
