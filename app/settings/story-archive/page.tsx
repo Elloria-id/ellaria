@@ -64,16 +64,12 @@ export default function StoryArchivePage() {
       }
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || 'Gagal memuat arsip Story.'
-        )
+        throw new Error(result.message || 'Gagal memuat arsip Story.')
       }
 
       setEnabled(result.enabled === true)
       setStories(
-        Array.isArray(result.stories)
-          ? result.stories
-          : []
+        Array.isArray(result.stories) ? result.stories : []
       )
     } catch (err) {
       setError(
@@ -111,9 +107,7 @@ export default function StoryArchivePage() {
     try {
       const response = await fetch(
         `/api/stories/${encodeURIComponent(story.id)}/archive`,
-        {
-          method: 'POST',
-        }
+        { method: 'POST' }
       )
 
       const result = await response.json()
@@ -157,9 +151,7 @@ export default function StoryArchivePage() {
     try {
       const response = await fetch(
         `/api/stories/${encodeURIComponent(story.id)}/archive`,
-        {
-          method: 'DELETE',
-        }
+        { method: 'DELETE' }
       )
 
       const result = await response.json()
@@ -170,14 +162,14 @@ export default function StoryArchivePage() {
       }
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || 'Gagal menghapus Story.'
-        )
+        throw new Error(result.message || 'Gagal menghapus Story.')
       }
 
       setStories((current) =>
         current.filter((item) => item.id !== story.id)
       )
+
+      setNotice('Story berhasil dihapus dari arsip.')
     } catch (err) {
       setError(
         err instanceof Error
@@ -217,9 +209,9 @@ export default function StoryArchivePage() {
 
   if (status === 'loading' || loading) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#05070a] text-white">
-        <div className="flex items-center gap-3 text-sm text-white/50">
-          <Loader2 className="h-5 w-5 animate-spin text-[#A78BFA]" />
+      <main className="flex min-h-screen items-center justify-center bg-[#18212c] px-4 text-white">
+        <div className="flex items-center gap-3 text-sm text-white/55">
+          <Loader2 className="h-5 w-5 animate-spin text-sky-200" />
           Memuat arsip Story...
         </div>
       </main>
@@ -227,12 +219,12 @@ export default function StoryArchivePage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#05070a] px-4 pb-12 pt-8 text-white">
+    <main className="min-h-screen bg-[#18212c] px-4 pb-24 pt-8 text-white sm:px-6 md:pb-12">
       <div className="mx-auto max-w-5xl">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link
-            href="/settings/profile"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/60 transition hover:border-[#A78BFA]/30 hover:text-[#A78BFA]"
+            href="/settings"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#222e3b]/80 px-4 py-2 text-sm text-white/65 transition-colors hover:border-sky-200/30 hover:text-sky-100"
           >
             <ArrowLeft className="h-4 w-4" />
             Kembali
@@ -242,7 +234,7 @@ export default function StoryArchivePage() {
             type="button"
             onClick={loadArchive}
             disabled={loading || isBusy}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/60 transition hover:text-white disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#222e3b]/80 px-4 py-2 text-sm text-white/65 transition-colors hover:border-sky-200/30 hover:text-white disabled:opacity-50"
           >
             <RefreshCw className="h-4 w-4" />
             Muat ulang
@@ -250,41 +242,41 @@ export default function StoryArchivePage() {
         </div>
 
         <header className="mb-7">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#A78BFA]/20 bg-[#A78BFA]/10 text-[#A78BFA]">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-200/20 bg-sky-200/10 text-sky-200">
             <Archive className="h-6 w-6" />
           </div>
 
-          <h1 className="text-2xl font-bold">
+          <h1 className="text-2xl font-bold tracking-tight">
             Arsip Story
           </h1>
 
-          <p className="mt-2 max-w-xl text-sm leading-6 text-white/45">
+          <p className="mt-2 max-w-xl text-sm leading-6 text-white/55">
             Kumpulan Story milikmu yang sudah melewati masa tayangnya.
             Hanya kamu yang dapat melihat arsip ini.
           </p>
         </header>
 
         {notice && (
-          <div className="mb-6 flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-300">
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-sky-200/20 bg-sky-200/[0.06] p-4 text-sm text-sky-100">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
             <p>{notice}</p>
           </div>
         )}
 
         {!enabled && (
-          <div className="mb-6 rounded-2xl border border-amber-400/20 bg-amber-400/5 p-5">
+          <div className="mb-6 rounded-2xl border border-amber-200/20 bg-[#222e3b]/80 p-5">
             <h2 className="text-sm font-semibold text-amber-200">
               Arsip Story sedang nonaktif
             </h2>
 
-            <p className="mt-2 text-sm leading-6 text-white/50">
+            <p className="mt-2 text-sm leading-6 text-white/55">
               Story yang kedaluwarsa tidak akan dikumpulkan selama
               fitur arsip dinonaktifkan.
             </p>
 
             <Link
               href="/settings/profile"
-              className="mt-4 inline-flex text-sm font-semibold text-[#C4B5FD] hover:text-white"
+              className="mt-4 inline-flex text-sm font-semibold text-sky-200 transition-colors hover:text-white"
             >
               Buka pengaturan profil
             </Link>
@@ -292,7 +284,7 @@ export default function StoryArchivePage() {
         )}
 
         {error && (
-          <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-red-300/20 bg-red-400/[0.06] p-4 text-sm text-red-200">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <p>{error}</p>
@@ -308,16 +300,16 @@ export default function StoryArchivePage() {
         )}
 
         {enabled && !error && stories.length === 0 && (
-          <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-5 text-center">
-            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-white/5 text-white/30">
+          <div className="flex min-h-64 flex-col items-center justify-center rounded-3xl border border-dashed border-white/15 bg-[#222e3b]/55 px-5 text-center">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-sky-200/60">
               <Archive className="h-6 w-6" />
             </div>
 
-            <h2 className="text-base font-semibold text-white/80">
+            <h2 className="text-base font-semibold text-white/85">
               Belum ada Story di arsip
             </h2>
 
-            <p className="mt-2 max-w-sm text-sm leading-6 text-white/40">
+            <p className="mt-2 max-w-sm text-sm leading-6 text-white/45">
               Story yang sudah kedaluwarsa akan muncul di sini
               ketika fitur arsip aktif.
             </p>
@@ -327,10 +319,10 @@ export default function StoryArchivePage() {
         {enabled && stories.length > 0 && (
           <>
             <div className="mb-4 flex items-center justify-between">
-              <p className="text-sm text-white/45">
+              <p className="text-sm text-white/55">
                 {stories.length} Story tersimpan
               </p>
-              <span className="text-xs text-white/30">
+              <span className="text-xs text-white/35">
                 Terbaru lebih dahulu
               </span>
             </div>
@@ -343,9 +335,9 @@ export default function StoryArchivePage() {
                 return (
                   <article
                     key={story.id}
-                    className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016]"
+                    className="overflow-hidden rounded-2xl border border-white/10 bg-[#222e3b]/75 shadow-lg shadow-black/10"
                   >
-                    <div className="relative aspect-[3/4] overflow-hidden bg-black">
+                    <div className="relative aspect-[3/4] overflow-hidden bg-[#101923]">
                       {story.mediaType === 'VIDEO' ? (
                         <video
                           src={story.mediaUrl}
@@ -363,7 +355,7 @@ export default function StoryArchivePage() {
                         />
                       )}
 
-                      <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2 py-1 text-[10px] text-white/80">
+                      <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-white/10 bg-[#101923]/85 px-2 py-1 text-[10px] text-white/85">
                         {story.mediaType === 'VIDEO' ? (
                           <Video className="h-3 w-3" />
                         ) : (
@@ -380,7 +372,7 @@ export default function StoryArchivePage() {
                         </p>
                       )}
 
-                      <div className="flex items-center gap-3 text-[11px] text-white/40">
+                      <div className="flex items-center gap-3 text-[11px] text-white/45">
                         <span className="inline-flex items-center gap-1">
                           <Eye className="h-3 w-3" />
                           {story._count?.views ?? 0}
@@ -393,7 +385,7 @@ export default function StoryArchivePage() {
                       </div>
 
                       <div className="border-t border-white/10 pt-2">
-                        <p className="text-[11px] text-white/35">
+                        <p className="text-[11px] text-white/45">
                           {visibilityLabel(story.visibility)}
                         </p>
 
@@ -407,7 +399,7 @@ export default function StoryArchivePage() {
                         type="button"
                         onClick={() => republishStory(story)}
                         disabled={isBusy}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#A78BFA]/25 bg-[#A78BFA]/10 px-3 py-2.5 text-xs font-semibold text-[#C4B5FD] transition hover:border-[#A78BFA]/50 hover:bg-[#A78BFA]/15 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-200/20 bg-sky-200/10 px-3 py-2.5 text-xs font-semibold text-sky-100 transition-colors hover:border-sky-200/40 hover:bg-sky-200/15 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isPublishing ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -421,7 +413,7 @@ export default function StoryArchivePage() {
                         type="button"
                         onClick={() => deleteStory(story)}
                         disabled={isBusy}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2.5 text-xs font-semibold text-red-300 transition hover:border-red-500/40 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-300/15 bg-red-400/[0.05] px-3 py-2.5 text-xs font-semibold text-red-200 transition-colors hover:border-red-300/30 hover:bg-red-400/10 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isDeleting ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
