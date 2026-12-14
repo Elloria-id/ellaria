@@ -17,6 +17,8 @@ import {
   Video,
   RefreshCw,
   Trash2,
+  RotateCw,
+  CheckCircle2,
 } from 'lucide-react'
 
 type ArchivedStory = {
@@ -41,7 +43,9 @@ export default function StoryArchivePage() {
   const [loading, setLoading] = useState(true)
   const [enabled, setEnabled] = useState(true)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [publishingId, setPublishingId] = useState<string | null>(null)
 
   const loadArchive = useCallback(async () => {
     setLoading(true)
@@ -93,6 +97,52 @@ export default function StoryArchivePage() {
     }
   }, [status, router, loadArchive])
 
+  async function republishStory(story: ArchivedStory) {
+    const confirmed = window.confirm(
+      'Terbitkan ulang Story ini? Story baru akan tampil selama 24 jam dengan pengaturan audiens yang sama. Story lama tetap tersimpan di arsip.'
+    )
+
+    if (!confirmed) return
+
+    setPublishingId(story.id)
+    setError('')
+    setNotice('')
+
+    try {
+      const response = await fetch(
+        `/api/stories/${encodeURIComponent(story.id)}/archive`,
+        {
+          method: 'POST',
+        }
+      )
+
+      const result = await response.json()
+
+      if (response.status === 401) {
+        router.replace('/login')
+        return
+      }
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Gagal menerbitkan ulang Story.'
+        )
+      }
+
+      setNotice(
+        'Story berhasil diterbitkan ulang dan akan tayang selama 24 jam.'
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat menerbitkan ulang Story.'
+      )
+    } finally {
+      setPublishingId(null)
+    }
+  }
+
   async function deleteStory(story: ArchivedStory) {
     const confirmed = window.confirm(
       'Hapus Story ini secara permanen? Tindakan ini tidak dapat dibatalkan.'
@@ -102,6 +152,7 @@ export default function StoryArchivePage() {
 
     setDeletingId(story.id)
     setError('')
+    setNotice('')
 
     try {
       const response = await fetch(
@@ -162,6 +213,8 @@ export default function StoryArchivePage() {
     return 'Publik'
   }
 
+  const isBusy = deletingId !== null || publishingId !== null
+
   if (status === 'loading' || loading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#05070a] text-white">
@@ -188,7 +241,7 @@ export default function StoryArchivePage() {
           <button
             type="button"
             onClick={loadArchive}
-            disabled={loading}
+            disabled={loading || isBusy}
             className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/60 transition hover:text-white disabled:opacity-50"
           >
             <RefreshCw className="h-4 w-4" />
@@ -210,6 +263,13 @@ export default function StoryArchivePage() {
             Hanya kamu yang dapat melihat arsip ini.
           </p>
         </header>
+
+        {notice && (
+          <div className="mb-6 flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-300">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+            <p>{notice}</p>
+          </div>
+        )}
 
         {!enabled && (
           <div className="mb-6 rounded-2xl border border-amber-400/20 bg-amber-400/5 p-5">
@@ -278,6 +338,7 @@ export default function StoryArchivePage() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
               {stories.map((story) => {
                 const isDeleting = deletingId === story.id
+                const isPublishing = publishingId === story.id
 
                 return (
                   <article
@@ -344,8 +405,22 @@ export default function StoryArchivePage() {
 
                       <button
                         type="button"
+                        onClick={() => republishStory(story)}
+                        disabled={isBusy}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#A78BFA]/25 bg-[#A78BFA]/10 px-3 py-2.5 text-xs font-semibold text-[#C4B5FD] transition hover:border-[#A78BFA]/50 hover:bg-[#A78BFA]/15 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isPublishing ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <RotateCw className="h-4 w-4" />
+                        )}
+                        {isPublishing ? 'Menerbitkan...' : 'Terbitkan ulang'}
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => deleteStory(story)}
-                        disabled={deletingId !== null}
+                        disabled={isBusy}
                         className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2.5 text-xs font-semibold text-red-300 transition hover:border-red-500/40 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isDeleting ? (
