@@ -67,7 +67,7 @@ export function Navbar() {
   }
 
   const links = [
-    { href: '/search', label: 'Discover', icon: Compass },
+    { href: '/discover', label: 'Discover', icon: Compass },
     { href: '/leaderboard', label: 'Ranking', icon: Trophy },
     { href: '/community', label: 'Community', icon: Users },
     { href: '/shop', label: 'Shop', icon: ShoppingBag },
