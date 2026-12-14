@@ -1,0 +1,749 @@
+
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSession } from 'next-auth/react'
+import Link from 'next/link'
+import {
+  BookOpen,
+  Plus,
+  FileText,
+  Eye,
+  Bookmark,
+  Languages,
+  Users,
+  LayoutDashboard,
+  Loader2,
+  ArrowUpRight,
+  X,
+  AlertCircle,
+  CheckCircle2,
+  PenLine,
+} from 'lucide-react'
+
+type Series = {
+  id: string
+  title: string
+  slug: string
+  description?: string | null
+  cover?: string | null
+  published: boolean
+  createdAt: string
+  _count?: {
+    chapters: number
+    bookmarks: number
+  }
+}
+
+type CreatorStats = {
+  seriesCount: number
+  chapterCount: number
+  totalViews: number
+  totalBookmarks: number
+}
+
+const creatorRoles = ['CREATOR', 'ADMIN', 'FOUNDER']
+const translatorRoles = ['TRANSLATOR', 'ADMIN', 'FOUNDER']
+
+export default function CreatePage() {
+  const { data: session, status } = useSession()
+
+  const roles = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [
+            session?.user?.role,
+            ...(session?.user?.roles ?? []),
+          ].filter(Boolean)
+        )
+      ) as string[],
+    [session?.user?.role, session?.user?.roles]
+  )
+
+  const canCreate = roles.some((role) =>
+    creatorRoles.includes(role)
+  )
+
+  const canTranslate = roles.some((role) =>
+    translatorRoles.includes(role)
+  )
+
+  const isFounder = roles.some((role) =>
+    ['FOUNDER', 'ADMIN'].includes(role)
+  )
+
+  const [series, setSeries] = useState<Series[]>([])
+  const [stats, setStats] = useState<CreatorStats>({
+    seriesCount: 0,
+    chapterCount: 0,
+    totalViews: 0,
+    totalBookmarks: 0,
+  })
+
+  const [loading, setLoading] = useState(true)
+  const [showForm, setShowForm] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const [form, setForm] = useState({
+    title: '',
+    alternativeTitle: '',
+    description: '',
+    author: '',
+    artist: '',
+    type: 'MANHWA',
+    status: 'ONGOING',
+  })
+
+  const loadCreatorData = useCallback(async () => {
+    if (!canCreate) {
+      setLoading(false)
+      return
+    }
+
+    setLoading(true)
+
+    try {
+      const [seriesResponse, statsResponse] = await Promise.all([
+        fetch('/api/creator/series', { cache: 'no-store' }),
+        fetch('/api/creator/stats', { cache: 'no-store' }),
+      ])
+
+      const seriesResult = await seriesResponse.json()
+      const statsResult = await statsResponse.json()
+
+      if (!seriesResponse.ok || !seriesResult.success) {
+        throw new Error(
+          seriesResult.message || 'Gagal mengambil daftar komik.'
+        )
+      }
+
+      setSeries(seriesResult.data ?? [])
+
+      if (statsResponse.ok && statsResult.success) {
+        setStats(statsResult.data)
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat memuat Creator Studio.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [canCreate])
+
+  useEffect(() => {
+    if (status === 'authenticated') {
+      loadCreatorData()
+    } else if (status === 'unauthenticated') {
+      setLoading(false)
+    }
+  }, [status, loadCreatorData])
+
+  function updateForm(
+    field: keyof typeof form,
+    value: string
+  ) {
+    setForm((current) => ({
+      ...current,
+      [field]: value,
+    }))
+  }
+
+  function makeSlug(value: string) {
+    return value
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+  }
+
+  async function createSeries(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setSuccess('')
+
+    const title = form.title.trim()
+
+    if (!title) {
+      setError('Judul komik wajib diisi.')
+      return
+    }
+
+    const slug = makeSlug(title)
+
+    if (!slug) {
+      setError('Judul tidak dapat digunakan sebagai alamat komik.')
+      return
+    }
+
+    setSaving(true)
+
+    try {
+      const response = await fetch('/api/creator/series', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title,
+          slug,
+          alternativeTitle: form.alternativeTitle.trim() || undefined,
+          description: form.description.trim() || undefined,
+          author: form.author.trim() || undefined,
+          artist: form.artist.trim() || undefined,
+          type: form.type,
+          status: form.status,
+          label: 'NORMAL',
+          is18Plus: false,
+          isPremium: false,
+          genres: [],
+        }),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Komik gagal dibuat.'
+        )
+      }
+
+      setSuccess('Komik berhasil dibuat sebagai draft.')
+      setShowForm(false)
+      setForm({
+        title: '',
+        alternativeTitle: '',
+        description: '',
+        author: '',
+        artist: '',
+        type: 'MANHWA',
+        status: 'ONGOING',
+      })
+
+      await loadCreatorData()
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat membuat komik.'
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (status === 'loading') {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#192838] text-white">
+        <Loader2 className="animate-spin text-sky-200" size={28} />
+      </main>
+    )
+  }
+
+  if (status === 'unauthenticated') {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#192838] px-4 text-white">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#101d2b] p-7 text-center">
+          <BookOpen className="mx-auto mb-4 text-sky-200" size={34} />
+          <h1 className="text-xl font-bold">Create Studio</h1>
+          <p className="mt-2 text-sm text-white/55">
+            Masuk ke akun Ellaria untuk melanjutkan.
+          </p>
+          <Link
+            href="/login"
+            className="mt-6 block rounded-xl bg-sky-200 px-4 py-3 font-semibold text-[#102033]"
+          >
+            Masuk
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
+  if (!canCreate && !canTranslate) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#192838] px-4 text-white">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#101d2b] p-7 text-center">
+          <LayoutDashboard className="mx-auto mb-4 text-sky-200" size={34} />
+          <h1 className="text-xl font-bold">Creator Studio</h1>
+          <p className="mt-2 text-sm leading-6 text-white/55">
+            Halaman ini tersedia untuk akun dengan akses Creator,
+            Translator, atau Founder.
+          </p>
+          <Link
+            href="/discover"
+            className="mt-6 block rounded-xl border border-white/10 bg-white/5 px-4 py-3 font-medium transition hover:bg-white/10"
+          >
+            Kembali ke Discover
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="min-h-screen bg-[#192838] px-4 pb-28 pt-7 text-white md:pb-12">
+      <div className="mx-auto max-w-6xl">
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-200/70">
+              ELLARIA WORKSPACE
+            </p>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight md:text-3xl">
+              Create Studio
+            </h1>
+            <p className="mt-2 text-sm text-white/55">
+              Ruang untuk mengelola dan menerbitkan karya.
+            </p>
+          </div>
+
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => {
+                setError('')
+                setSuccess('')
+                setShowForm(true)
+              }}
+              className="inline-flex items-center gap-2 rounded-xl bg-sky-200 px-4 py-3 text-sm font-semibold text-[#102033] transition hover:bg-sky-100"
+            >
+              <Plus size={18} />
+              Komik Baru
+            </button>
+          )}
+        </header>
+
+        {error && (
+          <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-300/20 bg-red-400/10 p-4 text-sm text-red-100">
+            <AlertCircle className="mt-0.5 shrink-0" size={18} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {success && (
+          <div className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-300/20 bg-emerald-400/10 p-4 text-sm text-emerald-100">
+            <CheckCircle2 className="mt-0.5 shrink-0" size={18} />
+            <span>{success}</span>
+          </div>
+        )}
+
+        {canCreate && (
+          <>
+            <section className="mb-8">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-semibold">Ringkasan Karya</h2>
+                {loading && (
+                  <Loader2
+                    size={16}
+                    className="animate-spin text-sky-200"
+                  />
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                {[
+                  {
+                    label: 'Total Komik',
+                    value: stats.seriesCount,
+                    icon: BookOpen,
+                  },
+                  {
+                    label: 'Total Chapter',
+                    value: stats.chapterCount,
+                    icon: FileText,
+                  },
+                  {
+                    label: 'Total Views',
+                    value: stats.totalViews,
+                    icon: Eye,
+                  },
+                  {
+                    label: 'Total Bookmark',
+                    value: stats.totalBookmarks,
+                    icon: Bookmark,
+                  },
+                ].map((item) => {
+                  const Icon = item.icon
+
+                  return (
+                    <div
+                      key={item.label}
+                      className="rounded-2xl border border-white/10 bg-[#101d2b]/80 p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-white/50">
+                          {item.label}
+                        </span>
+                        <Icon size={17} className="text-sky-200/80" />
+                      </div>
+                      <p className="mt-3 text-2xl font-bold">
+                        {item.value.toLocaleString('id-ID')}
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+
+            <section className="mb-8">
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h2 className="font-semibold">Karya Saya</h2>
+                  <p className="mt-1 text-xs text-white/45">
+                    Komik yang kamu kelola.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadCreatorData}
+                  disabled={loading}
+                  className="text-xs font-medium text-sky-200 transition hover:text-white disabled:opacity-40"
+                >
+                  Muat ulang
+                </button>
+              </div>
+
+              {loading ? (
+                <div className="flex min-h-40 items-center justify-center rounded-2xl border border-white/10 bg-[#101d2b]/70">
+                  <Loader2
+                    className="animate-spin text-sky-200"
+                    size={24}
+                  />
+                </div>
+              ) : series.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/15 bg-[#101d2b]/60 px-5 py-12 text-center">
+                  <BookOpen
+                    className="mx-auto mb-4 text-sky-200/70"
+                    size={34}
+                  />
+                  <h3 className="font-semibold">Belum ada karya</h3>
+                  <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-white/45">
+                    Mulai dengan membuat komik pertamamu. Karya baru
+                    akan tersimpan sebagai draft sebelum diterbitkan.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowForm(true)}
+                    className="mt-5 inline-flex items-center gap-2 rounded-xl bg-sky-200 px-4 py-2.5 text-sm font-semibold text-[#102033]"
+                  >
+                    <Plus size={16} />
+                    Buat Komik
+                  </button>
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {series.map((item) => (
+                    <article
+                      key={item.id}
+                      className="flex min-w-0 gap-4 rounded-2xl border border-white/10 bg-[#101d2b]/80 p-4"
+                    >
+                      <div className="flex h-24 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/5">
+                        {item.cover ? (
+                          <img
+                            src={item.cover}
+                            alt={item.title}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <BookOpen
+                            size={24}
+                            className="text-sky-200/60"
+                          />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="truncate font-semibold">
+                            {item.title}
+                          </h3>
+                          <span
+                            className={`rounded-full px-2 py-1 text-[10px] font-medium ${
+                              item.published
+                                ? 'bg-emerald-300/10 text-emerald-200'
+                                : 'bg-amber-300/10 text-amber-200'
+                            }`}
+                          >
+                            {item.published ? 'Published' : 'Draft'}
+                          </span>
+                        </div>
+
+                        <p className="mt-2 line-clamp-2 text-xs leading-5 text-white/45">
+                          {item.description || 'Belum ada deskripsi.'}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-white/50">
+                          <span>
+                            {item._count?.chapters ?? 0} chapter
+                          </span>
+                          <span>
+                            {item._count?.bookmarks ?? 0} bookmark
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {canTranslate && (
+          <section className="mb-8">
+            <div className="mb-4">
+              <h2 className="font-semibold">Translator Studio</h2>
+              <p className="mt-1 text-xs text-white/45">
+                Ruang kerja penerjemahan.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-[#101d2b]/80 p-5">
+              <div className="flex items-start gap-4">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-200/10 text-sky-200">
+                  <Languages size={22} />
+                </div>
+                <div>
+                  <h3 className="font-semibold">
+                    Pusat Penerjemahan
+                  </h3>
+                  <p className="mt-2 text-sm leading-6 text-white/50">
+                    Area penugasan, pengelolaan proyek terjemahan,
+                    dan pengiriman hasil akan disiapkan pada tahap
+                    berikutnya. Sistem penugasan saat ini masih perlu
+                    disesuaikan agar karya yang tampil benar-benar
+                    sesuai dengan tugas masing-masing translator.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {isFounder && (
+          <section className="mb-8">
+            <div className="mb-4">
+              <h2 className="font-semibold">Pengelolaan Ellaria</h2>
+              <p className="mt-1 text-xs text-white/45">
+                Akses tambahan untuk Founder dan Admin.
+              </p>
+            </div>
+
+            <Link
+              href="/admin/dashboard"
+              className="group flex items-center justify-between rounded-2xl border border-white/10 bg-[#101d2b]/80 p-5 transition hover:border-sky-200/30 hover:bg-[#142538]"
+            >
+              <div className="flex items-center gap-4">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-200/10 text-sky-200">
+                  <Users size={21} />
+                </div>
+                <div>
+                  <h3 className="font-semibold">Admin Dashboard</h3>
+                  <p className="mt-1 text-xs text-white/45">
+                    Kelola pengguna, karya, dan sistem.
+                  </p>
+                </div>
+              </div>
+              <ArrowUpRight
+                size={19}
+                className="text-white/40 transition group-hover:text-sky-200"
+              />
+            </Link>
+          </section>
+        )}
+
+        <section className="rounded-2xl border border-sky-200/10 bg-gradient-to-br from-sky-200/[0.08] to-transparent p-5">
+          <div className="flex items-center gap-3">
+            <PenLine size={20} className="text-sky-200" />
+            <h2 className="font-semibold">Ruang Berkarya</h2>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-white/50">
+            Ellaria menyediakan ruang bagi penulis, artist, creator,
+            dan translator untuk mengembangkan karya bersama.
+          </p>
+        </section>
+      </div>
+
+      {showForm && (
+        <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-white/10 bg-[#101d2b] p-5 shadow-2xl sm:rounded-2xl">
+            <div className="mb-5 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold">Buat Komik Baru</h2>
+                <p className="mt-1 text-xs text-white/45">
+                  Isi informasi dasar karya kamu.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                disabled={saving}
+                aria-label="Tutup formulir"
+                className="rounded-lg p-2 text-white/50 transition hover:bg-white/10 hover:text-white"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={createSeries} className="space-y-4">
+              <div>
+                <label className="mb-2 block text-xs font-medium text-white/65">
+                  Judul Komik *
+                </label>
+                <input
+                  required
+                  value={form.title}
+                  onChange={(event) =>
+                    updateForm('title', event.target.value)
+                  }
+                  placeholder="Masukkan judul komik"
+                  className="w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-sky-200/50"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-medium text-white/65">
+                  Judul Alternatif
+                </label>
+                <input
+                  value={form.alternativeTitle}
+                  onChange={(event) =>
+                    updateForm('alternativeTitle', event.target.value)
+                  }
+                  placeholder="Judul lain (opsional)"
+                  className="w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-sky-200/50"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-medium text-white/65">
+                  Deskripsi
+                </label>
+                <textarea
+                  rows={4}
+                  value={form.description}
+                  onChange={(event) =>
+                    updateForm('description', event.target.value)
+                  }
+                  placeholder="Ceritakan sedikit tentang komik ini..."
+                  className="w-full resize-y rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-sky-200/50"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-2 block text-xs font-medium text-white/65">
+                    Penulis
+                  </label>
+                  <input
+                    value={form.author}
+                    onChange={(event) =>
+                      updateForm('author', event.target.value)
+                    }
+                    placeholder="Nama penulis"
+                    className="w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-sky-200/50"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-xs font-medium text-white/65">
+                    Artist
+                  </label>
+                  <input
+                    value={form.artist}
+                    onChange={(event) =>
+                      updateForm('artist', event.target.value)
+                    }
+                    placeholder="Nama artist"
+                    className="w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-sky-200/50"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-2 block text-xs font-medium text-white/65">
+                    Jenis Komik
+                  </label>
+                  <select
+                    value={form.type}
+                    onChange={(event) =>
+                      updateForm('type', event.target.value)
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-sm text-white outline-none focus:border-sky-200/50"
+                  >
+                    <option value="MANHWA">Manhwa</option>
+                    <option value="MANGA">Manga</option>
+                    <option value="MANHUA">Manhua</option>
+                    <option value="NOVEL">Novel</option>
+                    <option value="ONE_SHOT">One Shot</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-xs font-medium text-white/65">
+                    Status Cerita
+                  </label>
+                  <select
+                    value={form.status}
+                    onChange={(event) =>
+                      updateForm('status', event.target.value)
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-sm text-white outline-none focus:border-sky-200/50"
+                  >
+                    <option value="ONGOING">Ongoing</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="HIATUS">Hiatus</option>
+                  </select>
+                </div>
+              </div>
+
+              <p className="rounded-xl border border-sky-200/10 bg-sky-200/[0.05] p-3 text-xs leading-5 text-white/50">
+                Komik akan dibuat sebagai draft. Kamu bisa melengkapi
+                informasi dan menyiapkan chapter sebelum menerbitkannya.
+              </p>
+
+              {error && (
+                <p className="text-sm text-red-300">{error}</p>
+              )}
+
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  disabled={saving}
+                  className="rounded-xl border border-white/10 px-5 py-3 text-sm font-medium text-white/70 transition hover:bg-white/5 disabled:opacity-40"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-200 px-5 py-3 text-sm font-semibold text-[#102033] transition hover:bg-sky-100 disabled:opacity-50"
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      Menyimpan...
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={16} />
+                      Buat Draft Komik
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}
