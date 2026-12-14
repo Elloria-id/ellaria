@@ -400,6 +400,7 @@ export class PaymentService {
 
     // Pembayaran manual hanya dapat diubah oleh admin.
     if (
+      !payment.provider ||
       payment.provider === 'manual' ||
       payment.status !== 'PENDING' ||
       !payment.providerRef
