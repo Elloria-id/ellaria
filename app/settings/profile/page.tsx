@@ -38,6 +38,8 @@ export default function EditProfilePage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const [storyArchiveEnabled, setStoryArchiveEnabled] = useState(true)
+  const [savingArchive, setSavingArchive] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -83,6 +85,27 @@ export default function EditProfilePage() {
           avatar: profile.avatar || '',
           bio: profile.bio || '',
         })
+
+        try {
+          const archiveResponse = await fetch(
+            '/api/users/story-archive',
+            { cache: 'no-store' }
+          )
+
+          const archiveResult = await archiveResponse.json()
+
+          if (
+            active &&
+            archiveResponse.ok &&
+            archiveResult.success
+          ) {
+            setStoryArchiveEnabled(
+              archiveResult.enabled === true
+            )
+          }
+        } catch {
+          // Pengaturan arsip tetap menggunakan nilai default.
+        }
       } catch (err) {
         if (!active) return
 
@@ -214,6 +237,50 @@ export default function EditProfilePage() {
     setError('')
   }
 
+  async function handleArchiveToggle() {
+    const nextValue = !storyArchiveEnabled
+
+    setSavingArchive(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch('/api/users/update', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          storyArchiveEnabled: nextValue,
+        }),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Gagal memperbarui pengaturan arsip.'
+        )
+      }
+
+      setStoryArchiveEnabled(nextValue)
+
+      setMessage(
+        nextValue
+          ? 'Arsip Story berhasil diaktifkan.'
+          : 'Arsip Story berhasil dinonaktifkan.'
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan.'
+      )
+    } finally {
+      setSavingArchive(false)
+    }
+  }
+
   async function handleSubmit(
     event: React.FormEvent<HTMLFormElement>
   ) {
@@ -244,7 +311,6 @@ export default function EditProfilePage() {
         )
       }
 
-      // Perbarui sesi NextAuth dari data terbaru database.
       await update()
 
       setMessage('Profil berhasil diperbarui.')
@@ -431,10 +497,54 @@ export default function EditProfilePage() {
               </p>
             </div>
 
+            <div className="rounded-xl border border-white/10 bg-[#080c11] p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-white">
+                    Arsip Story
+                  </h3>
+
+                  <p className="mt-1 text-xs leading-5 text-white/40">
+                    Simpan Story milikmu secara otomatis setelah masa tayangnya berakhir 24 jam.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={storyArchiveEnabled}
+                  aria-label="Aktifkan arsip Story"
+                  disabled={savingArchive || saving}
+                  onClick={handleArchiveToggle}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
+                    storyArchiveEnabled
+                      ? 'bg-[#A78BFA]'
+                      : 'bg-white/15'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                      storyArchiveEnabled
+                        ? 'translate-x-6'
+                        : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <p className="mt-3 text-xs text-white/50">
+                Status: {savingArchive
+                  ? 'Menyimpan...'
+                  : storyArchiveEnabled
+                    ? 'Aktif'
+                    : 'Nonaktif'}
+              </p>
+            </div>
+
             <div className="border-t border-white/10 pt-5">
               <button
                 type="submit"
-                disabled={saving || uploadingAvatar}
+                disabled={saving || uploadingAvatar || savingArchive}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#A78BFA] px-5 py-3 font-semibold text-[#090710] transition hover:bg-[#b9a3ff] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? (
@@ -456,3 +566,4 @@ export default function EditProfilePage() {
     </main>
   )
 }
+    
