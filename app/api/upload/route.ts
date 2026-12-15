@@ -24,6 +24,7 @@ const uploadSchema = z.object({
     'avatars',
     'posts',
   ]).default('proofs'),
+  chapterId: z.string().optional(),
 })
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -193,21 +194,71 @@ export async function POST(req: Request) {
     const data = validated.data
 
     if (data.folder === 'chapters') {
+      if (!data.chapterId) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Chapter ID wajib disertakan.',
+          },
+          { status: 400 }
+        )
+      }
+
       const roles = await getCurrentUserRoles(user.id)
 
-      if (
-        !roles ||
-        !roles.some(
-          (role) =>
-            role === Role.ADMIN ||
-            role === Role.FOUNDER
+      const canManageAll = roles?.some(
+        (role) =>
+          role === Role.ADMIN ||
+          role === Role.FOUNDER
+      )
+
+      const canCreate = roles?.some(
+        (role) =>
+          role === Role.CREATOR ||
+          role === Role.ADMIN ||
+          role === Role.FOUNDER
+      )
+
+      if (!roles || !canCreate) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Role akun tidak diizinkan mengunggah halaman chapter.',
+          },
+          { status: 403 }
         )
+      }
+
+      const chapter = await prisma.chapter.findUnique({
+        where: { id: data.chapterId },
+        select: {
+          id: true,
+          series: {
+            select: {
+              ownerId: true,
+            },
+          },
+        },
+      })
+
+      if (!chapter) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Chapter tidak ditemukan.',
+          },
+          { status: 404 }
+        )
+      }
+
+      if (
+        !canManageAll &&
+        chapter.series.ownerId !== user.id
       ) {
         return NextResponse.json(
           {
             success: false,
-            message:
-              'Hanya admin atau founder yang dapat mengupload halaman chapter.',
+            message: 'Kamu tidak memiliki akses ke chapter ini.',
           },
           { status: 403 }
         )
