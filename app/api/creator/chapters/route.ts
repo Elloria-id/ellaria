@@ -1,3 +1,4 @@
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getServerSession } from 'next-auth'
@@ -31,10 +32,116 @@ async function getCurrentUserRoles(userId: string) {
 
   if (!user || user.isBanned) return null
 
-  return Array.from(new Set([
-    user.role,
-    ...user.userRoles.map((item) => item.role),
-  ]))
+  return Array.from(
+    new Set([
+      user.role,
+      ...user.userRoles.map((item) => item.role),
+    ])
+  )
+}
+
+export async function GET(req: Request) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Unauthorized' },
+        { status: 401 }
+      )
+    }
+
+    const roles = await getCurrentUserRoles(session.user.id)
+
+    if (!roles) {
+      return NextResponse.json(
+        { success: false, message: 'Akun tidak tersedia atau diblokir' },
+        { status: 403 }
+      )
+    }
+
+    const canCreate = roles.some((role) =>
+      ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
+    )
+
+    if (!canCreate) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden' },
+        { status: 403 }
+      )
+    }
+
+    const { searchParams } = new URL(req.url)
+    const seriesId = searchParams.get('seriesId')
+
+    if (!seriesId) {
+      return NextResponse.json(
+        { success: false, message: 'Series ID wajib diisi' },
+        { status: 400 }
+      )
+    }
+
+    const series = await prisma.series.findUnique({
+      where: { id: seriesId },
+      select: {
+        id: true,
+        ownerId: true,
+      },
+    })
+
+    if (!series) {
+      return NextResponse.json(
+        { success: false, message: 'Series tidak ditemukan' },
+        { status: 404 }
+      )
+    }
+
+    const canManageAll = roles.some((role) =>
+      ['ADMIN', 'FOUNDER'].includes(role)
+    )
+
+    if (
+      series.ownerId !== session.user.id &&
+      !canManageAll
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden' },
+        { status: 403 }
+      )
+    }
+
+    const chapters = await prisma.chapter.findMany({
+      where: { seriesId },
+      orderBy: { chapterNumber: 'desc' },
+      select: {
+        id: true,
+        chapterNumber: true,
+        title: true,
+        contentType: true,
+        wordCount: true,
+        coinPrice: true,
+        isPremium: true,
+        isLocked: true,
+        waitEnabled: true,
+        waitSeconds: true,
+        isPublished: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    })
+
+    return NextResponse.json({
+      success: true,
+      data: chapters,
+    })
+  } catch (error) {
+    console.error('CREATOR_CHAPTERS_GET_ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Internal server error' },
+      { status: 500 }
+    )
+  }
 }
 
 export async function POST(req: Request) {
@@ -86,7 +193,10 @@ export async function POST(req: Request) {
       ['ADMIN', 'FOUNDER'].includes(role)
     )
 
-    if (series.ownerId !== session.user.id && !canManageAnySeries) {
+    if (
+      series.ownerId !== session.user.id &&
+      !canManageAnySeries
+    ) {
       return NextResponse.json(
         { success: false, message: 'Forbidden - bukan pemilik series' },
         { status: 403 }
@@ -121,9 +231,12 @@ export async function POST(req: Request) {
       )
     }
 
+    console.error('CREATOR_CHAPTERS_POST_ERROR:', error)
+
     return NextResponse.json(
       { success: false, message: 'Internal server error' },
       { status: 500 }
     )
   }
 }
+    
