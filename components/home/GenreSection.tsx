@@ -13,39 +13,44 @@ export default function GenreSection({
   genres?: Genre[]
 }) {
   return (
-    <section className="relative overflow-hidden px-4 py-7">
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-48 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-600/10 blur-3xl" />
-
-      <div className="relative z-10 mx-auto max-w-7xl">
-        <div className="mb-5">
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.25em] text-violet-300/70">
+    <section className="px-3 py-5 sm:px-4 sm:py-6">
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-4">
+          <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-sky-200/70">
             Find your story
           </p>
-          <h2 className="flex items-center gap-2 text-xl font-bold text-white">
-            <span className="h-6 w-1 rounded-full bg-violet-400 shadow-[0_0_12px_rgba(167,139,250,0.6)]" />
+
+          <h2 className="flex items-center gap-2 text-base font-bold text-white sm:text-lg">
+            <span className="h-5 w-1 rounded-full bg-sky-200" />
             Explore Genres
           </h2>
+
+          <p className="mt-1 text-[10px] text-white/50 sm:text-xs">
+            Temukan cerita berdasarkan genre favoritmu.
+          </p>
         </div>
 
         {genres.length === 0 ? (
-          <div className="rounded-2xl border border-violet-300/15 bg-white/[0.04] p-7 text-center shadow-xl backdrop-blur-2xl">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-violet-300/20 bg-violet-400/10 text-2xl">
-              ✧
+          <div className="liquid-glass rounded-xl border border-sky-100/10 bg-sky-100/[0.035] px-4 py-6 text-center">
+            <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-xl border border-sky-100/15 bg-sky-100/[0.06] text-sky-100">
+              <span className="text-lg">?</span>
             </div>
-            <p className="text-sm font-semibold text-white/80">
+
+            <p className="text-xs font-semibold text-white/80">
               Genre belum tersedia
             </p>
-            <p className="mt-1 text-xs text-white/40">
+
+            <p className="mt-1 text-[10px] text-white/45">
               Kategori akan muncul setelah tersedia.
             </p>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-wrap gap-2">
             {genres.map((genre) => (
               <Link
                 key={genre.id}
-                href={`/search?genre=${genre.slug}`}
-                className="rounded-full border border-violet-300/15 bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-white/70 shadow-sm backdrop-blur-xl transition duration-300 hover:border-violet-300/40 hover:bg-violet-400/10 hover:text-violet-200 sm:text-sm"
+                href={`/search?genre=${encodeURIComponent(genre.slug)}`}
+                className="liquid-glass rounded-full border border-sky-100/10 bg-sky-100/[0.035] px-3.5 py-2 text-[11px] font-medium text-white/75 transition-colors hover:border-sky-200/30 hover:bg-sky-100/[0.09] hover:text-sky-100 sm:text-xs"
               >
                 {genre.name}
               </Link>
@@ -56,3 +61,4 @@ export default function GenreSection({
     </section>
   )
 }
+      
