@@ -2,6 +2,7 @@
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { redirect } from 'next/navigation'
+import Link from 'next/link'
 import { prisma } from '@/lib/db/prisma'
 import { StatsCards } from '@/components/admin/StatsCards'
 
@@ -29,6 +30,8 @@ function activityLabel(action: string, targetType: string | null) {
     CHAPTER_CREATED: 'Bab baru dibuat',
     PAYMENT_APPROVED: 'Pembayaran disetujui',
     PAYMENT_REJECTED: 'Pembayaran ditolak',
+    READING_MAINTENANCE_ENABLED: 'Maintenance pembacaan diaktifkan',
+    READING_MAINTENANCE_UPDATED: 'Pengaturan maintenance diperbarui',
   }
 
   return labels[action] || action.replace(/_/g, ' ')
@@ -234,12 +237,21 @@ export default async function AdminDashboard() {
             )}
 
             {isFounder && (
-              <a
-                href="/admin/moderator-applications"
-                className="block w-full rounded-lg px-4 py-2 text-left transition-colors hover:bg-white/10"
-              >
-                Review Moderator Applications
-              </a>
+              <>
+                <a
+                  href="/admin/moderator-applications"
+                  className="block w-full rounded-lg px-4 py-2 text-left transition-colors hover:bg-white/10"
+                >
+                  Review Moderator Applications
+                </a>
+
+                <Link
+                  href="/founder"
+                  className="block w-full rounded-lg border border-violet-300/15 bg-violet-400/[0.07] px-4 py-2 text-left text-violet-200 transition-colors hover:bg-violet-400/[0.13]"
+                >
+                  Founder Control — Reading Maintenance
+                </Link>
+              </>
             )}
           </div>
         </div>
@@ -295,3 +307,4 @@ export default async function AdminDashboard() {
     </div>
   )
 }
+    
