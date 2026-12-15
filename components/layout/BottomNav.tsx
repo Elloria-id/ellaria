@@ -24,14 +24,18 @@ export function BottomNav() {
   const pathname = usePathname()
   const { data: session } = useSession()
 
-  const userRoles: string[] = Array.from(
+  const rawRoles = [
+    session?.user?.role,
+    ...(session?.user?.roles ?? []),
+  ]
+
+  const userRoles = Array.from(
     new Set(
-      [
-        session?.user?.role,
-        ...(session?.user?.roles ?? []),
-      ].filter((role): role is string => typeof role === 'string')
+      rawRoles.filter(
+        (role) => typeof role === 'string'
+      )
     )
-  )
+  ) as string[]
 
   const hasCreatorAccess = userRoles.some((role) =>
     creatorRoles.includes(role)
