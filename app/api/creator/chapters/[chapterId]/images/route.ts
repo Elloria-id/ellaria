@@ -43,12 +43,11 @@ async function getAccess(userId: string, chapterId: string) {
     ])
   )
 
-  const canCreate = roles.some((role) =>
-    [
-      Role.CREATOR,
-      Role.ADMIN,
-      Role.FOUNDER,
-    ].includes(role)
+  const canCreate = roles.some(
+    (role) =>
+      role === Role.CREATOR ||
+      role === Role.ADMIN ||
+      role === Role.FOUNDER
   )
 
   if (!canCreate) {
@@ -71,17 +70,13 @@ async function getAccess(userId: string, chapterId: string) {
     return { allowed: false, chapter: null }
   }
 
-  const canManageAll = roles.some((role) =>
-    [
-      Role.ADMIN,
-      Role.FOUNDER,
-    ].includes(role)
+  const canManageAll = roles.some(
+    (role) =>
+      role === Role.ADMIN ||
+      role === Role.FOUNDER
   )
 
-  if (
-    !canManageAll &&
-    chapter.series.ownerId !== userId
-  ) {
+  if (!canManageAll && chapter.series.ownerId !== userId) {
     return { allowed: false, chapter: null }
   }
 
@@ -275,11 +270,9 @@ export async function DELETE(
       )
     }
 
-    const schema = z.object({
+    const validated = z.object({
       imageId: z.string().min(1),
-    })
-
-    const validated = schema.safeParse(body)
+    }).safeParse(body)
 
     if (!validated.success) {
       return NextResponse.json(
