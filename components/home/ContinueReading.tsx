@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { ArrowRight } from 'lucide-react'
 
 type HistoryItem = {
   id: string
@@ -20,74 +21,95 @@ type HistoryItem = {
 
 export default function ContinueReading() {
   const [items, setItems] = useState<HistoryItem[]>([])
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
-    fetch('/api/history?limit=10')
-      .then((res) => {
-        if (!res.ok) return null
-        return res.json()
-      })
-      .then((data) => {
-        if (data?.success) {
+    const controller = new AbortController()
+
+    async function loadHistory() {
+      try {
+        const res = await fetch('/api/history?limit=10', {
+          signal: controller.signal,
+        })
+
+        if (!res.ok) return
+
+        const data = await res.json()
+
+        if (data?.success && Array.isArray(data.data)) {
           setItems(data.data)
         }
-      })
-      .catch((error) => {
-        console.error('Gagal memuat riwayat:', error)
-      })
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.name !== 'AbortError'
+        ) {
+          console.error('Gagal memuat riwayat:', error)
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoaded(true)
+        }
+      }
+    }
+
+    loadHistory()
+
+    return () => controller.abort()
   }, [])
 
-  if (items.length === 0) return null
+  if (!loaded || items.length === 0) return null
 
   return (
-    <section className="relative overflow-hidden px-4 py-7">
-      <div className="pointer-events-none absolute -left-16 top-10 h-40 w-40 rounded-full bg-violet-600/10 blur-3xl" />
-
-      <div className="relative mx-auto max-w-7xl">
-        <div className="mb-5 flex items-end justify-between">
+    <section className="px-3 py-4 sm:px-4 sm:py-5">
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-3 flex items-center justify-between gap-3">
           <div>
-            <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.25em] text-violet-300/70">
+            <p className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-sky-200/75">
               Pick up where you left off
             </p>
-            <h2 className="text-xl font-bold text-white">
+            <h2 className="text-base font-bold text-white sm:text-lg">
               Continue Reading
             </h2>
           </div>
 
           <Link
             href="/history"
-            className="rounded-full border border-violet-300/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-violet-200 backdrop-blur-xl transition hover:bg-violet-400/10"
+            className="liquid-glass inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-semibold text-white/85 transition hover:bg-sky-200/15"
           >
-            Lihat semua →
+            Lihat Semua <ArrowRight size={12} />
           </Link>
         </div>
 
-        <div className="flex gap-4 overflow-x-auto pb-3">
+        <div className="-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-3 scrollbar-hide sm:-mx-4 sm:gap-4 sm:px-4">
           {items.map((item) => (
             <Link
               key={item.id}
               href={`/reader/${item.series.slug}/${item.chapterId}`}
-              className="group w-32 shrink-0"
+              className="group w-[120px] shrink-0 snap-start sm:w-[140px]"
             >
-              <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-violet-300/15 bg-white/[0.04] shadow-lg transition duration-300 group-hover:-translate-y-1 group-hover:border-violet-300/40">
+              <div className="liquid-glass relative aspect-[2/3] overflow-hidden rounded-2xl border border-sky-100/10">
                 {item.series.cover ? (
                   <img
                     src={item.series.cover}
                     alt={item.series.title}
-                    className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                    loading="lazy"
+                    className="h-full w-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-xs text-white/30">
-                    No Cover
+                  <div className="flex h-full items-center justify-center text-[10px] text-white/40">
+                    Cover belum tersedia
                   </div>
                 )}
 
-                <span className="absolute bottom-2 left-2 rounded-full border border-white/15 bg-black/50 px-2 py-1 text-[9px] font-medium text-violet-100 backdrop-blur-md">
+                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+
+                <span className="absolute bottom-2 left-2 rounded-lg border border-white/15 bg-slate-950/60 px-2 py-1 text-[9px] font-medium text-sky-100 backdrop-blur-xl">
                   Chapter {item.chapter.chapterNumber}
                 </span>
               </div>
 
-              <p className="mt-2 line-clamp-2 text-xs font-semibold text-white/85 group-hover:text-violet-200">
+              <p className="mt-2 line-clamp-2 text-[11px] font-semibold text-white/85 transition group-hover:text-sky-200 sm:text-xs">
                 {item.series.title}
               </p>
             </Link>
@@ -97,3 +119,4 @@ export default function ContinueReading() {
     </section>
   )
 }
+      
