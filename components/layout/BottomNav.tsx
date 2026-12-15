@@ -3,77 +3,77 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useSession } from 'next-auth/react'
 import {
   Home,
   Compass,
   Plus,
-  ShoppingBag,
   MessageCircle,
   User,
 } from 'lucide-react'
+import { ROUTES } from '@/lib/routes'
 
-const creatorRoles = [
-  'CREATOR',
-  'TRANSLATOR',
-  'FOUNDER',
-  'ADMIN',
+const navItems = [
+  {
+    label: 'Home',
+    href: ROUTES.home,
+    icon: Home,
+  },
+  {
+    label: 'Discover',
+    href: ROUTES.discover,
+    icon: Compass,
+  },
+  {
+    label: 'Create',
+    href: ROUTES.create,
+    icon: Plus,
+  },
+  {
+    label: 'Chat',
+    href: ROUTES.legacyChat,
+    icon: MessageCircle,
+  },
+  {
+    label: 'Profile',
+    href: ROUTES.profile,
+    icon: User,
+  },
 ]
 
 export function BottomNav() {
   const pathname = usePathname()
-  const { data: session } = useSession()
 
-  const rawRoles = [
-    session?.user?.role,
-    ...(session?.user?.roles ?? []),
+  const isActive = (href: string) => {
+    if (href === ROUTES.home) {
+      return pathname === ROUTES.home
+    }
+
+    if (href === ROUTES.legacyChat) {
+      return (
+        pathname === ROUTES.legacyChat ||
+        pathname.startsWith(`${ROUTES.legacyChat}/`) ||
+        pathname === ROUTES.chat ||
+        pathname.startsWith(`${ROUTES.chat}/`)
+      )
+    }
+
+    return (
+      pathname === href ||
+      pathname.startsWith(`${href}/`)
+    )
+  }
+
+  const hiddenRoutes = [
+    '/reader/',
+    '/login',
+    '/register',
   ]
 
-  const userRoles = Array.from(
-    new Set(
-      rawRoles.filter(
-        (role) => typeof role === 'string'
-      )
-    )
-  ) as string[]
-
-  const hasCreatorAccess = userRoles.some((role) =>
-    creatorRoles.includes(role)
+  const shouldHide = hiddenRoutes.some((route) =>
+    pathname.startsWith(route)
   )
 
-  const navItems = [
-    {
-      label: 'Home',
-      href: '/',
-      icon: Home,
-    },
-    {
-      label: 'Discover',
-      href: '/discover',
-      icon: Compass,
-    },
-    hasCreatorAccess
-      ? {
-          label: 'Create',
-          href: '/create',
-          icon: Plus,
-        }
-      : {
-          label: 'Shop',
-          href: '/shop',
-          icon: ShoppingBag,
-        },
-    {
-      label: 'Chat',
-      href: '/community/chat',
-      icon: MessageCircle,
-    },
-    {
-      label: 'Profile',
-      href: '/profile',
-      icon: User,
-    },
-  ]
+  if (shouldHide) return null
 
   return (
     <nav
@@ -83,21 +83,12 @@ export function BottomNav() {
       <div className="flex h-[66px] items-center justify-around px-1">
         {navItems.map((item) => {
           const Icon = item.icon
-
-          const active =
-            item.href === '/'
-              ? pathname === '/'
-              : item.href === '/community/chat'
-                ? pathname === item.href ||
-                  pathname.startsWith(`${item.href}/`)
-                : pathname === item.href ||
-                  pathname.startsWith(`${item.href}/`)
-
+          const active = isActive(item.href)
           const isCreate = item.label === 'Create'
 
           return (
             <Link
-              key={item.href}
+              key={item.label}
               href={item.href}
               aria-label={item.label}
               aria-current={active ? 'page' : undefined}
@@ -134,4 +125,4 @@ export function BottomNav() {
     </nav>
   )
 }
-    
+      
