@@ -12,15 +12,31 @@ type MaintenanceData = {
   updatedAt: string | null
 }
 
+const DEFAULT_DATA: MaintenanceData = {
+  enabled: false,
+  message: 'Fitur membaca sedang dalam pemeliharaan.',
+  estimatedEndAt: null,
+  updatedAt: null,
+}
+
+function toLocalDateTime(value: string | null): string {
+  if (!value) return ''
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+
+  const localDate = new Date(
+    date.getTime() - date.getTimezoneOffset() * 60_000
+  )
+
+  return localDate.toISOString().slice(0, 16)
+}
+
 export default function FounderPage() {
-  const [data, setData] = useState<MaintenanceData>({
-    enabled: false,
-    message: 'Fitur membaca sedang dalam pemeliharaan.',
-    estimatedEndAt: null,
-    updatedAt: null,
-  })
+  const [data, setData] = useState<MaintenanceData>(DEFAULT_DATA)
   const [estimatedEnd, setEstimatedEnd] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -36,20 +52,22 @@ export default function FounderPage() {
         const result = await response.json()
 
         if (!response.ok || !result.success) {
-          throw new Error(result.message || 'Tidak dapat mengambil pengaturan.')
+          throw new Error(
+            result.message || 'Tidak dapat mengambil pengaturan.'
+          )
         }
 
         if (!active) return
 
         setData(result.data)
-        setEstimatedEnd(
-          result.data.estimatedEndAt
-            ? new Date(result.data.estimatedEndAt).toISOString().slice(0, 16)
-            : ''
-        )
+        setEstimatedEnd(toLocalDateTime(result.data.estimatedEndAt))
+        setLoaded(true)
+        setError('')
       } catch (err) {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Terjadi kesalahan.')
+          setError(
+            err instanceof Error ? err.message : 'Terjadi kesalahan.'
+          )
         }
       } finally {
         if (active) setLoading(false)
@@ -57,6 +75,7 @@ export default function FounderPage() {
     }
 
     void loadSettings()
+
     return () => {
       active = false
     }
@@ -77,7 +96,10 @@ export default function FounderPage() {
     if (estimatedEnd) {
       const parsedDate = new Date(estimatedEnd)
 
-      if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now()) {
+      if (
+        Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.getTime() <= Date.now()
+      ) {
         setError('Estimasi selesai harus berada di masa mendatang.')
         return
       }
@@ -101,13 +123,19 @@ export default function FounderPage() {
       const result = await response.json()
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Gagal menyimpan pengaturan.')
+        throw new Error(
+          result.message || 'Gagal menyimpan pengaturan.'
+        )
       }
 
       setData(result.data)
+      setEstimatedEnd(toLocalDateTime(result.data.estimatedEndAt))
+      setLoaded(true)
       setNotice(result.message || 'Pengaturan berhasil disimpan.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Terjadi kesalahan.')
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
+      )
     } finally {
       setSaving(false)
     }
@@ -127,15 +155,20 @@ export default function FounderPage() {
     )
   }
 
-  if (error && !data.updatedAt && !notice) {
+  if (!loaded) {
     return (
       <main className="mx-auto min-h-[70vh] max-w-xl px-4 py-10">
         <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
           <h1 className="text-lg font-semibold text-white">
-            Akses Founder diperlukan
+            Pengaturan belum dapat dimuat
           </h1>
-          <p className="mt-2 text-sm text-white/60">{error}</p>
-          <Link href="/admin/dashboard" className="mt-5 inline-flex text-sm text-violet-300">
+          <p role="alert" className="mt-2 text-sm text-white/60">
+            {error || 'Periksa akses Founder atau koneksi layanan.'}
+          </p>
+          <Link
+            href="/admin/dashboard"
+            className="mt-5 inline-flex text-sm text-violet-300"
+          >
             Kembali ke Dashboard
           </Link>
         </section>
@@ -181,11 +214,13 @@ export default function FounderPage() {
               </div>
             </div>
 
-            <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-              data.enabled
-                ? 'bg-amber-300/10 text-amber-200'
-                : 'bg-emerald-300/10 text-emerald-200'
-            }`}>
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                data.enabled
+                  ? 'bg-amber-300/10 text-amber-200'
+                  : 'bg-emerald-300/10 text-emerald-200'
+              }`}
+            >
               {data.enabled ? 'Maintenance aktif' : 'Layanan normal'}
             </span>
           </div>
@@ -233,7 +268,10 @@ export default function FounderPage() {
         </section>
 
         <section className="rounded-2xl border border-white/10 bg-white/[0.035] p-4">
-          <label htmlFor="estimated-end" className="flex items-center gap-2 text-sm font-semibold">
+          <label
+            htmlFor="estimated-end"
+            className="flex items-center gap-2 text-sm font-semibold"
+          >
             <Clock size={16} />
             Estimasi layanan kembali
           </label>
@@ -250,13 +288,19 @@ export default function FounderPage() {
         </section>
 
         {error && (
-          <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300">
+          <p
+            role="alert"
+            className="rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300"
+          >
             {error}
           </p>
         )}
 
         {notice && (
-          <p role="status" className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-3 text-sm text-emerald-200">
+          <p
+            role="status"
+            className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-3 text-sm text-emerald-200"
+          >
             {notice}
           </p>
         )}
