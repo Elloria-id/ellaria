@@ -1,5 +1,5 @@
 
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
 
 import { prisma } from '@/lib/db/prisma'
@@ -7,6 +7,8 @@ import MangaReader from '@/components/reader/MangaReader'
 import NovelReader from '@/components/reader/NovelReader'
 import CommentsSection from '@/components/reader/CommentsSection'
 import { getStorageProvider } from '@/lib/storage/provider'
+import { getReadingMaintenance } from '@/lib/maintenance/reading'
+import { ROUTES } from '@/lib/routes'
 import type { Prisma } from '@prisma/client'
 
 type PageProps = {
@@ -16,8 +18,23 @@ type PageProps = {
   }>
 }
 
+export const dynamic = 'force-dynamic'
+
 export default async function ReaderPage({ params }: PageProps) {
   const { slug, chapterId } = await params
+
+  let maintenanceEnabled = true
+
+  try {
+    const maintenance = await getReadingMaintenance()
+    maintenanceEnabled = maintenance.enabled
+  } catch {
+    redirect(ROUTES.readerMaintenance)
+  }
+
+  if (maintenanceEnabled) {
+    redirect(ROUTES.readerMaintenance)
+  }
 
   const chapter = await prisma.chapter.findFirst({
     where: {
@@ -172,3 +189,4 @@ export default async function ReaderPage({ params }: PageProps) {
     </>
   )
 }
+    
