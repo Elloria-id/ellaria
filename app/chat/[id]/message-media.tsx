@@ -2,7 +2,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loader2, Play } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 
 type MediaItem = {
   id: string
@@ -21,13 +21,11 @@ export default function MessageMedia({
 }: Props) {
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [failed, setFailed] = useState<Record<string, boolean>>({})
-  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     const controller = new AbortController()
 
     async function loadMedia() {
-      setLoading(true)
       setUrls({})
       setFailed({})
 
@@ -71,13 +69,13 @@ export default function MessageMedia({
       }
 
       setUrls(nextUrls)
-      setLoading(false)
     }
 
     if (media.length > 0) {
       void loadMedia()
     } else {
-      setLoading(false)
+      setUrls({})
+      setFailed({})
     }
 
     return () => controller.abort()
