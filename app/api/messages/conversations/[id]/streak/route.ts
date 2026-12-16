@@ -26,9 +26,20 @@ function jsonResponse(
   })
 }
 
+function getValidTimezone(timezone?: string | null) {
+  if (!timezone) return 'Asia/Jakarta'
+
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone })
+    return timezone
+  } catch {
+    return 'Asia/Jakarta'
+  }
+}
+
 function getLocalDate(timezone: string, date: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
+    timeZone: getValidTimezone(timezone),
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -47,6 +58,22 @@ function getLocalDate(timezone: string, date: Date) {
   )
 }
 
+function differenceInDays(first: Date, second: Date) {
+  const firstDay = Date.UTC(
+    first.getUTCFullYear(),
+    first.getUTCMonth(),
+    first.getUTCDate()
+  )
+
+  const secondDay = Date.UTC(
+    second.getUTCFullYear(),
+    second.getUTCMonth(),
+    second.getUTCDate()
+  )
+
+  return Math.round((firstDay - secondDay) / 86400000)
+}
+
 export async function GET(_req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
@@ -61,30 +88,12 @@ export async function GET(_req: Request, { params }: Context) {
     const userId = session.user.id
     const conversationId = params.id
 
-    const participant = await prisma.conversationParticipant.findFirst({
-      where: { conversationId, userId },
-      select: {
-        id: true,
-        user: {
-          select: { timezone: true },
-        },
-      },
-    })
-
-    if (!participant) {
-      return jsonResponse(
-        { success: false, message: 'Akses percakapan ditolak' },
-        403
-      )
-    }
-
-    const others = await prisma.conversationParticipant.findMany({
-      where: {
-        conversationId,
-        userId: { not: userId },
-      },
+    const participants = await prisma.conversationParticipant.findMany({
+      where: { conversationId },
+      orderBy: { joinedAt: 'asc' },
       select: {
         userId: true,
+        joinedAt: true,
         user: {
           select: {
             username: true,
@@ -93,17 +102,33 @@ export async function GET(_req: Request, { params }: Context) {
           },
         },
       },
-      take: 2,
+      take: 3,
     })
 
-    if (others.length !== 1) {
+    if (
+      participants.length !== 2 ||
+      !participants.some((item) => item.userId === userId)
+    ) {
+      return jsonResponse(
+        { success: false, message: 'Akses percakapan ditolak' },
+        403
+      )
+    }
+
+    const currentParticipant = participants.find(
+      (item) => item.userId === userId
+    )
+
+    const other = participants.find(
+      (item) => item.userId !== userId
+    )
+
+    if (!currentParticipant || !other) {
       return jsonResponse(
         { success: false, message: 'Percakapan tidak valid' },
         403
       )
     }
-
-    const other = others[0]
 
     const blocked = await prisma.userBlock.findFirst({
       where: {
@@ -123,6 +148,13 @@ export async function GET(_req: Request, { params }: Context) {
     }
 
     const now = new Date()
+
+    // Harus sama dengan zona waktu acuan di lib/messages/streak.ts.
+    const conversationTimezone = getValidTimezone(
+      participants[0].user.timezone
+    )
+
+    const today = getLocalDate(conversationTimezone, now)
 
     const [streak, days, firstMessage] = await Promise.all([
       prisma.conversationStreak.findUnique({
@@ -148,29 +180,29 @@ export async function GET(_req: Request, { params }: Context) {
       }),
     ])
 
-    const isActive = streak?.isActive ?? false
     const hasStartedChat = Boolean(firstMessage)
 
-    const currentUserDate = getLocalDate(
-      participant.user.timezone || 'Asia/Jakarta',
-      now
-    )
+    const daysSinceLastQualification = streak?.lastQualifiedDate
+      ? differenceInDays(today, streak.lastQualifiedDate)
+      : null
 
-    const otherUserDate = getLocalDate(
-      other.user.timezone || 'Asia/Jakarta',
-      now
-    )
+    const streakStillValid =
+      daysSinceLastQualification !== null &&
+      daysSinceLastQualification >= 0 &&
+      daysSinceLastQualification <= 1
+
+    const isActive = Boolean(streak?.isActive && streakStillValid)
 
     const currentUserHasToday = days.some(
       (day) =>
         day.userId === userId &&
-        day.localDate.getTime() === currentUserDate.getTime()
+        day.localDate.getTime() === today.getTime()
     )
 
     const otherUserHasToday = days.some(
       (day) =>
         day.userId === other.userId &&
-        day.localDate.getTime() === otherUserDate.getTime()
+        day.localDate.getTime() === today.getTime()
     )
 
     let prompt: {
@@ -185,7 +217,10 @@ export async function GET(_req: Request, { params }: Context) {
           other.user.displayName || other.user.username
         } untuk membuat Streak!`,
       }
-    } else if (isActive && (!currentUserHasToday || !otherUserHasToday)) {
+    } else if (
+      isActive &&
+      (!currentUserHasToday || !otherUserHasToday)
+    ) {
       prompt = {
         type: 'KEEP_STREAK',
         message: 'Terus ngobrol hari ini untuk menjaga Streak kalian.',
@@ -195,12 +230,13 @@ export async function GET(_req: Request, { params }: Context) {
     return jsonResponse({
       success: true,
       data: {
-        currentStreak: streak?.currentStreak ?? 0,
+        currentStreak: isActive ? streak?.currentStreak ?? 0 : 0,
         longestStreak: streak?.longestStreak ?? 0,
         isActive,
         lastQualifiedDate: streak?.lastQualifiedDate ?? null,
         hasStartedChat,
         prompt,
+        timezone: conversationTimezone,
         today: {
           currentUserHasSent: currentUserHasToday,
           otherUserHasSent: otherUserHasToday,
