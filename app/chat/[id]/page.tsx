@@ -251,6 +251,7 @@ export default function DirectMessagePage() {
     let cancelled = false
     let channel: any = null
     let realtime: any = null
+    let presenceRefreshVersion = 0
 
     async function connect() {
       try {
@@ -405,18 +406,37 @@ export default function DirectMessagePage() {
           setStreakRefreshKey((key) => key + 1)
         })
 
-        channel.presence.subscribe('enter', (member: any) => {
-          if (member.clientId !== ownId) setOnline(true)
+        const refreshPresence = async () => {
+          const requestVersion = ++presenceRefreshVersion
+
+          try {
+            const members = await channel.presence.get()
+
+            if (
+              cancelled ||
+              requestVersion !== presenceRefreshVersion
+            ) {
+              return
+            }
+
+            setOnline(
+              members.some((member: any) => member.clientId !== ownId)
+            )
+          } catch (cause) {
+            console.error('DM_PRESENCE_REFRESH_ERROR:', cause)
+          }
+        }
+
+        channel.presence.subscribe('enter', () => {
+          void refreshPresence()
         })
 
-        channel.presence.subscribe('leave', (member: any) => {
-          if (member.clientId !== ownId) setOnline(false)
+        channel.presence.subscribe('leave', () => {
+          void refreshPresence()
         })
 
         await channel.presence.enter()
-
-        const members = await channel.presence.get()
-        setOnline(members.some((member: any) => member.clientId !== ownId))
+        await refreshPresence()
       } catch (cause) {
         console.error('DM_REALTIME_CONNECTION_ERROR:', cause)
         if (!cancelled) {
@@ -431,10 +451,13 @@ export default function DirectMessagePage() {
 
     return () => {
       cancelled = true
+      presenceRefreshVersion += 1
+
       if (channel) {
         void channel.presence.leave()
         channel.unsubscribe()
       }
+
       if (realtime) realtime.close()
     }
   }, [conversationId, ownId, status, markRead])
