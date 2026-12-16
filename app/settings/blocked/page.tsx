@@ -11,7 +11,7 @@ import {
   ChevronDown,
   Loader2,
   ShieldCheck,
-  UserRound,
+  UserCircle2,
   UserX,
 } from 'lucide-react'
 
@@ -247,7 +247,7 @@ export default function BlockedUsersPage() {
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-[#C3DCF7]">
-                          <UserRound className="h-5 w-5" />
+                          <UserCircle2 className="h-5 w-5" />
                         </div>
                       )}
                     </div>
