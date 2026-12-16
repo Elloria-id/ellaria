@@ -1,3 +1,4 @@
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getServerSession } from 'next-auth'
@@ -12,9 +13,24 @@ const seriesSchema = z.object({
   description: z.string().optional(),
   author: z.string().optional(),
   artist: z.string().optional(),
-  type: z.enum([SeriesType.MANGA, SeriesType.MANHWA, SeriesType.MANHUA, SeriesType.NOVEL, SeriesType.ONE_SHOT]),
-  status: z.enum([SeriesStatus.ONGOING, SeriesStatus.COMPLETED, SeriesStatus.HIATUS]),
-  label: z.enum([ContentLabel.NORMAL, ContentLabel.ADULT, ContentLabel.GORE, ContentLabel.PREMIUM]),
+  type: z.enum([
+    SeriesType.MANGA,
+    SeriesType.MANHWA,
+    SeriesType.MANHUA,
+    SeriesType.NOVEL,
+    SeriesType.ONE_SHOT,
+  ]),
+  status: z.enum([
+    SeriesStatus.ONGOING,
+    SeriesStatus.COMPLETED,
+    SeriesStatus.HIATUS,
+  ]),
+  label: z.enum([
+    ContentLabel.NORMAL,
+    ContentLabel.ADULT,
+    ContentLabel.GORE,
+    ContentLabel.PREMIUM,
+  ]),
   cover: z.string().optional(),
   is18Plus: z.boolean().default(false),
   isPremium: z.boolean().default(false),
@@ -33,12 +49,15 @@ async function getCurrentUserRoles(userId: string) {
 
   if (!user || user.isBanned) return null
 
-  return Array.from(new Set([user.role, ...user.userRoles.map((item) => item.role)]))
+  return Array.from(
+    new Set([user.role, ...user.userRoles.map((item) => item.role)])
+  )
 }
 
 export async function GET() {
   try {
     const session = await getServerSession(authOptions)
+
     if (!session?.user?.id) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
@@ -47,6 +66,7 @@ export async function GET() {
     }
 
     const roles = await getCurrentUserRoles(session.user.id)
+
     if (!roles) {
       return NextResponse.json(
         { success: false, message: 'Akun tidak ditemukan atau diblokir' },
@@ -84,6 +104,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions)
+
     if (!session?.user?.id) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
@@ -92,6 +113,7 @@ export async function POST(req: Request) {
     }
 
     const roles = await getCurrentUserRoles(session.user.id)
+
     if (!roles) {
       return NextResponse.json(
         { success: false, message: 'Akun tidak ditemukan atau diblokir' },
@@ -109,33 +131,60 @@ export async function POST(req: Request) {
     const body = await req.json()
     const validated = seriesSchema.parse(body)
 
-    const series = await prisma.series.create({
-      data: {
-        title: validated.title,
-        slug: validated.slug,
-        alternativeTitle: validated.alternativeTitle,
-        description: validated.description,
-        author: validated.author,
-        artist: validated.artist,
-        type: validated.type,
-        status: validated.status,
-        label: validated.label,
-        cover: validated.cover,
-        is18Plus: validated.is18Plus,
-        isPremium: validated.isPremium,
-        ownerId: session.user.id,
-        published: false,
-      },
-    })
-
-    if (validated.genres?.length) {
-      await prisma.seriesGenre.createMany({
-        data: validated.genres.map((genreId) => ({
-          seriesId: series.id,
-          genreId,
-        })),
+    const series = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: session.user.id },
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+        },
       })
-    }
+
+      if (!user) {
+        throw new Error('USER_NOT_FOUND')
+      }
+
+      const creatorProfile = await tx.creatorProfile.upsert({
+        where: { userId: user.id },
+        update: {},
+        create: {
+          userId: user.id,
+          displayName: user.displayName || user.username,
+        },
+      })
+
+      const createdSeries = await tx.series.create({
+        data: {
+          title: validated.title,
+          slug: validated.slug,
+          alternativeTitle: validated.alternativeTitle,
+          description: validated.description,
+          author: validated.author,
+          artist: validated.artist,
+          type: validated.type,
+          status: validated.status,
+          label: validated.label,
+          cover: validated.cover,
+          is18Plus: validated.is18Plus,
+          isPremium: validated.isPremium,
+          ownerId: user.id,
+          creatorId: creatorProfile.id,
+          published: false,
+        },
+      })
+
+      if (validated.genres?.length) {
+        await tx.seriesGenre.createMany({
+          data: validated.genres.map((genreId) => ({
+            seriesId: createdSeries.id,
+            genreId,
+          })),
+        })
+      }
+
+      return createdSeries
+    })
 
     return NextResponse.json({ success: true, data: series })
   } catch (error) {
@@ -145,9 +194,32 @@ export async function POST(req: Request) {
         { status: 400 }
       )
     }
+
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'P2002'
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Slug series sudah digunakan' },
+        { status: 409 }
+      )
+    }
+
+    if (error instanceof Error && error.message === 'USER_NOT_FOUND') {
+      return NextResponse.json(
+        { success: false, message: 'Akun tidak ditemukan' },
+        { status: 404 }
+      )
+    }
+
+    console.error('CREATOR_SERIES_CREATE_ERROR:', error)
+
     return NextResponse.json(
-      { success: false, message: 'Internal server error' },
+      { success: false, message: 'Gagal membuat series' },
       { status: 500 }
     )
   }
 }
+    
