@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
+import CreatorRevenueSchemePanel from './CreatorRevenueSchemePanel'
 import {
   BookOpen,
   Plus,
@@ -391,6 +392,8 @@ export default function CreatePage() {
               </div>
             </section>
 
+            <CreatorRevenueSchemePanel />
+
             <section className="mb-8">
               <div className="mb-4 flex items-center justify-between">
                 <div>
@@ -747,3 +750,4 @@ export default function CreatePage() {
     </main>
   )
 }
+    
