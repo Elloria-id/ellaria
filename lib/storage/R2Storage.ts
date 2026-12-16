@@ -30,6 +30,13 @@ function storageRoute(key: string): string {
     .join('/')}`
 }
 
+function mustUseProtectedRoute(key: string): boolean {
+  return (
+    key.startsWith('proofs/') ||
+    key.startsWith('chapters/')
+  )
+}
+
 export class R2StorageProvider implements StorageProvider {
   private client: S3Client
   private bucket: string
@@ -73,7 +80,7 @@ export class R2StorageProvider implements StorageProvider {
       })
     )
 
-    if (safeKey.startsWith('proofs/')) {
+    if (mustUseProtectedRoute(safeKey)) {
       return storageRoute(safeKey)
     }
 
@@ -88,7 +95,7 @@ export class R2StorageProvider implements StorageProvider {
   ): Promise<string> {
     const safeKey = validateKey(key)
 
-    if (safeKey.startsWith('proofs/')) {
+    if (mustUseProtectedRoute(safeKey)) {
       return storageRoute(safeKey)
     }
 
