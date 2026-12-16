@@ -4,18 +4,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
-import Ably from 'ably'
+import {
+  BaseRealtime,
+  FetchRequest,
+  WebSocketTransport,
+} from 'ably/modular'
 import {
   ArrowLeft,
   Check,
-  CheckCheck,
   Flame,
   Loader2,
   MoreVertical,
   Phone,
   Plus,
   Send,
-  Smile,
   Video,
 } from 'lucide-react'
 
@@ -84,17 +86,15 @@ export default function DirectMessagePage() {
   const [messages, setMessages] = useState<Message[]>([])
   const [content, setContent] = useState('')
   const [replyTo, setReplyTo] = useState<Message | null>(null)
-  const [editingId, setEditingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [typing, setTyping] = useState(false)
   const [online, setOnline] = useState(false)
   const [error, setError] = useState('')
-  const [menuMessage, setMenuMessage] = useState<string | null>(null)
 
   const bottomRef = useRef<HTMLDivElement>(null)
-  const channelRef = useRef<Ably.RealtimeChannel | null>(null)
-  const realtimeRef = useRef<Ably.Realtime | null>(null)
+  const channelRef = useRef<any>(null)
+  const realtimeRef = useRef<any>(null)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -198,13 +198,17 @@ export default function DirectMessagePage() {
     if (!conversationId || !ownId || status !== 'authenticated') return
 
     let cancelled = false
-    let channel: Ably.RealtimeChannel | null = null
-    let realtime: Ably.Realtime | null = null
+    let channel: any = null
+    let realtime: any = null
 
     async function connect() {
       try {
-        realtime = new Ably.Realtime({
-          authCallback: async (_tokenParams, callback) => {
+        realtime = new BaseRealtime({
+          plugins: {
+            WebSocketTransport,
+            FetchRequest,
+          },
+          authCallback: async (_tokenParams: any, callback: any) => {
             try {
               const response = await fetch('/api/realtime/token', {
                 method: 'POST',
@@ -242,7 +246,7 @@ export default function DirectMessagePage() {
         )
         channelRef.current = channel
 
-        channel.subscribe('message:new', (event) => {
+        channel.subscribe('message:new', (event: any) => {
           const incoming = event.data?.message as Message | undefined
           if (!incoming?.id) return
 
@@ -258,7 +262,7 @@ export default function DirectMessagePage() {
           }
         })
 
-        channel.subscribe('message:updated', (event) => {
+        channel.subscribe('message:updated', (event: any) => {
           const payload = event.data
           const updated = payload?.message as Message | undefined
           if (!updated?.id) return
@@ -283,7 +287,7 @@ export default function DirectMessagePage() {
           )
         })
 
-        channel.subscribe('message:reaction', (event) => {
+        channel.subscribe('message:reaction', (event: any) => {
           const { action, reaction } = event.data || {}
           if (!reaction?.messageId) return
 
@@ -315,18 +319,13 @@ export default function DirectMessagePage() {
           )
         })
 
-        channel.subscribe('typing:update', (event) => {
+        channel.subscribe('typing:update', (event: any) => {
           const payload = event.data
           if (payload?.userId === ownId) return
           setTyping(Boolean(payload?.isTyping))
         })
 
-        channel.subscribe('message:read', (event) => {
-          if (event.data?.userId !== ownId) return
-          setMessages((current) => [...current])
-        })
-
-        channel.subscribe('streak:updated', (event) => {
+        channel.subscribe('streak:updated', (event: any) => {
           if (event.data?.streak) {
             setConversation((current) =>
               current
@@ -339,18 +338,18 @@ export default function DirectMessagePage() {
           }
         })
 
-        channel.presence.subscribe('enter', (member) => {
+        channel.presence.subscribe('enter', (member: any) => {
           if (member.clientId !== ownId) setOnline(true)
         })
 
-        channel.presence.subscribe('leave', (member) => {
+        channel.presence.subscribe('leave', (member: any) => {
           if (member.clientId !== ownId) setOnline(false)
         })
 
         await channel.presence.enter()
 
         const members = await channel.presence.get()
-        setOnline(members.some((member) => member.clientId !== ownId))
+        setOnline(members.some((member: any) => member.clientId !== ownId))
       } catch (cause) {
         console.error('DM_REALTIME_CONNECTION_ERROR:', cause)
       }
@@ -575,7 +574,6 @@ export default function DirectMessagePage() {
             : item
         )
       )
-      setMenuMessage(null)
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : 'Pesan gagal dihapus.'
@@ -791,10 +789,7 @@ export default function DirectMessagePage() {
                       <div className={`mt-1 flex flex-wrap items-center gap-2 text-[10px] text-white/35 ${own ? 'justify-end' : ''}`}>
                         <button
                           type="button"
-                          onClick={() => {
-                            setReplyTo(message)
-                            setEditingId(null)
-                          }}
+                          onClick={() => setReplyTo(message)}
                           className="hover:text-sky-200"
                         >
                           Balas
