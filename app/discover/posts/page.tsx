@@ -13,9 +13,9 @@ import {
   Compass,
   Users,
   TrendingUp,
-  Share2,
   Gift,
 } from 'lucide-react'
+import ShareButton from './share-button'
 
 type Post = {
   id: string
@@ -170,26 +170,6 @@ export default function PostsPage() {
     }
   }
 
-  async function sharePost(post: Post) {
-    const url = `${window.location.origin}/discover/posts/${post.id}`
-
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `Postingan ${post.user.displayName || post.user.username}`,
-          text: post.content || 'Lihat postingan di Ellaria',
-          url,
-        })
-      } else {
-        await navigator.clipboard.writeText(url)
-        setError('Link postingan berhasil disalin.')
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return
-      setError('Tidak dapat membagikan postingan.')
-    }
-  }
-
   return (
     <main className="min-h-screen bg-[#192838] px-3 pb-28 pt-24 text-[#F5F7FB] sm:px-6">
       <div className="mx-auto max-w-2xl">
@@ -197,7 +177,7 @@ export default function PostsPage() {
           <div className="min-w-0">
             <Link
               href="/discover"
-              className="mb-2 inline-flex items-center gap-1.5 text-xs text-sky-200/75 transition hover:text-sky-200"
+              className="mb-2 inline-flex items-center gap-1.5 text-xs text-[#A8C9EE]/75 transition hover:text-[#A8C9EE]"
             >
               <Compass size={13} />
               Discover
@@ -221,7 +201,7 @@ export default function PostsPage() {
           </Link>
         </header>
 
-        <section className="mb-5 rounded-2xl border border-sky-100/10 bg-[#22364B]/80 p-1.5">
+        <section className="mb-5 rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/80 p-1.5">
           <nav className="grid grid-cols-3 gap-1">
             {tabs.map((tab) => {
               const Icon = tab.icon
@@ -235,7 +215,7 @@ export default function PostsPage() {
                   aria-pressed={active}
                   className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold transition ${
                     active
-                      ? 'border border-sky-200/20 bg-sky-200/15 text-sky-200'
+                      ? 'border border-[#A8C9EE]/20 bg-[#A8C9EE]/15 text-[#A8C9EE]'
                       : 'text-white/50 hover:bg-white/[0.045] hover:text-white/80'
                   }`}
                 >
@@ -265,7 +245,7 @@ export default function PostsPage() {
             {[1, 2, 3].map((item) => (
               <div
                 key={item}
-                className="rounded-2xl border border-sky-100/10 bg-[#22364B] p-4"
+                className="rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B] p-4"
               >
                 <div className="flex items-center gap-3">
                   <div className="h-10 w-10 rounded-full bg-white/[0.07]" />
@@ -281,9 +261,9 @@ export default function PostsPage() {
             ))}
           </div>
         ) : posts.length === 0 ? (
-          <div className="rounded-2xl border border-sky-100/10 bg-[#22364B]/80 px-5 py-16 text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-sky-200/10 bg-sky-200/[0.07]">
-              <ImageIcon size={25} className="text-sky-200/70" />
+          <div className="rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/80 px-5 py-16 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#A8C9EE]/10 bg-[#A8C9EE]/[0.07]">
+              <ImageIcon size={25} className="text-[#A8C9EE]/70" />
             </div>
 
             <h2 className="font-semibold">
@@ -311,7 +291,7 @@ export default function PostsPage() {
               return (
                 <article
                   key={post.id}
-                  className="overflow-hidden rounded-2xl border border-sky-100/10 bg-[#22364B]/95 shadow-[0_8px_25px_rgba(0,0,0,0.12)]"
+                  className="overflow-hidden rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/95 shadow-[0_8px_25px_rgba(0,0,0,0.12)]"
                 >
                   <div className="flex items-center gap-3 p-4">
                     <Link
@@ -327,7 +307,7 @@ export default function PostsPage() {
                           className="h-10 w-10 rounded-full border border-white/10 object-cover"
                         />
                       ) : (
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/10 bg-sky-200/[0.09] font-semibold text-sky-200">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#A8C9EE]/10 bg-[#A8C9EE]/[0.09] font-semibold text-[#A8C9EE]">
                           {(post.user.displayName || post.user.username)
                             .charAt(0)
                             .toUpperCase()}
@@ -338,7 +318,7 @@ export default function PostsPage() {
                     <div className="min-w-0 flex-1">
                       <Link
                         href={`/profile/${post.user.username}`}
-                        className="block truncate text-sm font-semibold transition hover:text-sky-200"
+                        className="block truncate text-sm font-semibold transition hover:text-[#A8C9EE]"
                       >
                         {post.user.displayName || post.user.username}
                       </Link>
@@ -353,14 +333,14 @@ export default function PostsPage() {
                   </div>
 
                   {isGiveaway && (
-                    <div className="mx-4 mb-4 flex items-center justify-between gap-3 rounded-xl border border-sky-200/15 bg-sky-200/[0.055] p-3">
+                    <div className="mx-4 mb-4 flex items-center justify-between gap-3 rounded-xl border border-[#A8C9EE]/15 bg-[#A8C9EE]/[0.055] p-3">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-200/[0.1] text-sky-200">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#A8C9EE]/[0.1] text-[#A8C9EE]">
                           <Gift size={18} />
                         </div>
 
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-sky-200">
+                          <p className="text-xs font-semibold text-[#A8C9EE]">
                             Sharing Giveaway
                           </p>
                           <p className="mt-0.5 text-[10px] text-white/50">
@@ -371,7 +351,7 @@ export default function PostsPage() {
 
                       <Link
                         href="/discover/sharing"
-                        className="shrink-0 rounded-lg border border-sky-200/15 bg-sky-200/[0.08] px-2.5 py-2 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-200/[0.14]"
+                        className="shrink-0 rounded-lg border border-[#A8C9EE]/15 bg-[#A8C9EE]/[0.08] px-2.5 py-2 text-[10px] font-semibold text-[#A8C9EE] transition hover:bg-[#A8C9EE]/[0.14]"
                       >
                         Lihat
                       </Link>
@@ -429,20 +409,16 @@ export default function PostsPage() {
 
                     <Link
                       href={`/discover/posts/${post.id}`}
-                      className="flex items-center gap-2 text-xs text-white/60 transition hover:text-sky-200"
+                      className="flex items-center gap-2 text-xs text-white/60 transition hover:text-[#A8C9EE]"
                     >
                       <MessageCircle size={18} />
                       {post._count.comments}
                     </Link>
 
-                    <button
-                      type="button"
-                      onClick={() => sharePost(post)}
-                      className="flex items-center gap-2 text-xs text-white/60 transition hover:text-sky-200"
-                    >
-                      <Share2 size={17} />
-                      Bagikan
-                    </button>
+                    <ShareButton
+                      postId={post.id}
+                      postContent={post.content}
+                    />
 
                     <button
                       type="button"
@@ -453,8 +429,8 @@ export default function PostsPage() {
                       aria-label={post.isBookmarked ? 'Hapus bookmark' : 'Simpan postingan'}
                       className={`ml-auto transition disabled:opacity-40 ${
                         post.isBookmarked
-                          ? 'text-sky-300'
-                          : 'text-white/60 hover:text-sky-200'
+                          ? 'text-[#A8C9EE]'
+                          : 'text-white/60 hover:text-[#A8C9EE]'
                       }`}
                     >
                       <Bookmark
@@ -473,7 +449,7 @@ export default function PostsPage() {
           <button
             type="button"
             onClick={loadPosts}
-            className="mx-auto mt-6 flex items-center gap-2 rounded-xl border border-sky-100/10 bg-[#22364B]/80 px-4 py-2.5 text-xs font-medium text-white/60 transition hover:border-sky-200/20 hover:text-sky-200"
+            className="mx-auto mt-6 flex items-center gap-2 rounded-xl border border-[#A8C9EE]/10 bg-[#22364B]/80 px-4 py-2.5 text-xs font-medium text-white/60 transition hover:border-[#A8C9EE]/20 hover:text-[#A8C9EE]"
           >
             <RefreshCw size={14} />
             Muat ulang
@@ -483,4 +459,4 @@ export default function PostsPage() {
     </main>
   )
 }
-      
+    
