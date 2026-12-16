@@ -20,6 +20,11 @@ import {
   AlertCircle,
   CheckCircle2,
   PenLine,
+  Coins,
+  Wallet,
+  Clock3,
+  RotateCcw,
+  ShoppingBag,
 } from 'lucide-react'
 
 type Series = {
@@ -41,10 +46,37 @@ type CreatorStats = {
   chapterCount: number
   totalViews: number
   totalBookmarks: number
+  earnings: {
+    totalTransactions: number
+    totalSalesCoins: number
+    totalCreatorCoins: number
+    availableCreatorCoins: number
+    pendingCreatorCoins: number
+    reversedCreatorCoins: number
+  }
+}
+
+const emptyStats: CreatorStats = {
+  seriesCount: 0,
+  chapterCount: 0,
+  totalViews: 0,
+  totalBookmarks: 0,
+  earnings: {
+    totalTransactions: 0,
+    totalSalesCoins: 0,
+    totalCreatorCoins: 0,
+    availableCreatorCoins: 0,
+    pendingCreatorCoins: 0,
+    reversedCreatorCoins: 0,
+  },
 }
 
 const creatorRoles = ['CREATOR', 'ADMIN', 'FOUNDER']
 const translatorRoles = ['TRANSLATOR', 'ADMIN', 'FOUNDER']
+
+function formatNumber(value: number) {
+  return Number(value || 0).toLocaleString('id-ID')
+}
 
 export default function CreatePage() {
   const { data: session, status } = useSession()
@@ -75,12 +107,7 @@ export default function CreatePage() {
   )
 
   const [series, setSeries] = useState<Series[]>([])
-  const [stats, setStats] = useState<CreatorStats>({
-    seriesCount: 0,
-    chapterCount: 0,
-    totalViews: 0,
-    totalBookmarks: 0,
-  })
+  const [stats, setStats] = useState<CreatorStats>(emptyStats)
 
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -124,7 +151,14 @@ export default function CreatePage() {
       setSeries(seriesResult.data ?? [])
 
       if (statsResponse.ok && statsResult.success) {
-        setStats(statsResult.data)
+        setStats({
+          ...emptyStats,
+          ...statsResult.data,
+          earnings: {
+            ...emptyStats.earnings,
+            ...(statsResult.data.earnings ?? {}),
+          },
+        })
       }
     } catch (err) {
       setError(
@@ -288,6 +322,33 @@ export default function CreatePage() {
     )
   }
 
+  const earningCards = [
+    {
+      label: 'Total Creator Coin',
+      value: stats.earnings.totalCreatorCoins,
+      icon: Coins,
+      description: 'Akumulasi bagian Creator',
+    },
+    {
+      label: 'Coin Tersedia',
+      value: stats.earnings.availableCreatorCoins,
+      icon: Wallet,
+      description: 'Saldo berstatus tersedia',
+    },
+    {
+      label: 'Coin Tertunda',
+      value: stats.earnings.pendingCreatorCoins,
+      icon: Clock3,
+      description: 'Belum masuk saldo tersedia',
+    },
+    {
+      label: 'Total Transaksi',
+      value: stats.earnings.totalTransactions,
+      icon: ShoppingBag,
+      description: 'Transaksi chapter berbayar',
+    },
+  ]
+
   return (
     <main className="min-h-screen bg-[#192838] px-4 pb-28 pt-7 text-white md:pb-12">
       <div className="mx-auto max-w-6xl">
@@ -384,12 +445,83 @@ export default function CreatePage() {
                         <Icon size={17} className="text-sky-200/80" />
                       </div>
                       <p className="mt-3 text-2xl font-bold">
-                        {item.value.toLocaleString('id-ID')}
+                        {formatNumber(item.value)}
                       </p>
                     </div>
                   )
                 })}
               </div>
+            </section>
+
+            <section className="mb-8">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold">Pendapatan Creator</h2>
+                  <p className="mt-1 text-xs text-white/45">
+                    Ringkasan hasil transaksi chapter premium.
+                  </p>
+                </div>
+                <Coins size={21} className="text-sky-200" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                {earningCards.map((item) => {
+                  const Icon = item.icon
+
+                  return (
+                    <div
+                      key={item.label}
+                      className="rounded-2xl border border-sky-200/10 bg-[#101d2b]/80 p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-white/55">
+                          {item.label}
+                        </span>
+                        <Icon size={17} className="shrink-0 text-sky-200/80" />
+                      </div>
+                      <p className="mt-3 text-2xl font-bold">
+                        {formatNumber(item.value)}
+                      </p>
+                      <p className="mt-1 text-[11px] text-white/35">
+                        {item.description}
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/10 bg-[#101d2b]/60 p-4">
+                  <div className="flex items-center gap-2 text-xs text-white/50">
+                    <ShoppingBag size={15} />
+                    Total penjualan
+                  </div>
+                  <p className="mt-2 text-lg font-semibold">
+                    {formatNumber(stats.earnings.totalSalesCoins)} Coin
+                  </p>
+                  <p className="mt-1 text-[11px] text-white/35">
+                    Total Coin yang dibelanjakan pembaca.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-[#101d2b]/60 p-4">
+                  <div className="flex items-center gap-2 text-xs text-white/50">
+                    <RotateCcw size={15} />
+                    Coin dibalikkan
+                  </div>
+                  <p className="mt-2 text-lg font-semibold">
+                    {formatNumber(stats.earnings.reversedCreatorCoins)} Coin
+                  </p>
+                  <p className="mt-1 text-[11px] text-white/35">
+                    Bagian Creator dari transaksi yang dibalikkan.
+                  </p>
+                </div>
+              </div>
+
+              <p className="mt-3 rounded-xl border border-sky-200/10 bg-sky-200/[0.05] p-3 text-xs leading-5 text-white/50">
+                Creator Coin merupakan saldo virtual di Ellaria,
+                bukan uang tunai atau bukti bahwa penarikan dana sudah tersedia.
+              </p>
             </section>
 
             <CreatorRevenueSchemePanel />
