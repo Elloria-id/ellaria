@@ -27,6 +27,7 @@ const creatorRevenuePolicySchema = z.object({
   }
 
   const keys = policy.schemes.map((scheme) => scheme.key)
+
   if (new Set(keys).size !== keys.length) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -58,14 +59,18 @@ const settingsSchema = z.object({
 
 async function getCurrentUser() {
   const session = await getServerSession(authOptions)
+
   if (!session?.user?.id) return null
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: {
+      id: true,
       role: true,
       isBanned: true,
-      userRoles: { select: { role: true } },
+      userRoles: {
+        select: { role: true },
+      },
     },
   })
 
@@ -77,17 +82,10 @@ async function getCurrentUser() {
   ])
 
   return {
+    userId: user.id,
     isAdmin: roles.has(Role.ADMIN) || roles.has(Role.FOUNDER),
     isFounder: roles.has(Role.FOUNDER),
   }
-}
-
-async function saveSetting(key: string, value: Prisma.InputJsonValue) {
-  return prisma.siteSetting.upsert({
-    where: { key },
-    create: { key, value },
-    update: { value },
-  })
 }
 
 export async function GET() {
@@ -124,10 +122,9 @@ export async function GET() {
         siteName: values.get('site_name') ?? 'Ellaria エル',
         waitSeconds: values.get('wait_seconds') ?? 6,
         coinPrice: values.get('coin_price') ?? 1,
-        creatorRevenuePolicy:
-          access.isFounder
-            ? values.get('creator_revenue_policy') ?? null
-            : undefined,
+        creatorRevenuePolicy: access.isFounder
+          ? values.get('creator_revenue_policy') ?? null
+          : undefined,
       },
     })
   } catch (error) {
@@ -166,7 +163,7 @@ export async function POST(req: Request) {
 
     const data = parsed.data
 
-    if (data.creatorRevenuePolicy && !access.isFounder) {
+    if (data.creatorRevenuePolicy !== undefined && !access.isFounder) {
       return NextResponse.json(
         {
           success: false,
@@ -176,33 +173,63 @@ export async function POST(req: Request) {
       )
     }
 
+    const forwardedFor = req.headers.get('x-forwarded-for')
+    const ipAddress = forwardedFor?.split(',')[0]?.trim() || null
+    const userAgent = req.headers.get('user-agent') || null
+
     await prisma.$transaction(async (tx) => {
       if (data.siteName !== undefined) {
         await tx.siteSetting.upsert({
           where: { key: 'site_name' },
-          create: { key: 'site_name', value: data.siteName },
-          update: { value: data.siteName },
+          create: {
+            key: 'site_name',
+            value: data.siteName,
+          },
+          update: {
+            value: data.siteName,
+          },
         })
       }
 
       if (data.waitSeconds !== undefined) {
         await tx.siteSetting.upsert({
           where: { key: 'wait_seconds' },
-          create: { key: 'wait_seconds', value: data.waitSeconds },
-          update: { value: data.waitSeconds },
+          create: {
+            key: 'wait_seconds',
+            value: data.waitSeconds,
+          },
+          update: {
+            value: data.waitSeconds,
+          },
         })
       }
 
       if (data.coinPrice !== undefined) {
         await tx.siteSetting.upsert({
           where: { key: 'coin_price' },
-          create: { key: 'coin_price', value: data.coinPrice },
-          update: { value: data.coinPrice },
+          create: {
+            key: 'coin_price',
+            value: data.coinPrice,
+          },
+          update: {
+            value: data.coinPrice,
+          },
         })
       }
 
       if (data.creatorRevenuePolicy !== undefined) {
-        await tx.siteSetting.upsert({
+        const existing = await tx.siteSetting.findUnique({
+          where: { key: 'creator_revenue_policy' },
+          select: { id: true, value: true },
+        })
+
+        const previousPolicy = existing?.value ?? null
+
+        const changed =
+          JSON.stringify(previousPolicy) !==
+          JSON.stringify(data.creatorRevenuePolicy)
+
+        const savedPolicy = await tx.siteSetting.upsert({
           where: { key: 'creator_revenue_policy' },
           create: {
             key: 'creator_revenue_policy',
@@ -212,6 +239,27 @@ export async function POST(req: Request) {
             value: data.creatorRevenuePolicy as Prisma.InputJsonValue,
           },
         })
+
+        if (changed) {
+          const details = JSON.parse(
+            JSON.stringify({
+              previous: previousPolicy,
+              next: data.creatorRevenuePolicy,
+            })
+          ) as Prisma.InputJsonValue
+
+          await tx.auditLog.create({
+            data: {
+              userId: access.userId,
+              action: 'CREATOR_REVENUE_POLICY_UPDATED',
+              targetId: savedPolicy.id,
+              targetType: 'SiteSetting',
+              details,
+              ipAddress,
+              userAgent,
+            },
+          })
+        }
       }
     })
 
