@@ -27,6 +27,106 @@ function jsonResponse(
   })
 }
 
+async function getConversationAccess(
+  conversationId: string,
+  userId: string
+) {
+  const participants = await prisma.conversationParticipant.findMany({
+    where: { conversationId },
+    select: {
+      id: true,
+      userId: true,
+      lastReadAt: true,
+    },
+    take: 3,
+  })
+
+  if (participants.length !== 2) return null
+
+  const ownParticipant = participants.find(
+    (participant) => participant.userId === userId
+  )
+
+  const otherParticipant = participants.find(
+    (participant) => participant.userId !== userId
+  )
+
+  if (!ownParticipant || !otherParticipant) return null
+
+  const blocked = await prisma.userBlock.findFirst({
+    where: {
+      OR: [
+        {
+          blockerId: userId,
+          blockedId: otherParticipant.userId,
+        },
+        {
+          blockerId: otherParticipant.userId,
+          blockedId: userId,
+        },
+      ],
+    },
+    select: { id: true },
+  })
+
+  if (blocked) return null
+
+  return {
+    ownParticipant,
+    otherParticipant,
+  }
+}
+
+export async function GET(_req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return jsonResponse(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        401
+      )
+    }
+
+    const conversationId = params.id
+
+    if (!conversationId) {
+      return jsonResponse(
+        { success: false, message: 'Percakapan tidak valid' },
+        400
+      )
+    }
+
+    const access = await getConversationAccess(
+      conversationId,
+      session.user.id
+    )
+
+    if (!access) {
+      return jsonResponse(
+        { success: false, message: 'Akses percakapan ditolak' },
+        403
+      )
+    }
+
+    return jsonResponse({
+      success: true,
+      data: {
+        conversationId,
+        otherReadAt:
+          access.otherParticipant.lastReadAt?.toISOString() ?? null,
+      },
+    })
+  } catch (error) {
+    console.error('GET_MESSAGE_READ_STATUS_ERROR:', error)
+
+    return jsonResponse(
+      { success: false, message: 'Gagal mengambil status pesan' },
+      500
+    )
+  }
+}
+
 export async function POST(_req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
@@ -48,63 +148,12 @@ export async function POST(_req: Request, { params }: Context) {
       )
     }
 
-    const participant = await prisma.conversationParticipant.findFirst({
-      where: {
-        conversationId,
-        userId,
-      },
-      select: {
-        id: true,
-      },
-    })
+    const access = await getConversationAccess(
+      conversationId,
+      userId
+    )
 
-    if (!participant) {
-      return jsonResponse(
-        { success: false, message: 'Akses percakapan ditolak' },
-        403
-      )
-    }
-
-    const otherParticipants =
-      await prisma.conversationParticipant.findMany({
-        where: {
-          conversationId,
-          userId: { not: userId },
-        },
-        select: {
-          userId: true,
-        },
-        take: 2,
-      })
-
-    if (otherParticipants.length !== 1) {
-      return jsonResponse(
-        { success: false, message: 'Percakapan tidak valid' },
-        403
-      )
-    }
-
-    const otherUserId = otherParticipants[0].userId
-
-    const blocked = await prisma.userBlock.findFirst({
-      where: {
-        OR: [
-          {
-            blockerId: userId,
-            blockedId: otherUserId,
-          },
-          {
-            blockerId: otherUserId,
-            blockedId: userId,
-          },
-        ],
-      },
-      select: {
-        id: true,
-      },
-    })
-
-    if (blocked) {
+    if (!access) {
       return jsonResponse(
         { success: false, message: 'Akses percakapan ditolak' },
         403
@@ -115,7 +164,7 @@ export async function POST(_req: Request, { params }: Context) {
 
     await prisma.conversationParticipant.update({
       where: {
-        id: participant.id,
+        id: access.ownParticipant.id,
       },
       data: {
         lastReadAt: readAt,
