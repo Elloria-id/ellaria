@@ -26,6 +26,27 @@ function jsonResponse(
   })
 }
 
+function getLocalDate(timezone: string, date: Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+
+  const values = Object.fromEntries(
+    parts.map((part) => [part.type, part.value])
+  )
+
+  return new Date(
+    Date.UTC(
+      Number(values.year),
+      Number(values.month) - 1,
+      Number(values.day)
+    )
+  )
+}
+
 export async function GET(_req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
@@ -41,11 +62,13 @@ export async function GET(_req: Request, { params }: Context) {
     const conversationId = params.id
 
     const participant = await prisma.conversationParticipant.findFirst({
-      where: {
-        conversationId,
-        userId,
+      where: { conversationId, userId },
+      select: {
+        id: true,
+        user: {
+          select: { timezone: true },
+        },
       },
-      select: { id: true },
     })
 
     if (!participant) {
@@ -60,7 +83,16 @@ export async function GET(_req: Request, { params }: Context) {
         conversationId,
         userId: { not: userId },
       },
-      select: { userId: true },
+      select: {
+        userId: true,
+        user: {
+          select: {
+            username: true,
+            displayName: true,
+            timezone: true,
+          },
+        },
+      },
       take: 2,
     })
 
@@ -71,11 +103,13 @@ export async function GET(_req: Request, { params }: Context) {
       )
     }
 
+    const other = others[0]
+
     const blocked = await prisma.userBlock.findFirst({
       where: {
         OR: [
-          { blockerId: userId, blockedId: others[0].userId },
-          { blockerId: others[0].userId, blockedId: userId },
+          { blockerId: userId, blockedId: other.userId },
+          { blockerId: other.userId, blockedId: userId },
         ],
       },
       select: { id: true },
@@ -88,7 +122,9 @@ export async function GET(_req: Request, { params }: Context) {
       )
     }
 
-    const [streak, days] = await Promise.all([
+    const now = new Date()
+
+    const [streak, days, firstMessage] = await Promise.all([
       prisma.conversationStreak.findUnique({
         where: { conversationId },
       }),
@@ -102,15 +138,73 @@ export async function GET(_req: Request, { params }: Context) {
           qualifiedMessageCount: true,
         },
       }),
+      prisma.directMessage.findFirst({
+        where: {
+          conversationId,
+          isDeleted: false,
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      }),
     ])
+
+    const isActive = streak?.isActive ?? false
+    const hasStartedChat = Boolean(firstMessage)
+
+    const currentUserDate = getLocalDate(
+      participant.user.timezone || 'Asia/Jakarta',
+      now
+    )
+
+    const otherUserDate = getLocalDate(
+      other.user.timezone || 'Asia/Jakarta',
+      now
+    )
+
+    const currentUserHasToday = days.some(
+      (day) =>
+        day.userId === userId &&
+        day.localDate.getTime() === currentUserDate.getTime()
+    )
+
+    const otherUserHasToday = days.some(
+      (day) =>
+        day.userId === other.userId &&
+        day.localDate.getTime() === otherUserDate.getTime()
+    )
+
+    let prompt: {
+      type: string
+      message: string
+    } | null = null
+
+    if (!isActive && hasStartedChat) {
+      prompt = {
+        type: 'BUILD_STREAK',
+        message: `Ngobrol terus setiap hari bersama ${
+          other.user.displayName || other.user.username
+        } untuk membuat Streak!`,
+      }
+    } else if (isActive && (!currentUserHasToday || !otherUserHasToday)) {
+      prompt = {
+        type: 'KEEP_STREAK',
+        message: 'Terus ngobrol hari ini untuk menjaga Streak kalian.',
+      }
+    }
 
     return jsonResponse({
       success: true,
       data: {
         currentStreak: streak?.currentStreak ?? 0,
         longestStreak: streak?.longestStreak ?? 0,
-        isActive: streak?.isActive ?? false,
+        isActive,
         lastQualifiedDate: streak?.lastQualifiedDate ?? null,
+        hasStartedChat,
+        prompt,
+        today: {
+          currentUserHasSent: currentUserHasToday,
+          otherUserHasSent: otherUserHasToday,
+        },
         days,
       },
     })
