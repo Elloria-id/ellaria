@@ -96,6 +96,11 @@ model User {
   sharingDeliveriesRecv  SharingDelivery[] @relation("SharingDeliveryRecipient")
   transfersSent          InventoryTransfer[] @relation("InventoryTransferSender")
   transfersReceived      InventoryTransfer[] @relation("InventoryTransferRecipient")
+
+  conversationParticipants ConversationParticipant[]
+  directMessagesSent       DirectMessage[] @relation("DirectMessageSender")
+  directMessageReactions   DirectMessageReaction[]
+  conversationStreakDays   ConversationStreakDay[]
 }
 
 model UserRole {
@@ -1095,7 +1100,7 @@ model PostCommentLike {
 }
 
 model PostCommentMedia {
-  id        String              @id
+  id        String               @id
   commentId String
   type      PostCommentMediaType
   url       String
@@ -1103,7 +1108,7 @@ model PostCommentMedia {
   width     Int?
   height    Int?
   duration  Int?
-  createdAt DateTime            @default(now())
+  createdAt DateTime             @default(now())
 
   comment PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
 
@@ -1150,28 +1155,6 @@ model UserBlock {
   @@index([blockedId, createdAt])
 }
 
-enum SharingGiveawayStatus {
-  OPEN
-  CLOSED
-  CANCELLED
-  COMPLETED
-}
-
-enum SharingClaimStatus {
-  CLAIMED
-  SELECTED
-  NOT_SELECTED
-  CANCELLED
-}
-
-enum SharingDeliveryStatus {
-  WAITING_FOR_ITEM
-  READY_TO_SEND
-  SENT
-  COMPLETED
-  CANCELLED
-}
-
 model SharingGiveaway {
   id              String                @id @default(cuid())
   postId          String?               @unique
@@ -1192,6 +1175,28 @@ model SharingGiveaway {
   @@index([creatorId, status])
   @@index([inventoryItemId])
   @@index([status, createdAt])
+}
+
+enum SharingGiveawayStatus {
+  OPEN
+  CLOSED
+  CANCELLED
+  COMPLETED
+}
+
+enum SharingClaimStatus {
+  CLAIMED
+  SELECTED
+  NOT_SELECTED
+  CANCELLED
+}
+
+enum SharingDeliveryStatus {
+  WAITING_FOR_ITEM
+  READY_TO_SEND
+  SENT
+  COMPLETED
+  CANCELLED
 }
 
 model SharingClaim {
@@ -1255,5 +1260,111 @@ model InventoryTransfer {
   @@index([recipientId, transferredAt])
   @@index([userInventoryId])
   @@index([giveawayId])
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  lastMessageAt DateTime?
+
+  participants ConversationParticipant[]
+  messages     DirectMessage[]
+  streak       ConversationStreak?
+  streakDays   ConversationStreakDay[]
+}
+
+model ConversationParticipant {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String
+  lastReadAt     DateTime?
+  joinedAt       DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, joinedAt])
+}
+
+model DirectMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String   @db.Text
+  replyToId      String?
+  messageType    String   @default("TEXT")
+  isEdited       Boolean  @default(false)
+  isDeleted      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("DirectMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo      DirectMessage? @relation("DirectMessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      DirectMessage[] @relation("DirectMessageReplies")
+  media        DirectMessageMedia[]
+  reactions    DirectMessageReaction[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId, createdAt])
+}
+
+model DirectMessageMedia {
+  id           String   @id @default(cuid())
+  messageId    String
+  type         String
+  url          String
+  thumbnailUrl String?
+  width        Int?
+  height       Int?
+  duration     Int?
+  createdAt    DateTime @default(now())
+
+  message DirectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, createdAt])
+}
+
+model DirectMessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  reaction  String
+  createdAt DateTime @default(now())
+
+  message DirectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, reaction])
+  @@index([messageId, createdAt])
+}
+
+model ConversationStreak {
+  id                String   @id @default(cuid())
+  conversationId    String   @unique
+  currentStreak     Int      @default(0)
+  longestStreak     Int      @default(0)
+  lastQualifiedDate DateTime? @db.Date
+  isActive          Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+model ConversationStreakDay {
+  id                    String   @id @default(cuid())
+  conversationId        String
+  userId                String
+  localDate             DateTime @db.Date
+  qualifiedMessageCount Int      @default(0)
+  createdAt             DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId, localDate])
+  @@index([conversationId, localDate])
 }
     
