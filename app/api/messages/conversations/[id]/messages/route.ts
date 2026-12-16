@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 import { publishConversationEvent } from '@/lib/realtime/ably'
+import { updateConversationStreak } from '@/lib/messages/streak'
 
 export const dynamic = 'force-dynamic'
 
@@ -172,13 +173,20 @@ export async function GET(req: Request, { params }: Context) {
 
     return jsonResponse({
       success: true,
-      data: items.reverse(),
+      data: items.reverse().map((message) =>
+        message.isDeleted
+          ? {
+              ...message,
+              content: '',
+              media: [],
+              reactions: [],
+            }
+          : message
+      ),
       pagination: {
         limit,
         hasMore,
-        nextCursor: hasMore
-          ? items[0]?.id ?? null
-          : null,
+        nextCursor: hasMore ? items[0]?.id ?? null : null,
       },
     })
   } catch (error) {
@@ -328,6 +336,33 @@ export async function POST(req: Request, { params }: Context) {
       return created
     })
 
+    let streak: Record<string, unknown> = {
+      qualified: false,
+      reason: 'not_processed',
+    }
+
+    try {
+      streak = await updateConversationStreak({
+        conversationId,
+        senderId: userId,
+        messageId: message.id,
+      })
+
+      if (streak.streakUpdated) {
+        await publishConversationEvent(
+          conversationId,
+          'streak:updated',
+          { streak }
+        )
+      }
+    } catch (error) {
+      console.error('PROCESS_DIRECT_MESSAGE_STREAK_ERROR:', error)
+      streak = {
+        qualified: false,
+        reason: 'processing_failed',
+      }
+    }
+
     let realtimePublished = true
 
     try {
@@ -345,6 +380,7 @@ export async function POST(req: Request, { params }: Context) {
       {
         success: true,
         data: message,
+        streak,
         realtimePublished,
       },
       201
