@@ -6,6 +6,7 @@ import type { FormEvent } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { loadAblyBrowserSdk } from '@/lib/realtime/ably-browser'
+import StreakPrompt from './streak-prompt'
 import {
   ArrowLeft,
   Check,
@@ -89,6 +90,7 @@ export default function DirectMessagePage() {
   const [typing, setTyping] = useState(false)
   const [online, setOnline] = useState(false)
   const [error, setError] = useState('')
+  const [streakRefreshKey, setStreakRefreshKey] = useState(0)
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const channelRef = useRef<any>(null)
@@ -257,6 +259,8 @@ export default function DirectMessagePage() {
           if (incoming.senderId !== ownId) {
             void markRead()
           }
+
+          setStreakRefreshKey((key) => key + 1)
         })
 
         channel.subscribe('message:updated', (event: any) => {
@@ -315,8 +319,7 @@ export default function DirectMessagePage() {
         })
 
         channel.subscribe('message:read', () => {
-          // Event terbaca diterima; status centang akan disempurnakan
-          // bersama dukungan read receipt di komponen pesan.
+          // Read receipt akan disempurnakan pada tahap berikutnya.
         })
 
         channel.subscribe('typing:update', (event: any) => {
@@ -329,13 +332,12 @@ export default function DirectMessagePage() {
           if (event.data?.streak) {
             setConversation((current) =>
               current
-                ? {
-                    ...current,
-                    streak: event.data.streak,
-                  }
+                ? { ...current, streak: event.data.streak }
                 : current
             )
           }
+
+          setStreakRefreshKey((key) => key + 1)
         })
 
         channel.presence.subscribe('enter', (member: any) => {
@@ -353,7 +355,9 @@ export default function DirectMessagePage() {
       } catch (cause) {
         console.error('DM_REALTIME_CONNECTION_ERROR:', cause)
         if (!cancelled) {
-          setError('Koneksi realtime belum tersedia. Pesan tetap dapat dimuat ulang.')
+          setError(
+            'Koneksi realtime belum tersedia. Pesan tetap dapat dimuat ulang.'
+          )
         }
       }
     }
@@ -453,6 +457,13 @@ export default function DirectMessagePage() {
           : [...current, sent]
       )
 
+      if (result.streak) {
+        setConversation((current) =>
+          current ? { ...current, streak: result.streak } : current
+        )
+      }
+
+      setStreakRefreshKey((key) => key + 1)
       setContent('')
       setReplyTo(null)
       void updateTyping(false)
@@ -589,7 +600,9 @@ export default function DirectMessagePage() {
     return (
       <main className="flex min-h-[70vh] items-center justify-center bg-[#0c1421] text-white">
         <Loader2 className="h-5 w-5 animate-spin text-sky-200" />
-        <span className="ml-2 text-sm text-white/50">Membuka percakapan...</span>
+        <span className="ml-2 text-sm text-white/50">
+          Membuka percakapan...
+        </span>
       </main>
     )
   }
@@ -661,7 +674,11 @@ export default function DirectMessagePage() {
             )}
           </div>
           <p className="text-[11px] text-white/40">
-            {typing ? 'Sedang mengetik...' : online ? 'Sedang aktif' : 'Tidak aktif'}
+            {typing
+              ? 'Sedang mengetik...'
+              : online
+                ? 'Sedang aktif'
+                : 'Tidak aktif'}
           </p>
         </div>
 
@@ -684,7 +701,9 @@ export default function DirectMessagePage() {
         <button
           type="button"
           aria-label="Info percakapan"
-          onClick={() => router.push(`/profile/${encodeURIComponent(user.username)}`)}
+          onClick={() =>
+            router.push(`/profile/${encodeURIComponent(user.username)}`)
+          }
           className="rounded-lg p-2 text-white/45 hover:bg-white/[0.06]"
         >
           <MoreVertical size={18} />
@@ -692,11 +711,16 @@ export default function DirectMessagePage() {
       </header>
 
       <section className="flex-1 overflow-y-auto px-3 py-4 sm:px-5">
-        {activeStreak && (
+        {activeStreak ? (
           <div className="mx-auto mb-4 flex max-w-md items-center justify-center gap-2 rounded-lg border border-orange-300/10 bg-orange-300/[0.05] px-3 py-2 text-[11px] text-orange-200/80">
             <Flame size={13} />
             Streak kalian {streak.currentStreak} hari
           </div>
+        ) : (
+          <StreakPrompt
+            conversationId={conversationId}
+            refreshKey={streakRefreshKey}
+          />
         )}
 
         {error && (
@@ -730,7 +754,8 @@ export default function DirectMessagePage() {
                   <div className="group relative max-w-[84%] sm:max-w-[72%]">
                     {message.replyTo && (
                       <div className="mb-1 rounded-lg border-l-2 border-sky-200/50 bg-white/[0.04] px-2.5 py-1.5 text-[10px] text-white/45">
-                        Membalas: {message.replyTo.isDeleted
+                        Membalas:{' '}
+                        {message.replyTo.isDeleted
                           ? 'Pesan telah dihapus'
                           : message.replyTo.content}
                       </div>
@@ -765,13 +790,20 @@ export default function DirectMessagePage() {
                     </div>
 
                     {!message.isDeleted && (
-                      <div className={`mt-1 flex flex-wrap gap-1 ${own ? 'justify-end' : ''}`}>
+                      <div
+                        className={`mt-1 flex flex-wrap gap-1 ${
+                          own ? 'justify-end' : ''
+                        }`}
+                      >
                         {(message.reactions || []).map((reaction) => (
                           <button
                             key={reaction.id}
                             type="button"
                             onClick={() =>
-                              void reactToMessage(message.id, reaction.reaction)
+                              void reactToMessage(
+                                message.id,
+                                reaction.reaction
+                              )
                             }
                             className={`rounded-full border px-1.5 py-0.5 text-[11px] ${
                               reaction.userId === ownId
@@ -786,7 +818,11 @@ export default function DirectMessagePage() {
                     )}
 
                     {!message.isDeleted && (
-                      <div className={`mt-1 flex flex-wrap items-center gap-2 text-[10px] text-white/35 ${own ? 'justify-end' : ''}`}>
+                      <div
+                        className={`mt-1 flex flex-wrap items-center gap-2 text-[10px] text-white/35 ${
+                          own ? 'justify-end' : ''
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={() => setReplyTo(message)}
@@ -796,21 +832,27 @@ export default function DirectMessagePage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void reactToMessage(message.id, '❤️')}
+                          onClick={() =>
+                            void reactToMessage(message.id, '❤️')
+                          }
                           className="hover:text-sky-200"
                         >
                           ❤️
                         </button>
                         <button
                           type="button"
-                          onClick={() => void reactToMessage(message.id, '😂')}
+                          onClick={() =>
+                            void reactToMessage(message.id, '😂')
+                          }
                           className="hover:text-sky-200"
                         >
                           😂
                         </button>
                         <button
                           type="button"
-                          onClick={() => void reactToMessage(message.id, '👍')}
+                          onClick={() =>
+                            void reactToMessage(message.id, '👍')
+                          }
                           className="hover:text-sky-200"
                         >
                           👍
