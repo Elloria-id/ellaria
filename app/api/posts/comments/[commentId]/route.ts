@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { z } from 'zod'
+import { randomUUID } from 'crypto'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
@@ -9,9 +10,111 @@ type Context = {
   params: { commentId: string }
 }
 
-const updateSchema = z.object({
-  content: z.string().trim().min(1).max(2000),
+const userSelect = {
+  id: true,
+  username: true,
+  displayName: true,
+  avatar: true,
+  role: true,
+  level: true,
+}
+
+const mediaSchema = z.object({
+  type: z.enum(['IMAGE', 'GIF', 'STICKER', 'VIDEO']),
+  url: z.string().url().max(2048).refine(
+    (value) => {
+      try {
+        return new URL(value).protocol === 'https:'
+      } catch {
+        return false
+      }
+    },
+    { message: 'URL media harus menggunakan HTTPS' }
+  ),
+  altText: z.string().max(300).optional().nullable(),
+  width: z.number().int().positive().max(10000).optional().nullable(),
+  height: z.number().int().positive().max(10000).optional().nullable(),
+  duration: z.number().int().min(0).max(60000).optional().nullable(),
 })
+
+const updateSchema = z.object({
+  content: z.string().trim().max(2000).default(''),
+  media: z.array(mediaSchema).max(4).default([]),
+  mentions: z.array(z.string().cuid()).max(20).default([]),
+}).refine(
+  (data) => data.content.length > 0 || data.media.length > 0,
+  { message: 'Komentar harus berisi teks atau media' }
+)
+
+async function canAccessPost(postId: string, userId: string) {
+  const post = await prisma.post.findUnique({
+    where: { id: postId },
+    select: {
+      id: true,
+      userId: true,
+      visibility: true,
+    },
+  })
+
+  if (!post) return false
+
+  if (post.userId !== userId) {
+    const block = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: post.userId },
+          { blockerId: post.userId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (block) return false
+  }
+
+  if (post.visibility === 'PUBLIC') return true
+  if (post.userId === userId) return true
+  if (post.visibility === 'PRIVATE') return false
+
+  const follow = await prisma.follow.findUnique({
+    where: {
+      followerId_followingId: {
+        followerId: userId,
+        followingId: post.userId,
+      },
+    },
+    select: { followerId: true },
+  })
+
+  return Boolean(follow)
+}
+
+async function getOwnedComment(commentId: string, userId: string) {
+  const comment = await prisma.postComment.findUnique({
+    where: { id: commentId },
+    select: {
+      id: true,
+      userId: true,
+      postId: true,
+    },
+  })
+
+  if (!comment) {
+    return { error: 'NOT_FOUND' as const }
+  }
+
+  if (comment.userId !== userId) {
+    return { error: 'FORBIDDEN' as const }
+  }
+
+  const allowed = await canAccessPost(comment.postId, userId)
+
+  if (!allowed) {
+    return { error: 'UNAVAILABLE' as const }
+  }
+
+  return { comment }
+}
 
 export async function PATCH(req: Request, { params }: Context) {
   try {
@@ -27,82 +130,105 @@ export async function PATCH(req: Request, { params }: Context) {
     const body = await req.json()
     const data = updateSchema.parse(body)
 
-    const comment = await prisma.postComment.findUnique({
-      where: { id: params.commentId },
-      select: {
-        id: true,
-        userId: true,
-        post: {
-          select: {
-            userId: true,
-          },
-        },
-      },
-    })
+    const result = await getOwnedComment(
+      params.commentId,
+      session.user.id
+    )
 
-    if (!comment) {
+    if ('error' in result) {
+      const status =
+        result.error === 'NOT_FOUND' ? 404 :
+        result.error === 'FORBIDDEN' ? 403 : 404
+
+      const message =
+        result.error === 'NOT_FOUND'
+          ? 'Komentar tidak ditemukan'
+          : result.error === 'FORBIDDEN'
+            ? 'Kamu hanya bisa mengedit komentarmu sendiri'
+            : 'Postingan tidak tersedia'
+
       return NextResponse.json(
-        { success: false, message: 'Komentar tidak ditemukan' },
-        { status: 404 }
+        { success: false, message },
+        { status }
       )
     }
 
-    if (comment.userId !== session.user.id) {
-      return NextResponse.json(
-        { success: false, message: 'Kamu hanya bisa mengedit komentarmu sendiri' },
-        { status: 403 }
-      )
-    }
+    const uniqueMentionIds = [...new Set(data.mentions)]
 
-    if (comment.post.userId !== session.user.id) {
-      const block = await prisma.userBlock.findFirst({
-        where: {
-          OR: [
-            {
-              blockerId: session.user.id,
-              blockedId: comment.post.userId,
-            },
-            {
-              blockerId: comment.post.userId,
-              blockedId: session.user.id,
-            },
-          ],
-        },
+    if (uniqueMentionIds.length > 0) {
+      const mentionedUsers = await prisma.user.findMany({
+        where: { id: { in: uniqueMentionIds } },
         select: { id: true },
       })
 
-      if (block) {
+      if (mentionedUsers.length !== uniqueMentionIds.length) {
         return NextResponse.json(
-          { success: false, message: 'Postingan tidak tersedia' },
-          { status: 403 }
+          { success: false, message: 'Pengguna yang disebutkan tidak valid' },
+          { status: 400 }
         )
       }
     }
 
-    const updated = await prisma.postComment.update({
-      where: { id: comment.id },
-      data: { content: data.content },
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            displayName: true,
-            avatar: true,
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.postCommentMedia.deleteMany({
+        where: { commentId: result.comment.id },
+      })
+
+      await tx.postCommentMention.deleteMany({
+        where: { commentId: result.comment.id },
+      })
+
+      return tx.postComment.update({
+        where: { id: result.comment.id },
+        data: {
+          content: data.content,
+          media: {
+            create: data.media.map((item) => ({
+              id: randomUUID(),
+              type: item.type,
+              url: item.url,
+              altText: item.altText || null,
+              width: item.width || null,
+              height: item.height || null,
+              duration: item.duration || null,
+            })),
+          },
+          mentions: {
+            create: uniqueMentionIds.map((mentionedUserId) => ({
+              id: randomUUID(),
+              mentionedUserId,
+            })),
           },
         },
-      },
+        include: {
+          user: { select: userSelect },
+          media: {
+            orderBy: { createdAt: 'asc' },
+          },
+          mentions: {
+            include: {
+              mentionedUser: { select: userSelect },
+            },
+          },
+          _count: {
+            select: { likes: true, replies: true },
+          },
+        },
+      })
     })
 
     return NextResponse.json({
       success: true,
       message: 'Komentar berhasil diperbarui',
-      comment: updated,
+      comment: {
+        ...updated,
+        isOwner: true,
+      },
     })
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { success: false, message: 'Isi komentar tidak valid' },
+        { success: false, message: 'Isi komentar atau media tidak valid' },
         { status: 400 }
       )
     }
@@ -126,60 +252,31 @@ export async function DELETE(req: Request, { params }: Context) {
       )
     }
 
-    const comment = await prisma.postComment.findUnique({
-      where: { id: params.commentId },
-      select: {
-        id: true,
-        userId: true,
-        post: {
-          select: {
-            userId: true,
-          },
-        },
-      },
-    })
+    const result = await getOwnedComment(
+      params.commentId,
+      session.user.id
+    )
 
-    if (!comment) {
+    if ('error' in result) {
+      const status =
+        result.error === 'NOT_FOUND' ? 404 :
+        result.error === 'FORBIDDEN' ? 403 : 404
+
+      const message =
+        result.error === 'NOT_FOUND'
+          ? 'Komentar tidak ditemukan'
+          : result.error === 'FORBIDDEN'
+            ? 'Kamu hanya bisa menghapus komentarmu sendiri'
+            : 'Postingan tidak tersedia'
+
       return NextResponse.json(
-        { success: false, message: 'Komentar tidak ditemukan' },
-        { status: 404 }
+        { success: false, message },
+        { status }
       )
-    }
-
-    if (comment.userId !== session.user.id) {
-      return NextResponse.json(
-        { success: false, message: 'Kamu hanya bisa menghapus komentarmu sendiri' },
-        { status: 403 }
-      )
-    }
-
-    if (comment.post.userId !== session.user.id) {
-      const block = await prisma.userBlock.findFirst({
-        where: {
-          OR: [
-            {
-              blockerId: session.user.id,
-              blockedId: comment.post.userId,
-            },
-            {
-              blockerId: comment.post.userId,
-              blockedId: session.user.id,
-            },
-          ],
-        },
-        select: { id: true },
-      })
-
-      if (block) {
-        return NextResponse.json(
-          { success: false, message: 'Postingan tidak tersedia' },
-          { status: 403 }
-        )
-      }
     }
 
     await prisma.postComment.delete({
-      where: { id: comment.id },
+      where: { id: result.comment.id },
     })
 
     return NextResponse.json({
@@ -194,3 +291,4 @@ export async function DELETE(req: Request, { params }: Context) {
     )
   }
 }
+    
