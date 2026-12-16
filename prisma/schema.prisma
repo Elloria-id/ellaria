@@ -1,3 +1,4 @@
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,10 +8,6 @@ datasource db {
   url      = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
-
-// ============================================================
-// USER & AUTH
-// ============================================================
 
 enum Role {
   USER
@@ -45,10 +42,10 @@ model User {
 
   blocksMade     UserBlock[] @relation("UserBlocksMade")
   blocksReceived UserBlock[] @relation("UserBlocksReceived")
-  
- stories       Story[]
- storySaves    StorySave[]
- storyViews    StoryView[]
+
+  stories       Story[]
+  storySaves    StorySave[]
+  storyViews    StoryView[]
 
   accounts               Account[]
   userRoles              UserRole[]
@@ -83,6 +80,8 @@ model User {
   postBookmarks          PostBookmark[]
   postComments           PostComment[]
   postCommentLikes       PostCommentLike[]
+  postCommentMentions    PostCommentMention[] @relation("PostCommentMentionedUser")
+  postCommentReactions   PostCommentReaction[]
   followers              Follow[] @relation("UserFollowers")
   creatorProfile         CreatorProfile?
   translatorProfile      TranslatorProfile?
@@ -98,6 +97,7 @@ model User {
   transfersSent          InventoryTransfer[] @relation("InventoryTransferSender")
   transfersReceived      InventoryTransfer[] @relation("InventoryTransferRecipient")
 }
+
 model UserRole {
   id        String   @id @default(cuid())
   userId    String
@@ -109,6 +109,7 @@ model UserRole {
   @@unique([userId, role])
   @@index([role])
 }
+
 model Account {
   id                String  @id @default(cuid())
   userId            String
@@ -137,10 +138,6 @@ model Session {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-// ============================================================
-// FOLLOW
-// ============================================================
-
 model Follow {
   id          String   @id @default(cuid())
   followerId  String
@@ -153,10 +150,6 @@ model Follow {
   @@unique([followerId, followingId])
   @@index([followingId])
 }
-
-// ============================================================
-// CONTENT
-// ============================================================
 
 enum SeriesType {
   MANGA
@@ -242,10 +235,6 @@ model SeriesGenre {
   @@id([seriesId, genreId])
 }
 
-// ============================================================
-// CHAPTER
-// ============================================================
-
 model Chapter {
   id            String   @id @default(cuid())
   seriesId      String
@@ -301,10 +290,6 @@ model ChapterWait {
   @@unique([userId, chapterId])
 }
 
-// ============================================================
-// READING
-// ============================================================
-
 model Bookmark {
   id        String   @id @default(cuid())
   userId    String
@@ -348,10 +333,6 @@ model ReadingProgress {
 
   @@unique([userId, seriesId, chapterId])
 }
-
-// ============================================================
-// COIN & WALLET
-// ============================================================
 
 model CoinWallet {
   id      String @id @default(cuid())
@@ -409,10 +390,6 @@ model ChapterEntitlement {
   @@unique([userId, chapterId])
 }
 
-// ============================================================
-// PAYMENT
-// ============================================================
-
 enum PaymentStatus {
   PENDING
   PAID
@@ -444,10 +421,6 @@ model Payment {
   @@index([providerRef])
 }
 
-// ============================================================
-// VIP
-// ============================================================
-
 model VIPPlan {
   id          String   @id @default(cuid())
   name        String
@@ -471,10 +444,6 @@ model UserVIP {
   user User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan VIPPlan @relation(fields: [planId], references: [id])
 }
-
-// ============================================================
-// GAMIFICATION
-// ============================================================
 
 model Badge {
   id          String   @id @default(cuid())
@@ -577,10 +546,6 @@ model UserInventory {
   @@index([userId, acquiredAt])
 }
 
-// ============================================================
-// MISSIONS & DAILY REWARDS
-// ============================================================
-
 model Mission {
   id           String   @id @default(cuid())
   title        String
@@ -622,7 +587,6 @@ model DailyReward {
   userRewards UserDailyReward[]
 }
 
-
 model UserDailyReward {
   id        String   @id @default(cuid())
   userId    String
@@ -636,10 +600,6 @@ model UserDailyReward {
   @@unique([userId, claimDate])
   @@index([userId, claimedAt])
 }
-
-// ============================================================
-// LEADERBOARD
-// ============================================================
 
 model Leaderboard {
   id          String   @id @default(cuid())
@@ -669,10 +629,6 @@ model LeaderboardEntry {
   @@unique([leaderboardId, userId])
   @@index([leaderboardId, rank])
 }
-
-// ============================================================
-// COMMUNITY & CHAT
-// ============================================================
 
 model Community {
   id          String   @id @default(cuid())
@@ -717,9 +673,6 @@ model ChatMessage {
   @@index([communityId, createdAt])
 }
 
-// ============================================================
-// REQUEST
-// ============================================================
 model Request {
   id        String     @id @default(cuid())
   userId    String
@@ -740,10 +693,6 @@ model Request {
   @@index([status])
 }
 
-// ============================================================
-// NOTIFICATIONS
-// ============================================================
-
 model Notification {
   id        String   @id @default(cuid())
   userId    String
@@ -758,10 +707,6 @@ model Notification {
 
   @@index([userId, isRead, createdAt])
 }
-
-// ============================================================
-// BANNERS & ANNOUNCEMENTS
-// ============================================================
 
 model Banner {
   id        String   @id @default(cuid())
@@ -785,10 +730,6 @@ model Announcement {
 
   @@index([isActive])
 }
-
-// ============================================================
-// COMMENTS
-// ============================================================
 
 model Comment {
   id        String   @id @default(cuid())
@@ -852,10 +793,6 @@ model CommentReport {
   @@index([status])
 }
 
-// ============================================================
-// REPORT
-// ============================================================
-
 model Report {
   id         String   @id @default(cuid())
   userId     String
@@ -872,10 +809,6 @@ model Report {
   @@index([targetType, targetId])
   @@index([status])
 }
-
-// ============================================================
-// CREATOR / TRANSLATOR
-// ============================================================
 
 model CreatorProfile {
   id          String   @id @default(cuid())
@@ -905,10 +838,6 @@ model TranslatorProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-// ============================================================
-// SITE SETTINGS & AUDIT
-// ============================================================
-
 model SiteSetting {
   id        String   @id @default(cuid())
   key       String   @unique
@@ -931,10 +860,6 @@ model AuditLog {
 
   @@index([userId, createdAt])
 }
-
-// ============================================================
-// VOUCHER
-// ============================================================
 
 model Voucher {
   id          String   @id @default(cuid())
@@ -962,14 +887,10 @@ model VoucherRedemption {
   @@unique([voucherId, userId])
 }
 
-// ============================================================
-// NEW: LOGIN ATTEMPT (bruteforce protection)
-// ============================================================
-
 model LoginAttempt {
   id          String   @id @default(cuid())
   ipAddress   String
-  identifier  String?  // email or username
+  identifier  String?
   userId      String?
   attempts    Int      @default(0)
   lastAttempt DateTime @default(now())
@@ -981,10 +902,6 @@ model LoginAttempt {
   @@index([ipAddress])
 }
 
-// ============================================================
-// NEW: BACKUP RECORD
-// ============================================================
-
 model BackupRecord {
   id        String   @id @default(cuid())
   key       String   @unique
@@ -993,12 +910,6 @@ model BackupRecord {
   createdAt DateTime @default(now())
 }
 
-// ============================================================
-// (rest of file remains unchanged)
-
-// ============================================================
-// PRIVATE CHAT 1-ON-1
-// ============================================================
 model ModeratorApplication {
   id           String    @id @default(cuid())
   userId       String
@@ -1029,7 +940,6 @@ enum PostType {
   SHOP_SHARE
 }
 
-
 enum StoryVisibility {
   PUBLIC
   FOLLOWERS
@@ -1040,7 +950,6 @@ enum StoryMediaType {
   IMAGE
   VIDEO
 }
-
 
 model Post {
   id         String         @id @default(cuid())
@@ -1108,7 +1017,6 @@ model StoryView {
   @@index([userId, createdAt])
 }
 
-
 model PostLike {
   id        String   @id @default(cuid())
   postId    String
@@ -1135,6 +1043,21 @@ model PostBookmark {
   @@index([userId, createdAt])
 }
 
+enum PostCommentMediaType {
+  IMAGE
+  GIF
+  STICKER
+  VIDEO
+}
+
+enum PostCommentReactionType {
+  LIKE
+  LOVE
+  LAUGH
+  WOW
+  SAD
+  SUPPORT
+}
 
 model PostComment {
   id        String   @id @default(cuid())
@@ -1145,11 +1068,14 @@ model PostComment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  post    Post             @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent  PostComment?    @relation("PostCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
-  replies PostComment[]   @relation("PostCommentReplies")
-  likes   PostCommentLike[]
+  post      Post                    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent    PostComment?            @relation("PostCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   PostComment[]           @relation("PostCommentReplies")
+  likes     PostCommentLike[]
+  media     PostCommentMedia[]
+  mentions  PostCommentMention[]
+  reactions PostCommentReaction[]
 
   @@index([postId, createdAt])
   @@index([parentId, createdAt])
@@ -1160,6 +1086,49 @@ model PostCommentLike {
   commentId String
   userId    String
   createdAt DateTime @default(now())
+
+  comment PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
+  @@index([userId, createdAt])
+}
+
+model PostCommentMedia {
+  id        String              @id
+  commentId String
+  type      PostCommentMediaType
+  url       String
+  altText   String?
+  width     Int?
+  height    Int?
+  duration  Int?
+  createdAt DateTime            @default(now())
+
+  comment PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([commentId, createdAt])
+}
+
+model PostCommentMention {
+  id              String   @id
+  commentId       String
+  mentionedUserId String
+  createdAt       DateTime @default(now())
+
+  comment      PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  mentionedUser User      @relation("PostCommentMentionedUser", fields: [mentionedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, mentionedUserId])
+  @@index([mentionedUserId, createdAt])
+}
+
+model PostCommentReaction {
+  id        String                  @id
+  commentId String
+  userId    String
+  reaction  PostCommentReactionType
+  createdAt DateTime                @default(now())
 
   comment PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
   user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1180,10 +1149,6 @@ model UserBlock {
   @@unique([blockerId, blockedId])
   @@index([blockedId, createdAt])
 }
-
-// ============================================================
-// SHARING GIVEAWAY & INVENTORY TRANSFER
-// ============================================================
 
 enum SharingGiveawayStatus {
   OPEN
@@ -1291,3 +1256,4 @@ model InventoryTransfer {
   @@index([userInventoryId])
   @@index([giveawayId])
 }
+    
