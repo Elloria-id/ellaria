@@ -1,8 +1,23 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
-import { removeCoins } from '@/lib/coins/wallet.service'
+import { Prisma } from '@prisma/client'
+import { z } from 'zod'
+
+const policySchema = z.object({
+  minCreatorSharePercent: z.number().min(0).max(100),
+  maxCreatorSharePercent: z.number().min(0).max(100),
+  schemes: z.array(
+    z.object({
+      key: z.string(),
+      name: z.string(),
+      creatorSharePercent: z.number().min(0).max(100),
+      active: z.boolean(),
+    })
+  ),
+})
 
 export async function POST(req: Request) {
   try {
@@ -10,10 +25,7 @@ export async function POST(req: Request) {
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Unauthorized',
-        },
+        { success: false, message: 'Unauthorized' },
         { status: 401 }
       )
     }
@@ -23,10 +35,7 @@ export async function POST(req: Request) {
 
     if (!chapterId || typeof chapterId !== 'string') {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'chapterId wajib diisi',
-        },
+        { success: false, message: 'chapterId wajib diisi' },
         { status: 400 }
       )
     }
@@ -34,43 +43,44 @@ export async function POST(req: Request) {
     const userId = session.user.id
 
     const chapter = await prisma.chapter.findUnique({
-      where: {
-        id: chapterId,
-      },
+      where: { id: chapterId },
       include: {
-        series: true,
+        series: {
+          include: {
+            creator: {
+              include: {
+                user: {
+                  select: { id: true },
+                },
+              },
+            },
+          },
+        },
       },
     })
 
     if (!chapter) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Chapter tidak ditemukan',
-        },
+        { success: false, message: 'Chapter tidak ditemukan' },
         { status: 404 }
       )
     }
 
     if (!chapter.isPublished) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Chapter belum diterbitkan',
-        },
+        { success: false, message: 'Chapter belum diterbitkan' },
         { status: 403 }
       )
     }
 
-    const existingEntitlement =
-      await prisma.chapterEntitlement.findUnique({
-        where: {
-          userId_chapterId: {
-            userId,
-            chapterId,
-          },
+    const existingEntitlement = await prisma.chapterEntitlement.findUnique({
+      where: {
+        userId_chapterId: {
+          userId,
+          chapterId,
         },
-      })
+      },
+    })
 
     if (existingEntitlement) {
       return NextResponse.json({
@@ -81,12 +91,11 @@ export async function POST(req: Request) {
       })
     }
 
+    const cost = Math.max(0, chapter.coinPrice)
+
     if (!chapter.isPremium && !chapter.isLocked) {
       await prisma.chapterEntitlement.create({
-        data: {
-          userId,
-          chapterId,
-        },
+        data: { userId, chapterId },
       })
 
       return NextResponse.json({
@@ -96,15 +105,10 @@ export async function POST(req: Request) {
         cost: 0,
       })
     }
-
-    const cost = Math.max(0, chapter.coinPrice)
 
     if (cost === 0) {
       await prisma.chapterEntitlement.create({
-        data: {
-          userId,
-          chapterId,
-        },
+        data: { userId, chapterId },
       })
 
       return NextResponse.json({
@@ -115,38 +119,157 @@ export async function POST(req: Request) {
       })
     }
 
-    const wallet = await prisma.coinWallet.findUnique({
-      where: {
-        userId,
-      },
-    })
-
-    if (!wallet || wallet.balance < cost) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Coin tidak cukup',
-          required: cost,
-          balance: wallet?.balance ?? 0,
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.chapterEntitlement.findUnique({
+        where: {
+          userId_chapterId: {
+            userId,
+            chapterId,
+          },
         },
-        { status: 402 }
-      )
-    }
+      })
 
-    const updatedWallet = await removeCoins(
-      userId,
-      cost,
-      'PURCHASE',
-      `Unlock chapter ${chapter.chapterNumber} - ${chapter.series.title}`,
-      chapter.id
-    )
+      if (existing) {
+        return {
+          alreadyUnlocked: true,
+          balance: undefined,
+          creatorCoins: 0,
+        }
+      }
 
-    await prisma.chapterEntitlement.create({
-      data: {
-        userId,
-        chapterId,
-      },
+      const walletUpdate = await tx.coinWallet.updateMany({
+        where: {
+          userId,
+          balance: { gte: cost },
+        },
+        data: {
+          balance: { decrement: cost },
+        },
+      })
+
+      if (walletUpdate.count !== 1) {
+        const wallet = await tx.coinWallet.findUnique({
+          where: { userId },
+          select: { balance: true },
+        })
+
+        throw new Error(
+          `COIN_INSUFFICIENT:${wallet?.balance ?? 0}`
+        )
+      }
+
+      const wallet = await tx.coinWallet.findUnique({
+        where: { userId },
+        select: { balance: true },
+      })
+
+      if (!wallet) {
+        throw new Error('WALLET_NOT_FOUND')
+      }
+
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          coins: { decrement: cost },
+        },
+      })
+
+      const coinTransaction = await tx.coinTransaction.create({
+        data: {
+          userId,
+          type: 'PURCHASE',
+          amount: -cost,
+          balance: wallet.balance,
+          description: `Unlock chapter ${chapter.chapterNumber} - ${chapter.series.title}`,
+          referenceId: chapter.id,
+        },
+      })
+
+      await tx.chapterEntitlement.create({
+        data: {
+          userId,
+          chapterId,
+        },
+      })
+
+      let creatorCoins = 0
+
+      const creatorProfile = chapter.series.creator
+
+      if (
+        creatorProfile &&
+        creatorProfile.user.id !== userId &&
+        creatorProfile.revenueSchemeKey
+      ) {
+        const setting = await tx.siteSetting.findUnique({
+          where: { key: 'creator_revenue_policy' },
+          select: { value: true },
+        })
+
+        if (setting) {
+          const parsedPolicy = policySchema.safeParse(setting.value)
+
+          if (parsedPolicy.success) {
+            const policy = parsedPolicy.data
+
+            if (
+              policy.minCreatorSharePercent <=
+              policy.maxCreatorSharePercent
+            ) {
+              const scheme = policy.schemes.find(
+                (item) =>
+                  item.active &&
+                  item.key === creatorProfile.revenueSchemeKey &&
+                  item.creatorSharePercent >=
+                    policy.minCreatorSharePercent &&
+                  item.creatorSharePercent <=
+                    policy.maxCreatorSharePercent
+              )
+
+              if (scheme) {
+                creatorCoins = Math.floor(
+                  (cost * scheme.creatorSharePercent) / 100
+                )
+
+                const platformCoins = cost - creatorCoins
+
+                await tx.creatorEarning.create({
+                  data: {
+                    creatorProfileId: creatorProfile.id,
+                    buyerId: userId,
+                    chapterId: chapter.id,
+                    seriesId: chapter.seriesId,
+                    sourceTransactionId: coinTransaction.id,
+                    grossCoins: cost,
+                    creatorCoins,
+                    platformCoins,
+                    creatorSharePercent: new Prisma.Decimal(
+                      scheme.creatorSharePercent
+                    ),
+                    status: 'AVAILABLE',
+                  },
+                })
+              }
+            }
+          }
+        }
+      }
+
+      return {
+        alreadyUnlocked: false,
+        balance: wallet.balance,
+        creatorCoins,
+      }
     })
+
+    if (result.alreadyUnlocked) {
+      return NextResponse.json({
+        success: true,
+        message: 'Chapter sudah terbuka',
+        unlocked: true,
+        alreadyUnlocked: true,
+      })
+    }
 
     return NextResponse.json({
       success: true,
@@ -154,10 +277,28 @@ export async function POST(req: Request) {
       unlocked: true,
       alreadyUnlocked: false,
       cost,
-      balance: updatedWallet.balance,
+      balance: result.balance,
+      creatorCoins: result.creatorCoins,
     })
   } catch (error) {
     console.error('POST /api/chapters/unlock error:', error)
+
+    if (
+      error instanceof Error &&
+      error.message.startsWith('COIN_INSUFFICIENT:')
+    ) {
+      const balance = Number(error.message.split(':')[1]) || 0
+
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Coin tidak cukup',
+          required: undefined,
+          balance,
+        },
+        { status: 402 }
+      )
+    }
 
     return NextResponse.json(
       {
@@ -171,3 +312,4 @@ export async function POST(req: Request) {
     )
   }
 }
+    
