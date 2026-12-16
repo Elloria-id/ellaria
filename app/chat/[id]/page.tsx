@@ -2,13 +2,10 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
-import {
-  BaseRealtime,
-  FetchRequest,
-  WebSocketTransport,
-} from 'ably/modular'
+import { loadAblyBrowserSdk } from '@/lib/realtime/ably-browser'
 import {
   ArrowLeft,
   Check,
@@ -33,6 +30,7 @@ type Reaction = {
   id: string
   userId: string
   reaction: string
+  messageId?: string
 }
 
 type Message = {
@@ -155,7 +153,7 @@ export default function DirectMessagePage() {
         { method: 'POST' }
       )
     } catch {
-      // Status terbaca akan diperbarui saat pesan dimuat kembali.
+      // Status terbaca diperbarui saat koneksi tersedia.
     }
   }, [conversationId])
 
@@ -203,11 +201,10 @@ export default function DirectMessagePage() {
 
     async function connect() {
       try {
-        realtime = new BaseRealtime({
-          plugins: {
-            WebSocketTransport,
-            FetchRequest,
-          },
+        const sdk = await loadAblyBrowserSdk()
+        if (cancelled) return
+
+        realtime = new sdk.Realtime({
           authCallback: async (_tokenParams: any, callback: any) => {
             try {
               const response = await fetch('/api/realtime/token', {
@@ -274,9 +271,7 @@ export default function DirectMessagePage() {
                     ...item,
                     ...updated,
                     content:
-                      payload.action === 'deleted'
-                        ? ''
-                        : updated.content,
+                      payload.action === 'deleted' ? '' : updated.content,
                     isDeleted:
                       payload.action === 'deleted'
                         ? true
@@ -319,6 +314,11 @@ export default function DirectMessagePage() {
           )
         })
 
+        channel.subscribe('message:read', () => {
+          // Event terbaca diterima; status centang akan disempurnakan
+          // bersama dukungan read receipt di komponen pesan.
+        })
+
         channel.subscribe('typing:update', (event: any) => {
           const payload = event.data
           if (payload?.userId === ownId) return
@@ -352,6 +352,9 @@ export default function DirectMessagePage() {
         setOnline(members.some((member: any) => member.clientId !== ownId))
       } catch (cause) {
         console.error('DM_REALTIME_CONNECTION_ERROR:', cause)
+        if (!cancelled) {
+          setError('Koneksi realtime belum tersedia. Pesan tetap dapat dimuat ulang.')
+        }
       }
     }
 
@@ -414,7 +417,7 @@ export default function DirectMessagePage() {
     }, 1800)
   }
 
-  async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
+  async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     const trimmed = content.trim()
@@ -499,10 +502,7 @@ export default function DirectMessagePage() {
             reactions: existing
               ? reactions.filter(
                   (entry) =>
-                    !(
-                      entry.userId === ownId &&
-                      entry.reaction === reaction
-                    )
+                    !(entry.userId === ownId && entry.reaction === reaction)
                 )
               : [
                   ...reactions,
