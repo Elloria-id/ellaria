@@ -55,9 +55,8 @@ const exploreItems = [
 export default function DiscoverPage() {
   return (
     <main className="min-h-screen bg-[#192838] text-[#F5F7FB]">
-      <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+      <div className="mx-auto w-full max-w-5xl space-y-6 px-4 pb-6 pt-20 sm:px-6 sm:pb-8 sm:pt-24">
 
-        {/* Header */}
         <section className="space-y-3">
           <div>
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-[#A8C9EE]">
@@ -85,7 +84,6 @@ export default function DiscoverPage() {
           </form>
         </section>
 
-        {/* Posts & Stories */}
         <section className="rounded-2xl border border-[#A8C9EE]/15 bg-[#22364B] p-4 sm:p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -94,9 +92,7 @@ export default function DiscoverPage() {
               </div>
               <div>
                 <h2 className="font-semibold">Posts & Stories</h2>
-                <p className="text-xs text-[#AAB9C9]">
-                  Community Feed
-                </p>
+                <p className="text-xs text-[#AAB9C9]">Community Feed</p>
               </div>
             </div>
             <Link
@@ -129,7 +125,6 @@ export default function DiscoverPage() {
           </div>
         </section>
 
-        {/* Sharing Community */}
         <section className="rounded-2xl border border-[#A8C9EE]/15 bg-[#22364B] p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -138,9 +133,7 @@ export default function DiscoverPage() {
               </div>
               <div>
                 <h2 className="font-semibold">Sharing Community</h2>
-                <p className="text-xs text-[#AAB9C9]">
-                  Berbagi bersama komunitas
-                </p>
+                <p className="text-xs text-[#AAB9C9]">Berbagi bersama komunitas</p>
               </div>
             </div>
             <Link
@@ -165,13 +158,10 @@ export default function DiscoverPage() {
           </Link>
         </section>
 
-        {/* Explore */}
         <section className="space-y-3">
           <div>
             <h2 className="text-lg font-semibold">Explore</h2>
-            <p className="text-xs text-[#AAB9C9]">
-              Jelajahi dunia Ellaria.
-            </p>
+            <p className="text-xs text-[#AAB9C9]">Jelajahi dunia Ellaria.</p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -203,7 +193,6 @@ export default function DiscoverPage() {
           </div>
         </section>
 
-        {/* Quick Explore */}
         <section className="space-y-3">
           <div>
             <h2 className="text-lg font-semibold">Quick Explore</h2>
