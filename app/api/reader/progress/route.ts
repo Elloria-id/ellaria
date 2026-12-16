@@ -82,16 +82,20 @@ async function getAuthenticatedReader() {
   }
 
   if (session.user.isBanned) {
-    return { error: 'Akun tidak dapat mengakses fitur membaca', status: 403 }
+    return {
+      error: 'Akun tidak dapat mengakses fitur membaca',
+      status: 403,
+    }
   }
 
+  // Role sudah bertipe Role dari session, jadi tidak perlu type predicate.
   const roles = Array.from(
     new Set([
       session.user.role,
       ...(Array.isArray(session.user.roles)
         ? session.user.roles
         : []),
-    ].filter((role): role is string => typeof role === 'string'))
+    ])
   )
 
   return {
