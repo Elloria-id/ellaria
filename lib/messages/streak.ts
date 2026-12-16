@@ -6,10 +6,10 @@ import { prisma } from '@/lib/db/prisma'
 type UpdateStreakInput = {
   conversationId: string
   senderId: string
-  content: string
+  messageId: string
 }
 
-function getLocalDate(timezone: string, date = new Date()) {
+function getLocalDate(timezone: string, date: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
     year: 'numeric',
@@ -30,7 +30,7 @@ function getLocalDate(timezone: string, date = new Date()) {
   )
 }
 
-function getUtcDate(date = new Date()) {
+function getUtcDate(date: Date) {
   return new Date(
     Date.UTC(
       date.getUTCFullYear(),
@@ -64,10 +64,25 @@ function isQualifyingContent(content: string) {
 export async function updateConversationStreak({
   conversationId,
   senderId,
-  content,
+  messageId,
 }: UpdateStreakInput) {
-  if (!isQualifyingContent(content)) {
-    return { qualified: false, reason: 'content_not_qualified' }
+  const message = await prisma.directMessage.findFirst({
+    where: {
+      id: messageId,
+      conversationId,
+      senderId,
+      isDeleted: false,
+      messageType: 'TEXT',
+    },
+    select: {
+      id: true,
+      content: true,
+      createdAt: true,
+    },
+  })
+
+  if (!message || !isQualifyingContent(message.content)) {
+    return { qualified: false, reason: 'message_not_qualified' }
   }
 
   const participants =
@@ -93,31 +108,46 @@ export async function updateConversationStreak({
     (participant) => participant.userId === senderId
   )
 
-  if (!sender) {
-    return { qualified: false, reason: 'sender_not_found' }
+  const other = participants.find(
+    (participant) => participant.userId !== senderId
+  )
+
+  if (!sender || !other) {
+    return { qualified: false, reason: 'invalid_participants' }
   }
 
-  const normalizedContent = content.trim().replace(/\s+/g, ' ')
-  const recentDuplicate = await prisma.directMessage.findFirst({
+  const normalizedContent = message.content
+    .trim()
+    .replace(/\s+/g, ' ')
+
+  const duplicate = await prisma.directMessage.findFirst({
     where: {
+      id: { not: message.id },
       conversationId,
       senderId,
       content: normalizedContent,
       isDeleted: false,
       createdAt: {
-        gte: new Date(Date.now() - 60 * 1000),
+        gte: new Date(message.createdAt.getTime() - 60 * 1000),
+        lt: message.createdAt,
       },
     },
     select: { id: true },
   })
 
-  if (recentDuplicate) {
+  if (duplicate) {
     return { qualified: false, reason: 'repeated_message' }
   }
 
-  const now = new Date()
-  const senderTimezone = sender.user.timezone || 'Asia/Jakarta'
-  const senderDate = getLocalDate(senderTimezone, now)
+  const now = message.createdAt
+  const senderDate = getLocalDate(
+    sender.user.timezone || 'Asia/Jakarta',
+    now
+  )
+  const otherDate = getLocalDate(
+    other.user.timezone || 'Asia/Jakarta',
+    now
+  )
 
   try {
     return await prisma.$transaction(
@@ -140,17 +170,6 @@ export async function updateConversationStreak({
             qualifiedMessageCount: { increment: 1 },
           },
         })
-
-        const other = participants.find(
-          (participant) => participant.userId !== senderId
-        )
-
-        if (!other) {
-          return { qualified: true, streakUpdated: false }
-        }
-
-        const otherTimezone = other.user.timezone || 'Asia/Jakarta'
-        const otherDate = getLocalDate(otherTimezone, now)
 
         const otherDay = await tx.conversationStreakDay.findUnique({
           where: {
