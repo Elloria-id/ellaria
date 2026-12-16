@@ -214,7 +214,7 @@ export async function GET(
     const storage = getStorageProvider()
 
     if (
-      isProof &&
+      (isProof || isChapterImage) &&
       'readPrivateFile' in storage &&
       typeof storage.readPrivateFile === 'function'
     ) {
