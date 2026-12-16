@@ -18,6 +18,61 @@ const chapterSchema = z.object({
   waitSeconds: z.number().min(0).default(6),
 })
 
+const revenuePolicySchema = z.object({
+  minCreatorSharePercent: z.number().min(0).max(100),
+  maxCreatorSharePercent: z.number().min(0).max(100),
+  schemes: z.array(
+    z.object({
+      key: z.string(),
+      name: z.string(),
+      creatorSharePercent: z.number().min(0).max(100),
+      active: z.boolean(),
+    })
+  ),
+})
+
+async function hasValidRevenueScheme(userId: string | null) {
+  if (!userId) return false
+
+  const [profile, setting] = await Promise.all([
+    prisma.creatorProfile.findUnique({
+      where: { userId },
+      select: { revenueSchemeKey: true },
+    }),
+    prisma.siteSetting.findUnique({
+      where: { key: 'creator_revenue_policy' },
+      select: { value: true },
+    }),
+  ])
+
+  if (!profile?.revenueSchemeKey || !setting?.value) {
+    return false
+  }
+
+  const parsed = revenuePolicySchema.safeParse(setting.value)
+
+  if (!parsed.success) return false
+
+  const policy = parsed.data
+
+  if (
+    policy.minCreatorSharePercent >
+    policy.maxCreatorSharePercent
+  ) {
+    return false
+  }
+
+  return policy.schemes.some(
+    (scheme) =>
+      scheme.key === profile.revenueSchemeKey &&
+      scheme.active &&
+      scheme.creatorSharePercent >=
+        policy.minCreatorSharePercent &&
+      scheme.creatorSharePercent <=
+        policy.maxCreatorSharePercent
+  )
+}
+
 async function getCurrentUserRoles(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -180,6 +235,11 @@ export async function POST(req: Request) {
 
     const series = await prisma.series.findUnique({
       where: { id: validated.seriesId },
+      include: {
+        creator: {
+          select: { userId: true },
+        },
+      },
     })
 
     if (!series) {
@@ -201,6 +261,24 @@ export async function POST(req: Request) {
         { success: false, message: 'Forbidden - bukan pemilik series' },
         { status: 403 }
       )
+    }
+
+    if (validated.isPremium) {
+      const hasScheme = await hasValidRevenueScheme(
+        series.creator?.userId ?? null
+      )
+
+      if (!hasScheme) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'CREATOR_REVENUE_SCHEME_REQUIRED',
+            message:
+              'Pilih skema bagi hasil yang aktif sebelum membuat chapter Premium.',
+          },
+          { status: 409 }
+        )
+      }
     }
 
     const chapter = await prisma.chapter.create({
