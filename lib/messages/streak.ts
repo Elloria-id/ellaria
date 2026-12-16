@@ -85,17 +85,16 @@ export async function updateConversationStreak({
     return { qualified: false, reason: 'message_not_qualified' }
   }
 
-  const participants =
-    await prisma.conversationParticipant.findMany({
-      where: { conversationId },
-      select: {
-        userId: true,
-        user: {
-          select: { timezone: true },
-        },
+  const participants = await prisma.conversationParticipant.findMany({
+    where: { conversationId },
+    select: {
+      userId: true,
+      user: {
+        select: { timezone: true },
       },
-      take: 3,
-    })
+    },
+    take: 3,
+  })
 
   if (
     participants.length !== 2 ||
@@ -140,112 +139,119 @@ export async function updateConversationStreak({
   }
 
   const now = message.createdAt
+
   const senderDate = getLocalDate(
     sender.user.timezone || 'Asia/Jakarta',
     now
   )
+
   const otherDate = getLocalDate(
     other.user.timezone || 'Asia/Jakarta',
     now
   )
 
-  try {
-    return await prisma.$transaction(
-      async (tx) => {
-        await tx.conversationStreakDay.upsert({
-          where: {
-            conversationId_userId_localDate: {
-              conversationId,
-              userId: senderId,
-              localDate: senderDate,
-            },
-          },
-          create: {
+  return prisma.$transaction(
+    async (tx) => {
+      // Satu kontribusi per pengguna per tanggal lokal.
+      // Setel ke 1 agar retry pesan tidak menggandakan hitungan.
+      await tx.conversationStreakDay.upsert({
+        where: {
+          conversationId_userId_localDate: {
             conversationId,
             userId: senderId,
             localDate: senderDate,
-            qualifiedMessageCount: 1,
           },
-          update: {
-            qualifiedMessageCount: { increment: 1 },
-          },
-        })
+        },
+        create: {
+          conversationId,
+          userId: senderId,
+          localDate: senderDate,
+          qualifiedMessageCount: 1,
+        },
+        update: {
+          qualifiedMessageCount: 1,
+        },
+      })
 
-        const otherDay = await tx.conversationStreakDay.findUnique({
-          where: {
-            conversationId_userId_localDate: {
-              conversationId,
-              userId: other.userId,
-              localDate: otherDate,
-            },
-          },
-          select: { id: true },
-        })
-
-        if (!otherDay) {
-          return { qualified: true, streakUpdated: false }
-        }
-
-        const streakDate = getUtcDate(now)
-
-        const current = await tx.conversationStreak.findUnique({
-          where: { conversationId },
-        })
-
-        if (
-          current?.lastQualifiedDate &&
-          differenceInDays(streakDate, current.lastQualifiedDate) === 0
-        ) {
-          return {
-            qualified: true,
-            streakUpdated: false,
-            currentStreak: current.currentStreak,
-            longestStreak: current.longestStreak,
-          }
-        }
-
-        const continues =
-          current?.lastQualifiedDate &&
-          differenceInDays(streakDate, current.lastQualifiedDate) === 1
-
-        const nextStreak = continues
-          ? (current?.currentStreak ?? 0) + 1
-          : 1
-
-        const updated = await tx.conversationStreak.upsert({
-          where: { conversationId },
-          create: {
+      const otherDay = await tx.conversationStreakDay.findUnique({
+        where: {
+          conversationId_userId_localDate: {
             conversationId,
-            currentStreak: 1,
-            longestStreak: 1,
-            lastQualifiedDate: streakDate,
-            isActive: true,
+            userId: other.userId,
+            localDate: otherDate,
           },
-          update: {
-            currentStreak: nextStreak,
-            longestStreak: Math.max(
-              current?.longestStreak ?? 0,
-              nextStreak
-            ),
-            lastQualifiedDate: streakDate,
-            isActive: true,
-          },
-        })
+        },
+        select: { id: true },
+      })
 
+      if (!otherDay) {
         return {
           qualified: true,
-          streakUpdated: true,
-          currentStreak: updated.currentStreak,
-          longestStreak: updated.longestStreak,
+          streakUpdated: false,
+          reason: 'waiting_for_other_participant',
         }
-      },
-      {
-        isolationLevel: 'Serializable',
       }
-    )
-  } catch (error) {
-    console.error('UPDATE_CONVERSATION_STREAK_ERROR:', error)
-    throw error
-  }
+
+      const streakDate = getUtcDate(now)
+
+      const current = await tx.conversationStreak.findUnique({
+        where: { conversationId },
+      })
+
+      if (
+        current?.lastQualifiedDate &&
+        differenceInDays(streakDate, current.lastQualifiedDate) === 0
+      ) {
+        return {
+          qualified: true,
+          streakUpdated: false,
+          currentStreak: current.currentStreak,
+          longestStreak: current.longestStreak,
+          isActive: current.isActive,
+        }
+      }
+
+      const continues =
+        current?.lastQualifiedDate &&
+        differenceInDays(streakDate, current.lastQualifiedDate) === 1
+
+      const nextStreak = continues
+        ? (current?.currentStreak ?? 0) + 1
+        : 1
+
+      const active = nextStreak >= 3
+
+      const updated = await tx.conversationStreak.upsert({
+        where: { conversationId },
+        create: {
+          conversationId,
+          currentStreak: 1,
+          longestStreak: 1,
+          lastQualifiedDate: streakDate,
+          isActive: false,
+        },
+        update: {
+          currentStreak: nextStreak,
+          longestStreak: Math.max(
+            current?.longestStreak ?? 0,
+            nextStreak
+          ),
+          lastQualifiedDate: streakDate,
+          isActive: active,
+        },
+      })
+
+      return {
+        qualified: true,
+        streakUpdated: true,
+        currentStreak: updated.currentStreak,
+        longestStreak: updated.longestStreak,
+        isActive: updated.isActive,
+      }
+    },
+    {
+      isolationLevel: 'Serializable',
+    }
+  )
 }
     
