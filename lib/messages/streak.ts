@@ -9,9 +9,22 @@ type UpdateStreakInput = {
   messageId: string
 }
 
+const DEFAULT_TIMEZONE = 'Asia/Jakarta'
+
+function getValidTimezone(timezone?: string | null) {
+  if (!timezone) return DEFAULT_TIMEZONE
+
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone })
+    return timezone
+  } catch {
+    return DEFAULT_TIMEZONE
+  }
+}
+
 function getLocalDate(timezone: string, date: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
+    timeZone: getValidTimezone(timezone),
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -30,21 +43,20 @@ function getLocalDate(timezone: string, date: Date) {
   )
 }
 
-function getUtcDate(date: Date) {
-  return new Date(
-    Date.UTC(
-      date.getUTCFullYear(),
-      date.getUTCMonth(),
-      date.getUTCDate()
-    )
-  )
-}
-
 function differenceInDays(first: Date, second: Date) {
-  return Math.round(
-    (getUtcDate(first).getTime() - getUtcDate(second).getTime()) /
-      86400000
+  const firstDay = Date.UTC(
+    first.getUTCFullYear(),
+    first.getUTCMonth(),
+    first.getUTCDate()
   )
+
+  const secondDay = Date.UTC(
+    second.getUTCFullYear(),
+    second.getUTCMonth(),
+    second.getUTCDate()
+  )
+
+  return Math.round((firstDay - secondDay) / 86400000)
 }
 
 function isQualifyingContent(content: string) {
@@ -87,6 +99,7 @@ export async function updateConversationStreak({
 
   const participants = await prisma.conversationParticipant.findMany({
     where: { conversationId },
+    orderBy: { joinedAt: 'asc' },
     select: {
       userId: true,
       user: {
@@ -138,34 +151,31 @@ export async function updateConversationStreak({
     return { qualified: false, reason: 'repeated_message' }
   }
 
-  const now = message.createdAt
-
-  const senderDate = getLocalDate(
-    sender.user.timezone || 'Asia/Jakarta',
-    now
+  // Zona waktu peserta pertama menjadi acuan hari bersama percakapan.
+  // Kedua peserta tetap memiliki catatan kontribusi masing-masing.
+  const conversationTimezone = getValidTimezone(
+    participants[0].user.timezone
   )
 
-  const otherDate = getLocalDate(
-    other.user.timezone || 'Asia/Jakarta',
-    now
+  const streakDate = getLocalDate(
+    conversationTimezone,
+    message.createdAt
   )
 
   return prisma.$transaction(
     async (tx) => {
-      // Satu kontribusi per pengguna per tanggal lokal.
-      // Setel ke 1 agar retry pesan tidak menggandakan hitungan.
       await tx.conversationStreakDay.upsert({
         where: {
           conversationId_userId_localDate: {
             conversationId,
             userId: senderId,
-            localDate: senderDate,
+            localDate: streakDate,
           },
         },
         create: {
           conversationId,
           userId: senderId,
-          localDate: senderDate,
+          localDate: streakDate,
           qualifiedMessageCount: 1,
         },
         update: {
@@ -178,7 +188,7 @@ export async function updateConversationStreak({
           conversationId_userId_localDate: {
             conversationId,
             userId: other.userId,
-            localDate: otherDate,
+            localDate: streakDate,
           },
         },
         select: { id: true },
@@ -191,8 +201,6 @@ export async function updateConversationStreak({
           reason: 'waiting_for_other_participant',
         }
       }
-
-      const streakDate = getUtcDate(now)
 
       const current = await tx.conversationStreak.findUnique({
         where: { conversationId },
