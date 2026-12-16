@@ -33,16 +33,46 @@ export function loadAblyBrowserSdk(): Promise<AblyBrowserSdk> {
       'script[data-ellaria-ably-sdk]'
     )
 
+    const cleanup = (element: HTMLScriptElement) => {
+      element.removeEventListener('load', handleLoad)
+      element.removeEventListener('error', handleError)
+    }
+
     const handleLoad = () => {
       if (window.Ably?.Realtime) {
+        if (script) {
+          script.dataset.ellariaAblyLoaded = 'true'
+          cleanup(script)
+        }
+
         resolve(window.Ably)
-      } else {
-        reject(new Error('SDK Ably berhasil dimuat tetapi tidak tersedia.'))
+        return
       }
+
+      if (script) cleanup(script)
+
+      reject(
+        new Error('SDK Ably berhasil dimuat tetapi tidak tersedia.')
+      )
     }
 
     const handleError = () => {
+      if (script) {
+        script.dataset.ellariaAblyFailed = 'true'
+        cleanup(script)
+      }
+
       reject(new Error('Gagal memuat SDK realtime.'))
+    }
+
+    if (script?.dataset.ellariaAblyLoaded === 'true') {
+      reject(new Error('SDK Ably sudah dimuat tetapi tidak tersedia.'))
+      return
+    }
+
+    if (script?.dataset.ellariaAblyFailed === 'true') {
+      script.remove()
+      script = null
     }
 
     if (!script) {
@@ -50,12 +80,14 @@ export function loadAblyBrowserSdk(): Promise<AblyBrowserSdk> {
       script.src = 'https://cdn.ably.com/lib/ably.min-2.js'
       script.async = true
       script.dataset.ellariaAblySdk = 'true'
-      script.addEventListener('load', handleLoad, { once: true })
-      script.addEventListener('error', handleError, { once: true })
       document.head.appendChild(script)
-    } else {
-      script.addEventListener('load', handleLoad, { once: true })
-      script.addEventListener('error', handleError, { once: true })
+    }
+
+    script.addEventListener('load', handleLoad, { once: true })
+    script.addEventListener('error', handleError, { once: true })
+
+    if (window.Ably?.Realtime) {
+      handleLoad()
     }
   }).catch((error) => {
     loadingPromise = null
