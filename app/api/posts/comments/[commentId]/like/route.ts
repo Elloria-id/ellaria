@@ -50,6 +50,40 @@ async function canAccessPost(postId: string, userId: string) {
   return Boolean(follow)
 }
 
+async function getAccessibleComment(commentId: string, userId: string) {
+  const comment = await prisma.postComment.findUnique({
+    where: { id: commentId },
+    select: {
+      id: true,
+      postId: true,
+    },
+  })
+
+  if (!comment) {
+    return { error: 'NOT_FOUND' as const }
+  }
+
+  const allowed = await canAccessPost(comment.postId, userId)
+
+  if (!allowed) {
+    return { error: 'UNAVAILABLE' as const }
+  }
+
+  return { comment }
+}
+
+function accessError(error: 'NOT_FOUND' | 'UNAVAILABLE') {
+  return NextResponse.json(
+    {
+      success: false,
+      message: error === 'NOT_FOUND'
+        ? 'Komentar tidak ditemukan'
+        : 'Komentar tidak tersedia',
+    },
+    { status: error === 'NOT_FOUND' ? 404 : 403 }
+  )
+}
+
 export async function POST(req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
@@ -61,50 +95,37 @@ export async function POST(req: Request, { params }: Context) {
       )
     }
 
-    const comment = await prisma.postComment.findUnique({
-      where: { id: params.commentId },
-      select: {
-        id: true,
-        postId: true,
-      },
-    })
-
-    if (!comment) {
-      return NextResponse.json(
-        { success: false, message: 'Komentar tidak ditemukan' },
-        { status: 404 }
-      )
-    }
-
-    const allowed = await canAccessPost(
-      comment.postId,
+    const result = await getAccessibleComment(
+      params.commentId,
       session.user.id
     )
 
-    if (!allowed) {
-      return NextResponse.json(
-        { success: false, message: 'Komentar tidak tersedia' },
-        { status: 403 }
-      )
+    if ('error' in result) {
+      return accessError(result.error)
     }
 
     await prisma.postCommentLike.upsert({
       where: {
         commentId_userId: {
-          commentId: comment.id,
+          commentId: result.comment.id,
           userId: session.user.id,
         },
       },
       create: {
-        commentId: comment.id,
+        commentId: result.comment.id,
         userId: session.user.id,
       },
       update: {},
     })
 
+    const likeCount = await prisma.postCommentLike.count({
+      where: { commentId: result.comment.id },
+    })
+
     return NextResponse.json({
       success: true,
       liked: true,
+      likeCount,
     })
   } catch (error) {
     console.error('LIKE POST COMMENT ERROR:', error)
@@ -126,16 +147,30 @@ export async function DELETE(req: Request, { params }: Context) {
       )
     }
 
+    const result = await getAccessibleComment(
+      params.commentId,
+      session.user.id
+    )
+
+    if ('error' in result) {
+      return accessError(result.error)
+    }
+
     await prisma.postCommentLike.deleteMany({
       where: {
-        commentId: params.commentId,
+        commentId: result.comment.id,
         userId: session.user.id,
       },
+    })
+
+    const likeCount = await prisma.postCommentLike.count({
+      where: { commentId: result.comment.id },
     })
 
     return NextResponse.json({
       success: true,
       liked: false,
+      likeCount,
     })
   } catch (error) {
     console.error('UNLIKE POST COMMENT ERROR:', error)
@@ -145,3 +180,4 @@ export async function DELETE(req: Request, { params }: Context) {
     )
   }
 }
+    
