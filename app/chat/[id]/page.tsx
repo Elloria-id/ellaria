@@ -2,11 +2,12 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ChangeEvent } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { loadAblyBrowserSdk } from '@/lib/realtime/ably-browser'
 import StreakPrompt from './streak-prompt'
+import MessageMedia from './message-media'
 import {
   ArrowLeft,
   Check,
@@ -17,6 +18,7 @@ import {
   Plus,
   Send,
   Video,
+  X,
 } from 'lucide-react'
 
 type ChatUser = {
@@ -34,6 +36,16 @@ type Reaction = {
   messageId?: string
 }
 
+type MessageMediaItem = {
+  id: string
+  type: string
+  url: string
+  thumbnailUrl?: string | null
+  width?: number | null
+  height?: number | null
+  duration?: number | null
+}
+
 type Message = {
   id: string
   content: string
@@ -44,7 +56,7 @@ type Message = {
   isDeleted?: boolean
   messageType?: string
   sender: ChatUser
-  media?: unknown[]
+  media?: MessageMediaItem[]
   reactions?: Reaction[]
   replyTo?: {
     id: string
@@ -62,6 +74,15 @@ type Conversation = {
     longestStreak: number
     isActive: boolean
   } | null
+}
+
+const mediaLimits: Record<string, number> = {
+  'image/jpeg': 10 * 1024 * 1024,
+  'image/png': 10 * 1024 * 1024,
+  'image/webp': 10 * 1024 * 1024,
+  'image/gif': 10 * 1024 * 1024,
+  'video/mp4': 50 * 1024 * 1024,
+  'video/webm': 50 * 1024 * 1024,
 }
 
 function nameOf(user?: ChatUser | null) {
@@ -93,8 +114,7 @@ export default function DirectMessagePage() {
   const [streakRefreshKey, setStreakRefreshKey] = useState(0)
 
   const bottomRef = useRef<HTMLDivElement>(null)
-  const channelRef = useRef<any>(null)
-  const realtimeRef = useRef<any>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -239,11 +259,9 @@ export default function DirectMessagePage() {
           return
         }
 
-        realtimeRef.current = realtime
         channel = realtime.channels.get(
           `private-conversation:${conversationId}`
         )
-        channelRef.current = channel
 
         channel.subscribe('message:new', (event: any) => {
           const incoming = event.data?.message as Message | undefined
@@ -371,8 +389,6 @@ export default function DirectMessagePage() {
         channel.unsubscribe()
       }
       if (realtime) realtime.close()
-      channelRef.current = null
-      realtimeRef.current = null
     }
   }, [conversationId, ownId, status, markRead])
 
@@ -471,6 +487,108 @@ export default function DirectMessagePage() {
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : 'Pesan gagal dikirim.'
+      )
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function uploadMedia(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+
+    if (!file || sending) return
+
+    const maxSize = mediaLimits[file.type]
+
+    if (!maxSize) {
+      setError('Format file tidak didukung. Gunakan JPG, PNG, WebP, GIF, MP4, atau WebM.')
+      return
+    }
+
+    if (file.size <= 0 || file.size > maxSize) {
+      setError(
+        file.type.startsWith('video/')
+          ? 'Ukuran video maksimal 50 MB.'
+          : 'Ukuran gambar maksimal 10 MB.'
+      )
+      return
+    }
+
+    setSending(true)
+    setError('')
+
+    try {
+      const uploadResponse = await fetch(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/media/upload`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mimeType: file.type }),
+        }
+      )
+
+      const uploadResult = await uploadResponse.json()
+
+      if (!uploadResponse.ok || !uploadResult.success) {
+        throw new Error(
+          uploadResult.message || 'Upload media gagal disiapkan.'
+        )
+      }
+
+      const uploadData = uploadResult.data
+
+      const putResponse = await fetch(uploadData.uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': file.type,
+        },
+        body: file,
+      })
+
+      if (!putResponse.ok) {
+        throw new Error('File gagal diunggah ke penyimpanan.')
+      }
+
+      const finalizeResponse = await fetch(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/media`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storageKey: uploadData.storageKey,
+            mimeType: file.type,
+            content: content.trim(),
+            ...(replyTo ? { replyToId: replyTo.id } : {}),
+          }),
+        }
+      )
+
+      const finalizeResult = await finalizeResponse.json()
+
+      if (!finalizeResponse.ok || !finalizeResult.success) {
+        throw new Error(
+          finalizeResult.message || 'Media gagal dikirim.'
+        )
+      }
+
+      const sent = finalizeResult.data as Message
+
+      setMessages((current) =>
+        current.some((item) => item.id === sent.id)
+          ? current
+          : [...current, sent]
+      )
+
+      setContent('')
+      setReplyTo(null)
+      void updateTyping(false)
+      await markRead()
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Media gagal dikirim.'
       )
     } finally {
       setSending(false)
@@ -581,7 +699,7 @@ export default function DirectMessagePage() {
       setMessages((current) =>
         current.map((item) =>
           item.id === messageId
-            ? { ...item, content: '', isDeleted: true }
+            ? { ...item, content: '', media: [], isDeleted: true }
             : item
         )
       )
@@ -773,9 +891,19 @@ export default function DirectMessagePage() {
                           Pesan telah dihapus
                         </p>
                       ) : (
-                        <p className="whitespace-pre-wrap break-words text-sm leading-5">
-                          {message.content}
-                        </p>
+                        <>
+                          {message.content && (
+                            <p className="whitespace-pre-wrap break-words text-sm leading-5">
+                              {message.content}
+                            </p>
+                          )}
+                          {message.media && message.media.length > 0 && (
+                            <MessageMedia
+                              conversationId={conversationId}
+                              media={message.media}
+                            />
+                          )}
+                        </>
                       )}
 
                       <div
@@ -890,14 +1018,15 @@ export default function DirectMessagePage() {
         {replyTo && (
           <div className="mx-auto mb-2 flex max-w-2xl items-center justify-between rounded-lg border border-sky-100/10 bg-sky-100/[0.05] px-3 py-2 text-xs text-white/55">
             <span className="truncate">
-              Membalas: {replyTo.content}
+              Membalas: {replyTo.content || 'Media'}
             </span>
             <button
               type="button"
               onClick={() => setReplyTo(null)}
+              aria-label="Batalkan balasan"
               className="ml-2 text-sky-200"
             >
-              Batal
+              <X size={14} />
             </button>
           </div>
         )}
@@ -906,13 +1035,27 @@ export default function DirectMessagePage() {
           onSubmit={sendMessage}
           className="mx-auto flex max-w-2xl items-end gap-2"
         >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+            className="hidden"
+            onChange={uploadMedia}
+          />
+
           <button
             type="button"
-            aria-label="Lampiran"
-            title="Lampiran media akan diaktifkan pada tahap integrasi media"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 text-white/50"
+            aria-label="Kirim foto, GIF, atau video"
+            title="Lampirkan foto, GIF, atau video"
+            disabled={sending}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 text-white/60 transition hover:bg-white/[0.06] disabled:opacity-40"
           >
-            <Plus size={19} />
+            {sending ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : (
+              <Plus size={19} />
+            )}
           </button>
 
           <textarea
