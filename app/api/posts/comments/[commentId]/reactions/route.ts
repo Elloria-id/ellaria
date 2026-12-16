@@ -1,0 +1,220 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { z } from 'zod'
+import { randomUUID } from 'crypto'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+type Context = {
+  params: { commentId: string }
+}
+
+const reactionSchema = z.object({
+  reaction: z.enum([
+    'LIKE',
+    'LOVE',
+    'LAUGH',
+    'WOW',
+    'SAD',
+    'SUPPORT',
+  ]),
+})
+
+async function canAccessPost(postId: string, userId: string) {
+  const post = await prisma.post.findUnique({
+    where: { id: postId },
+    select: {
+      userId: true,
+      visibility: true,
+    },
+  })
+
+  if (!post) return false
+
+  if (post.userId !== userId) {
+    const block = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: post.userId },
+          { blockerId: post.userId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (block) return false
+  }
+
+  if (post.visibility === 'PUBLIC') return true
+  if (post.userId === userId) return true
+  if (post.visibility === 'PRIVATE') return false
+
+  const follow = await prisma.follow.findUnique({
+    where: {
+      followerId_followingId: {
+        followerId: userId,
+        followingId: post.userId,
+      },
+    },
+    select: { followerId: true },
+  })
+
+  return Boolean(follow)
+}
+
+async function getAccessibleComment(commentId: string, userId: string) {
+  const comment = await prisma.postComment.findUnique({
+    where: { id: commentId },
+    select: {
+      id: true,
+      postId: true,
+    },
+  })
+
+  if (!comment) {
+    return { error: 'NOT_FOUND' as const }
+  }
+
+  const allowed = await canAccessPost(comment.postId, userId)
+
+  if (!allowed) {
+    return { error: 'UNAVAILABLE' as const }
+  }
+
+  return { comment }
+}
+
+function accessError(error: 'NOT_FOUND' | 'UNAVAILABLE') {
+  return NextResponse.json(
+    {
+      success: false,
+      message: error === 'NOT_FOUND'
+        ? 'Komentar tidak ditemukan'
+        : 'Komentar tidak tersedia',
+    },
+    { status: error === 'NOT_FOUND' ? 404 : 403 }
+  )
+}
+
+export async function POST(req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        { status: 401 }
+      )
+    }
+
+    const body = await req.json()
+    const data = reactionSchema.parse(body)
+
+    const result = await getAccessibleComment(
+      params.commentId,
+      session.user.id
+    )
+
+    if ('error' in result) {
+      return accessError(result.error)
+    }
+
+    const reaction = await prisma.postCommentReaction.upsert({
+      where: {
+        commentId_userId: {
+          commentId: result.comment.id,
+          userId: session.user.id,
+        },
+      },
+      create: {
+        id: randomUUID(),
+        commentId: result.comment.id,
+        userId: session.user.id,
+        reaction: data.reaction,
+      },
+      update: {
+        reaction: data.reaction,
+      },
+    })
+
+    const counts = await prisma.postCommentReaction.groupBy({
+      by: ['reaction'],
+      where: { commentId: result.comment.id },
+      _count: { reaction: true },
+    })
+
+    return NextResponse.json({
+      success: true,
+      reaction: reaction.reaction,
+      counts: counts.map((item) => ({
+        reaction: item.reaction,
+        count: item._count.reaction,
+      })),
+    })
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json(
+        { success: false, message: 'Jenis reaksi tidak valid' },
+        { status: 400 }
+      )
+    }
+
+    console.error('CREATE COMMENT REACTION ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal memberikan reaksi' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function DELETE(req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        { status: 401 }
+      )
+    }
+
+    const result = await getAccessibleComment(
+      params.commentId,
+      session.user.id
+    )
+
+    if ('error' in result) {
+      return accessError(result.error)
+    }
+
+    await prisma.postCommentReaction.deleteMany({
+      where: {
+        commentId: result.comment.id,
+        userId: session.user.id,
+      },
+    })
+
+    const counts = await prisma.postCommentReaction.groupBy({
+      by: ['reaction'],
+      where: { commentId: result.comment.id },
+      _count: { reaction: true },
+    })
+
+    return NextResponse.json({
+      success: true,
+      reaction: null,
+      counts: counts.map((item) => ({
+        reaction: item.reaction,
+        count: item._count.reaction,
+      })),
+    })
+  } catch (error) {
+    console.error('DELETE COMMENT REACTION ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal menghapus reaksi' },
+      { status: 500 }
+    )
+  }
+}
+    
