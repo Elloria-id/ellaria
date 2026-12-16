@@ -1,3 +1,4 @@
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getServerSession } from 'next-auth'
@@ -9,6 +10,17 @@ const publishSchema = z.object({
   seriesId: z.string().optional(),
   chapterId: z.string().optional(),
   published: z.boolean(),
+})
+
+const revenuePolicySchema = z.object({
+  minCreatorSharePercent: z.number().min(0).max(100),
+  maxCreatorSharePercent: z.number().min(0).max(100),
+  schemes: z.array(z.object({
+    key: z.string(),
+    name: z.string(),
+    creatorSharePercent: z.number().min(0).max(100),
+    active: z.boolean(),
+  })),
 })
 
 async function getCurrentUserRoles(userId: string) {
@@ -27,6 +39,42 @@ async function getCurrentUserRoles(userId: string) {
     user.role,
     ...user.userRoles.map((item) => item.role),
   ]))
+}
+
+async function hasValidRevenueScheme(ownerId: string) {
+  const [profile, setting] = await Promise.all([
+    prisma.creatorProfile.findUnique({
+      where: { userId: ownerId },
+      select: { revenueSchemeKey: true },
+    }),
+    prisma.siteSetting.findUnique({
+      where: { key: 'creator_revenue_policy' },
+      select: { value: true },
+    }),
+  ])
+
+  if (!profile?.revenueSchemeKey || !setting?.value) {
+    return false
+  }
+
+  const parsed = revenuePolicySchema.safeParse(setting.value)
+
+  if (!parsed.success) return false
+
+  const policy = parsed.data
+
+  if (
+    policy.minCreatorSharePercent > policy.maxCreatorSharePercent
+  ) {
+    return false
+  }
+
+  return policy.schemes.some((scheme) =>
+    scheme.key === profile.revenueSchemeKey &&
+    scheme.active &&
+    scheme.creatorSharePercent >= policy.minCreatorSharePercent &&
+    scheme.creatorSharePercent <= policy.maxCreatorSharePercent
+  )
 }
 
 async function notifyFollowers(
@@ -135,6 +183,29 @@ export async function PUT(req: Request) {
         )
       }
 
+      if (validated.published) {
+        const premiumChapters = await prisma.chapter.count({
+          where: {
+            seriesId: series.id,
+            isPremium: true,
+          },
+        })
+
+        if (
+          premiumChapters > 0 &&
+          !(await hasValidRevenueScheme(series.ownerId ?? ''))
+        ) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: 'CREATOR_REVENUE_SCHEME_REQUIRED',
+              message: 'Pilih skema pendapatan yang aktif sebelum mempublikasikan series dengan chapter Premium.',
+            },
+            { status: 409 }
+          )
+        }
+      }
+
       await prisma.series.update({
         where: { id: validated.seriesId },
         data: { published: validated.published },
@@ -168,6 +239,21 @@ export async function PUT(req: Request) {
         return NextResponse.json(
           { success: false, message: 'Forbidden' },
           { status: 403 }
+        )
+      }
+
+      if (
+        validated.published &&
+        chapter.isPremium &&
+        !(await hasValidRevenueScheme(chapter.series.ownerId ?? ''))
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'CREATOR_REVENUE_SCHEME_REQUIRED',
+            message: 'Pilih skema pendapatan yang aktif sebelum mempublikasikan chapter Premium.',
+          },
+          { status: 409 }
         )
       }
 
@@ -210,3 +296,4 @@ export async function PUT(req: Request) {
     )
   }
 }
+    
