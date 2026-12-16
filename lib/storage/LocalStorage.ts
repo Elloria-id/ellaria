@@ -33,6 +33,7 @@ export class LocalStorageProvider implements StorageProvider {
       !key ||
       key.startsWith('/') ||
       key.includes('\\') ||
+      key.includes('\0') ||
       key.split('/').some(
         (part) => !part || part === '.' || part === '..'
       )
@@ -53,6 +54,13 @@ export class LocalStorageProvider implements StorageProvider {
     }
 
     return fullPath
+  }
+
+  private isPrivateKey(key: string): boolean {
+    return (
+      key.startsWith('proofs/') ||
+      key.startsWith('chapters/')
+    )
   }
 
   private storageUrl(key: string): string {
@@ -79,7 +87,7 @@ export class LocalStorageProvider implements StorageProvider {
     mimeType: string
   ): Promise<string> {
     const safeKey = this.validateKey(key)
-    const isPrivate = safeKey.startsWith('proofs/')
+    const isPrivate = this.isPrivateKey(safeKey)
 
     const fullPath = this.resolvePath(
       isPrivate ? this.privateDir : this.baseDir,
@@ -105,13 +113,11 @@ export class LocalStorageProvider implements StorageProvider {
   ): Promise<string> {
     const safeKey = this.validateKey(key)
 
-    if (safeKey.startsWith('proofs/')) {
+    if (this.isPrivateKey(safeKey) || signed) {
       return this.storageUrl(safeKey)
     }
 
-    return signed
-      ? this.storageUrl(safeKey)
-      : this.publicUrl(safeKey)
+    return this.publicUrl(safeKey)
   }
 
   async getSignedUrl(
@@ -120,7 +126,7 @@ export class LocalStorageProvider implements StorageProvider {
   ): Promise<string> {
     const safeKey = this.validateKey(key)
 
-    if (safeKey.startsWith('proofs/')) {
+    if (this.isPrivateKey(safeKey)) {
       return this.storageUrl(safeKey)
     }
 
@@ -130,7 +136,7 @@ export class LocalStorageProvider implements StorageProvider {
   async readPrivateFile(key: string): Promise<Buffer> {
     const safeKey = this.validateKey(key)
 
-    if (!safeKey.startsWith('proofs/')) {
+    if (!this.isPrivateKey(safeKey)) {
       throw new Error('Private file access denied')
     }
 
@@ -144,7 +150,7 @@ export class LocalStorageProvider implements StorageProvider {
 
   async delete(key: string): Promise<void> {
     const safeKey = this.validateKey(key)
-    const isPrivate = safeKey.startsWith('proofs/')
+    const isPrivate = this.isPrivateKey(safeKey)
 
     const fullPath = this.resolvePath(
       isPrivate ? this.privateDir : this.baseDir,
