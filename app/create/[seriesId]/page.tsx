@@ -18,6 +18,7 @@ import {
   X,
   Pencil,
 } from 'lucide-react'
+import CreatorRevenueSchemePanel from '../CreatorRevenueSchemePanel'
 
 type Series = {
   id: string
@@ -330,6 +331,8 @@ export default function SeriesManagementPage() {
 
         {series && (
           <>
+            <CreatorRevenueSchemePanel />
+
             <section className="overflow-hidden rounded-3xl border border-white/10 bg-[#101d2b]">
               <div className="flex flex-col gap-5 p-5 sm:flex-row sm:p-7">
                 <div className="h-44 w-full shrink-0 overflow-hidden rounded-2xl bg-white/5 sm:h-52 sm:w-36">
