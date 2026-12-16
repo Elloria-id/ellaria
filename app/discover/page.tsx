@@ -1,284 +1,484 @@
 
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
-  ArrowUpRight,
-  BookOpen,
-  ChevronRight,
-  Clock3,
-  Gift,
-  Image as ImageIcon,
+  Heart,
+  MessageCircle,
+  Bookmark,
+  RefreshCw,
   Plus,
-  Search,
-  Sparkles,
-  TrendingUp,
+  Image as ImageIcon,
+  Compass,
   Users,
+  TrendingUp,
+  Share2,
+  Gift,
 } from 'lucide-react'
 
-const shortcuts = [
-  {
-    title: 'Trending',
-    description: 'Cerita yang sedang populer',
-    href: '/trending',
-    icon: TrendingUp,
-  },
-  {
-    title: 'New Series',
-    description: 'Cerita yang baru hadir',
-    href: '/new-series',
-    icon: Sparkles,
-  },
-  {
-    title: 'New Updates',
-    description: 'Chapter terbaru',
-    href: '/new-update',
-    icon: Clock3,
-  },
+type Post = {
+  id: string
+  content: string | null
+  mediaUrls: string[]
+  type: string
+  createdAt: string
+  isLiked: boolean
+  isBookmarked: boolean
+  user: {
+    id: string
+    username: string
+    displayName: string | null
+    avatar: string | null
+  }
+  _count: {
+    likes: number
+    comments: number
+  }
+  sharingGiveaway?: {
+    id: string
+    status: string
+  } | null
+}
+
+const tabs = [
+  { id: 'for-you', label: 'For You', icon: Compass },
+  { id: 'following', label: 'Following', icon: Users },
+  { id: 'popular', label: 'Popular', icon: TrendingUp },
 ]
 
-const exploreItems = [
-  {
-    title: 'Comics',
-    description: 'Temukan manga, manhwa, manhua, novel, dan cerita lainnya.',
-    href: '/search?type=series',
-    icon: BookOpen,
-    label: 'Jelajahi bacaan',
-  },
-  {
-    title: 'People',
-    description: 'Temukan kreator, pembaca, dan pengguna Ellaria.',
-    href: '/search?type=user',
-    icon: Users,
-    label: 'Temukan pengguna',
-  },
-]
+function formatDate(value: string) {
+  const date = new Date(value)
 
-const cardStyle =
-  'rounded-2xl border border-sky-100/10 bg-[#22364B]'
+  if (Number.isNaN(date.getTime())) return ''
 
-export default function DiscoverPage() {
+  return date.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+export default function PostsPage() {
+  const [feed, setFeed] = useState('for-you')
+  const [posts, setPosts] = useState<Post[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState('')
+
+  const loadPosts = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch(
+        `/api/posts?feed=${feed}&limit=20`,
+        { cache: 'no-store' }
+      )
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Gagal memuat postingan')
+      }
+
+      setPosts(data.posts || [])
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [feed])
+
+  useEffect(() => {
+    loadPosts()
+  }, [loadPosts])
+
+  async function toggleLike(postId: string, liked: boolean) {
+    if (busyId) return
+
+    setBusyId(postId)
+
+    try {
+      const response = await fetch(`/api/posts/${postId}/like`, {
+        method: liked ? 'DELETE' : 'POST',
+      })
+
+      const data = await response.json().catch(() => null)
+
+      if (!response.ok || data?.success === false) {
+        throw new Error(data?.message || 'Gagal memperbarui suka')
+      }
+
+      setPosts((current) =>
+        current.map((post) =>
+          post.id === postId
+            ? {
+                ...post,
+                isLiked: !liked,
+                _count: {
+                  ...post._count,
+                  likes: Math.max(
+                    0,
+                    post._count.likes + (liked ? -1 : 1)
+                  ),
+                },
+              }
+            : post
+        )
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan'
+      )
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function toggleBookmark(postId: string, bookmarked: boolean) {
+    if (busyId) return
+
+    setBusyId(postId)
+
+    try {
+      const response = await fetch(
+        `/api/posts/${postId}/bookmark`,
+        { method: bookmarked ? 'DELETE' : 'POST' }
+      )
+
+      const data = await response.json().catch(() => null)
+
+      if (!response.ok || data?.success === false) {
+        throw new Error(data?.message || 'Gagal memperbarui bookmark')
+      }
+
+      setPosts((current) =>
+        current.map((post) =>
+          post.id === postId
+            ? { ...post, isBookmarked: !bookmarked }
+            : post
+        )
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan'
+      )
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function sharePost(post: Post) {
+    const url = `${window.location.origin}/discover/posts/${post.id}`
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `Postingan ${post.user.displayName || post.user.username}`,
+          text: post.content || 'Lihat postingan di Ellaria',
+          url,
+        })
+      } else {
+        await navigator.clipboard.writeText(url)
+        setError('Link postingan berhasil disalin.')
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return
+      setError('Tidak dapat membagikan postingan.')
+    }
+  }
+
   return (
-    <main className="min-h-screen bg-[#192838] px-3 pb-24 pt-24 text-[#F5F7FB] sm:px-5 md:pb-12">
-      <div className="mx-auto max-w-5xl">
-        <header className="mb-7">
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-200/75">
-            Explore Ellaria
-          </p>
+    <main className="min-h-screen bg-[#192838] px-3 pb-28 pt-24 text-[#F5F7FB] sm:px-6">
+      <div className="mx-auto max-w-2xl">
+        <header className="mb-6 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <Link
+              href="/discover"
+              className="mb-2 inline-flex items-center gap-1.5 text-xs text-sky-200/75 transition hover:text-sky-200"
+            >
+              <Compass size={13} />
+              Discover
+            </Link>
 
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            Discover
-          </h1>
+            <h1 className="text-2xl font-bold tracking-tight">
+              Posts
+            </h1>
 
-          <p className="mt-1.5 max-w-lg text-xs leading-5 text-white/55 sm:text-sm">
-            Temukan bacaan baru, kenali pengguna lain, dan
-            jelajahi aktivitas komunitas Ellaria.
-          </p>
+            <p className="mt-1 text-xs text-white/50">
+              Cerita dan aktivitas komunitas Ellaria.
+            </p>
+          </div>
 
           <Link
-            href="/search"
-            className="mt-4 flex h-11 items-center gap-3 rounded-xl border border-sky-100/10 bg-[#22364B] px-3.5 text-xs text-white/50 transition hover:border-sky-200/25 hover:bg-[#293F56]"
+            href="/discover/posts/create"
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#A8C9EE] px-3 text-xs font-semibold text-[#192838] transition hover:bg-[#C0D8F3]"
           >
-            <Search size={16} className="text-sky-200" />
-            <span className="flex-1">
-              Cari komik, pengguna, postingan...
-            </span>
-            <ChevronRight size={15} />
+            <Plus size={16} />
+            Buat
           </Link>
         </header>
 
-        <section className="mb-6">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-semibold">
-                Posts & Stories
-              </h2>
-              <p className="mt-1 text-[11px] text-white/50">
-                Community Feed Ellaria
-              </p>
+        <section className="mb-5 rounded-2xl border border-sky-100/10 bg-[#22364B]/80 p-1.5">
+          <nav className="grid grid-cols-3 gap-1">
+            {tabs.map((tab) => {
+              const Icon = tab.icon
+              const active = feed === tab.id
+
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFeed(tab.id)}
+                  aria-pressed={active}
+                  className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'border border-sky-200/20 bg-sky-200/15 text-sky-200'
+                      : 'text-white/50 hover:bg-white/[0.045] hover:text-white/80'
+                  }`}
+                >
+                  <Icon size={14} />
+                  {tab.label}
+                </button>
+              )
+            })}
+          </nav>
+        </section>
+
+        {error && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-300/15 bg-red-300/[0.07] p-3 text-xs text-red-200">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={loadPosts}
+              className="shrink-0 underline underline-offset-2"
+            >
+              Coba lagi
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="space-y-4">
+            {[1, 2, 3].map((item) => (
+              <div
+                key={item}
+                className="rounded-2xl border border-sky-100/10 bg-[#22364B] p-4"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-full bg-white/[0.07]" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3 w-28 rounded bg-white/[0.07]" />
+                    <div className="h-2.5 w-20 rounded bg-white/[0.05]" />
+                  </div>
+                </div>
+                <div className="mt-5 h-3 w-full rounded bg-white/[0.06]" />
+                <div className="mt-2 h-3 w-3/4 rounded bg-white/[0.06]" />
+                <div className="mt-5 h-28 rounded-xl bg-white/[0.04]" />
+              </div>
+            ))}
+          </div>
+        ) : posts.length === 0 ? (
+          <div className="rounded-2xl border border-sky-100/10 bg-[#22364B]/80 px-5 py-16 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-sky-200/10 bg-sky-200/[0.07]">
+              <ImageIcon size={25} className="text-sky-200/70" />
             </div>
+
+            <h2 className="font-semibold">
+              Belum ada postingan
+            </h2>
+
+            <p className="mx-auto mt-2 max-w-xs text-xs leading-5 text-white/50">
+              Belum ada aktivitas di bagian ini. Kamu bisa memulai
+              percakapan pertama di komunitas Ellaria.
+            </p>
 
             <Link
-              href="/discover/posts"
-              className="flex items-center gap-1 text-[11px] font-medium text-sky-200"
+              href="/discover/posts/create"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#A8C9EE] px-4 py-2.5 text-xs font-semibold text-[#192838] transition hover:bg-[#C0D8F3]"
             >
-              Lihat semua
-              <ArrowUpRight size={13} />
+              <Plus size={15} />
+              Buat postingan
             </Link>
           </div>
-
-          <div className={`${cardStyle} p-3.5 sm:p-4`}>
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-100/10 bg-sky-200/[0.07] text-sky-200">
-                <ImageIcon size={19} />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-semibold">
-                  Community Feed
-                </h3>
-                <p className="mt-1 text-[11px] leading-5 text-white/55">
-                  Lihat Stories, foto, tulisan, dan aktivitas
-                  pengguna Ellaria.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {['Stories', 'Posts', 'Comments', 'Bookmarks'].map(
-                (item) => (
-                  <span
-                    key={item}
-                    className="rounded-full border border-sky-100/10 bg-white/[0.035] px-2.5 py-1 text-[10px] text-white/65"
-                  >
-                    {item}
-                  </span>
-                )
-              )}
-            </div>
-
-            <div className="mt-3 flex gap-2">
-              <Link
-                href="/discover/posts"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#A8C9EE] px-3 text-[11px] font-semibold text-[#192838] transition hover:bg-[#C0D8F3]"
-              >
-                <ImageIcon size={14} />
-                Buka Posts
-              </Link>
-
-              <Link
-                href="/discover/posts/create"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-100/10 bg-white/[0.04] px-3 text-[11px] font-medium text-white/80 transition hover:bg-white/[0.08]"
-              >
-                <Plus size={14} />
-                Buat Post
-              </Link>
-            </div>
-          </div>
-        </section>
-
-        <section className="mb-6">
-          <div className="mb-3">
-            <h2 className="text-base font-semibold">
-              Sharing Community
-            </h2>
-            <p className="mt-1 text-[11px] text-white/50">
-              Berbagi dan temukan item dari komunitas.
-            </p>
-          </div>
-
-          <Link
-            href="/discover/sharing"
-            className={`${cardStyle} group flex items-center gap-3 p-3.5 transition hover:border-sky-200/25 hover:bg-[#293F56]`}
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-100/10 bg-sky-200/[0.07] text-sky-200">
-              <Gift size={19} />
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold">
-                Sharing & Giveaway
-              </h3>
-              <p className="mt-1 text-[11px] text-white/50">
-                Lihat item yang dibagikan dan riwayat klaim.
-              </p>
-            </div>
-
-            <ChevronRight
-              size={17}
-              className="shrink-0 text-white/40 transition group-hover:text-sky-200"
-            />
-          </Link>
-        </section>
-
-        <section className="mb-6">
-          <div className="mb-3">
-            <h2 className="text-base font-semibold">
-              Explore
-            </h2>
-            <p className="mt-1 text-[11px] text-white/50">
-              Temukan bacaan dan orang baru.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            {exploreItems.map((item) => {
-              const Icon = item.icon
+        ) : (
+          <div className="space-y-4">
+            {posts.map((post) => {
+              const isGiveaway = post.type === 'SHOP_SHARE'
 
               return (
-                <Link
-                  key={item.title}
-                  href={item.href}
-                  className={`${cardStyle} group flex min-h-[132px] flex-col p-3 transition hover:border-sky-200/25 hover:bg-[#293F56]`}
+                <article
+                  key={post.id}
+                  className="overflow-hidden rounded-2xl border border-sky-100/10 bg-[#22364B]/95 shadow-[0_8px_25px_rgba(0,0,0,0.12)]"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-100/10 bg-sky-200/[0.07] text-sky-200">
-                      <Icon size={18} />
-                    </span>
+                  <div className="flex items-center gap-3 p-4">
+                    <Link
+                      href={`/profile/${post.user.username}`}
+                      className="shrink-0"
+                      aria-label={`Profil ${post.user.username}`}
+                    >
+                      {post.user.avatar ? (
+                        <img
+                          src={post.user.avatar}
+                          alt=""
+                          loading="lazy"
+                          className="h-10 w-10 rounded-full border border-white/10 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/10 bg-sky-200/[0.09] font-semibold text-sky-200">
+                          {(post.user.displayName || post.user.username)
+                            .charAt(0)
+                            .toUpperCase()}
+                        </div>
+                      )}
+                    </Link>
 
-                    <ArrowUpRight
-                      size={15}
-                      className="text-white/35 transition group-hover:text-sky-200"
-                    />
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        href={`/profile/${post.user.username}`}
+                        className="block truncate text-sm font-semibold transition hover:text-sky-200"
+                      >
+                        {post.user.displayName || post.user.username}
+                      </Link>
+
+                      <p className="mt-0.5 truncate text-[11px] text-white/45">
+                        @{post.user.username}
+                        {formatDate(post.createdAt) && (
+                          <> · {formatDate(post.createdAt)}</>
+                        )}
+                      </p>
+                    </div>
                   </div>
 
-                  <h3 className="mt-3 text-sm font-semibold">
-                    {item.title}
-                  </h3>
+                  {isGiveaway && (
+                    <div className="mx-4 mb-4 flex items-center justify-between gap-3 rounded-xl border border-sky-200/15 bg-sky-200/[0.055] p-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-200/[0.1] text-sky-200">
+                          <Gift size={18} />
+                        </div>
 
-                  <p className="mt-1 text-[10px] leading-4 text-white/50">
-                    {item.description}
-                  </p>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-sky-200">
+                            Sharing Giveaway
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-white/50">
+                            Item dibagikan melalui sistem klaim Ellaria.
+                          </p>
+                        </div>
+                      </div>
 
-                  <span className="mt-auto pt-3 text-[10px] font-medium text-sky-200">
-                    {item.label}
-                  </span>
-                </Link>
+                      <Link
+                        href="/discover/sharing"
+                        className="shrink-0 rounded-lg border border-sky-200/15 bg-sky-200/[0.08] px-2.5 py-2 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-200/[0.14]"
+                      >
+                        Lihat
+                      </Link>
+                    </div>
+                  )}
+
+                  {post.content && (
+                    <p className="whitespace-pre-wrap break-words px-4 pb-4 text-sm leading-7 text-white/85">
+                      {post.content}
+                    </p>
+                  )}
+
+                  {post.mediaUrls.length > 0 && (
+                    <div
+                      className={`grid gap-1 overflow-hidden ${
+                        post.mediaUrls.length > 1
+                          ? 'grid-cols-2'
+                          : 'grid-cols-1'
+                      }`}
+                    >
+                      {post.mediaUrls.map((url, index) => (
+                        <img
+                          key={`${post.id}-${index}`}
+                          src={url}
+                          alt={`Media postingan ${index + 1}`}
+                          loading="lazy"
+                          className={`w-full bg-black/20 object-contain ${
+                            post.mediaUrls.length === 1
+                              ? 'max-h-[520px]'
+                              : 'aspect-square max-h-64'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-white/[0.07] px-4 py-3.5">
+                    <button
+                      type="button"
+                      disabled={busyId === post.id}
+                      onClick={() => toggleLike(post.id, post.isLiked)}
+                      aria-label={post.isLiked ? 'Batalkan suka' : 'Sukai postingan'}
+                      className={`flex items-center gap-2 text-xs transition disabled:opacity-40 ${
+                        post.isLiked
+                          ? 'text-pink-300'
+                          : 'text-white/60 hover:text-pink-200'
+                      }`}
+                    >
+                      <Heart
+                        size={18}
+                        fill={post.isLiked ? 'currentColor' : 'none'}
+                      />
+                      {post._count.likes}
+                    </button>
+
+                    <Link
+                      href={`/discover/posts/${post.id}`}
+                      className="flex items-center gap-2 text-xs text-white/60 transition hover:text-sky-200"
+                    >
+                      <MessageCircle size={18} />
+                      {post._count.comments}
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => sharePost(post)}
+                      className="flex items-center gap-2 text-xs text-white/60 transition hover:text-sky-200"
+                    >
+                      <Share2 size={17} />
+                      Bagikan
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busyId === post.id}
+                      onClick={() =>
+                        toggleBookmark(post.id, post.isBookmarked)
+                      }
+                      aria-label={post.isBookmarked ? 'Hapus bookmark' : 'Simpan postingan'}
+                      className={`ml-auto transition disabled:opacity-40 ${
+                        post.isBookmarked
+                          ? 'text-sky-300'
+                          : 'text-white/60 hover:text-sky-200'
+                      }`}
+                    >
+                      <Bookmark
+                        size={18}
+                        fill={post.isBookmarked ? 'currentColor' : 'none'}
+                      />
+                    </button>
+                  </div>
+                </article>
               )
             })}
           </div>
-        </section>
+        )}
 
-        <section>
-          <div className="mb-3">
-            <h2 className="text-base font-semibold">
-              Quick Explore
-            </h2>
-            <p className="mt-1 text-[11px] text-white/50">
-              Akses cepat ke koleksi dan pembaruan Ellaria.
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            {shortcuts.map((item) => {
-              const Icon = item.icon
-
-              return (
-                <Link
-                  key={item.title}
-                  href={item.href}
-                  className={`${cardStyle} flex items-center gap-3 p-3 transition hover:border-sky-200/25 hover:bg-[#293F56]`}
-                >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-100/10 bg-sky-200/[0.07] text-sky-200">
-                    <Icon size={17} />
-                  </span>
-
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-semibold">
-                      {item.title}
-                    </span>
-                    <span className="mt-0.5 block text-[10px] text-white/50">
-                      {item.description}
-                    </span>
-                  </span>
-
-                  <ChevronRight
-                    size={16}
-                    className="text-white/40"
-                  />
-                </Link>
-              )
-            })}
-          </div>
-        </section>
+        {!loading && posts.length > 0 && (
+          <button
+            type="button"
+            onClick={loadPosts}
+            className="mx-auto mt-6 flex items-center gap-2 rounded-xl border border-sky-100/10 bg-[#22364B]/80 px-4 py-2.5 text-xs font-medium text-white/60 transition hover:border-sky-200/20 hover:text-sky-200"
+          >
+            <RefreshCw size={14} />
+            Muat ulang
+          </button>
+        )}
       </div>
     </main>
   )
