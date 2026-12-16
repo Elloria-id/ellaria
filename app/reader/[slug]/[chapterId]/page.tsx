@@ -1,11 +1,14 @@
 
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
+import { getServerSession } from 'next-auth'
 
 import { prisma } from '@/lib/db/prisma'
+import { authOptions } from '@/lib/auth/auth'
 import MangaReader from '@/components/reader/MangaReader'
 import NovelReader from '@/components/reader/NovelReader'
 import CommentsSection from '@/components/reader/CommentsSection'
+import UnlockChapter from '@/components/reader/UnlockChapter'
 import { getStorageProvider } from '@/lib/storage/provider'
 import { getReadingMaintenance } from '@/lib/maintenance/reading'
 import { ROUTES } from '@/lib/routes'
@@ -46,7 +49,15 @@ export default async function ReaderPage({ params }: PageProps) {
       },
     },
     include: {
-      series: true,
+      series: {
+        include: {
+          creator: {
+            select: {
+              userId: true,
+            },
+          },
+        },
+      },
       images: {
         orderBy: {
           pageNumber: 'asc',
@@ -56,6 +67,59 @@ export default async function ReaderPage({ params }: PageProps) {
   })
 
   if (!chapter) notFound()
+
+  const session = await getServerSession(authOptions)
+  const userId = session?.user?.id
+  const userRoles = Array.isArray(session?.user?.roles)
+    ? session.user.roles
+    : []
+
+  const isPrivileged =
+    session?.user?.role === 'ADMIN' ||
+    session?.user?.role === 'FOUNDER' ||
+    userRoles.includes('ADMIN') ||
+    userRoles.includes('FOUNDER')
+
+  const isOwner =
+    Boolean(userId) &&
+    (
+      chapter.series.ownerId === userId ||
+      chapter.series.creator?.userId === userId
+    )
+
+  const coinPrice = Number(chapter.coinPrice || 0)
+  const requiresUnlock =
+    Boolean(chapter.isPremium || chapter.isLocked) &&
+    coinPrice > 0
+
+  if (requiresUnlock && !isOwner && !isPrivileged) {
+    let hasEntitlement = false
+
+    if (userId && !session?.user?.isBanned) {
+      const entitlement = await prisma.chapterEntitlement.findUnique({
+        where: {
+          userId_chapterId: {
+            userId,
+            chapterId: chapter.id,
+          },
+        },
+        select: {
+          id: true,
+        },
+      })
+
+      hasEntitlement = Boolean(entitlement)
+    }
+
+    if (!hasEntitlement) {
+      return (
+        <UnlockChapter
+          chapterId={chapter.id}
+          coinPrice={coinPrice}
+        />
+      )
+    }
+  }
 
   const chapters = await prisma.chapter.findMany({
     where: {
@@ -128,9 +192,7 @@ export default async function ReaderPage({ params }: PageProps) {
           chapterId={chapter.id}
           title={`${chapter.series.title} — Chapter ${chapter.chapterNumber}`}
           images={orderedImages}
-          coinPrice={Number(
-            (chapter as { coinPrice?: number | null }).coinPrice || 0
-          )}
+          coinPrice={coinPrice}
         />
       )}
 
