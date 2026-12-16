@@ -3,8 +3,6 @@
 const nextConfig = {
   reactStrictMode: true,
 
-  transpilePackages: ['ably'],
-
   images: {
     remotePatterns: [
       {
@@ -18,6 +16,7 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: '10mb',
     },
+    serverComponentsExternalPackages: ['ably'],
   },
 }
 
