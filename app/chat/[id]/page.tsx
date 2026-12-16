@@ -112,6 +112,7 @@ export default function DirectMessagePage() {
   const [online, setOnline] = useState(false)
   const [error, setError] = useState('')
   const [streakRefreshKey, setStreakRefreshKey] = useState(0)
+  const [otherReadAt, setOtherReadAt] = useState<string | null>(null)
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -166,6 +167,26 @@ export default function DirectMessagePage() {
     setConversation(found)
   }, [conversationId])
 
+  const loadReadStatus = useCallback(async () => {
+    if (!conversationId) return
+
+    try {
+      const response = await fetch(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/read`,
+        { cache: 'no-store' }
+      )
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Status baca gagal dimuat.')
+      }
+
+      setOtherReadAt(result.data?.otherReadAt ?? null)
+    } catch (cause) {
+      console.error('LOAD_MESSAGE_READ_STATUS_ERROR:', cause)
+    }
+  }, [conversationId])
+
   const markRead = useCallback(async () => {
     if (!conversationId) return
 
@@ -194,6 +215,9 @@ export default function DirectMessagePage() {
         await loadMessages()
         if (cancelled) return
 
+        await loadReadStatus()
+        if (cancelled) return
+
         await markRead()
       } catch (cause) {
         if (!cancelled) {
@@ -212,7 +236,14 @@ export default function DirectMessagePage() {
     return () => {
       cancelled = true
     }
-  }, [status, conversationId, loadConversation, loadMessages, markRead])
+  }, [
+    status,
+    conversationId,
+    loadConversation,
+    loadMessages,
+    loadReadStatus,
+    markRead,
+  ])
 
   useEffect(() => {
     if (!conversationId || !ownId || status !== 'authenticated') return
@@ -336,8 +367,24 @@ export default function DirectMessagePage() {
           )
         })
 
-        channel.subscribe('message:read', () => {
-          // Read receipt akan disempurnakan pada tahap berikutnya.
+        channel.subscribe('message:read', (event: any) => {
+          const payload = event.data || {}
+
+          if (payload.userId === ownId || !payload.readAt) return
+
+          const nextReadAt = new Date(payload.readAt)
+
+          if (Number.isNaN(nextReadAt.getTime())) return
+
+          setOtherReadAt((current) => {
+            if (!current) return nextReadAt.toISOString()
+
+            const currentTime = new Date(current).getTime()
+
+            return nextReadAt.getTime() > currentTime
+              ? nextReadAt.toISOString()
+              : current
+          })
         })
 
         channel.subscribe('typing:update', (event: any) => {
@@ -714,6 +761,17 @@ export default function DirectMessagePage() {
   const streak = conversation?.streak
   const activeStreak = streak?.isActive && streak.currentStreak > 0
 
+  const lastReadMessageId = otherReadAt
+    ? [...messages]
+        .reverse()
+        .find(
+          (message) =>
+            message.senderId === ownId &&
+            new Date(message.createdAt).getTime() <=
+              new Date(otherReadAt).getTime()
+        )?.id
+    : null
+
   if (status === 'loading' || loading) {
     return (
       <main className="flex min-h-[70vh] items-center justify-center bg-[#0c1421] text-white">
@@ -863,6 +921,8 @@ export default function DirectMessagePage() {
           <div className="mx-auto max-w-2xl space-y-3">
             {messages.map((message) => {
               const own = message.senderId === ownId
+              const isLastReadMessage =
+                own && message.id === lastReadMessageId
 
               return (
                 <article
@@ -916,6 +976,12 @@ export default function DirectMessagePage() {
                         {own && <Check size={11} />}
                       </div>
                     </div>
+
+                    {isLastReadMessage && (
+                      <p className="mt-1 text-right text-[10px] font-medium text-sky-200/65">
+                        Dilihat
+                      </p>
+                    )}
 
                     {!message.isDeleted && (
                       <div
