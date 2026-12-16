@@ -18,6 +18,12 @@ enum Role {
   FOUNDER
 }
 
+enum CreatorEarningStatus {
+  PENDING
+  AVAILABLE
+  REVERSED
+}
+    
 model User {
   id             String   @id @default(cuid())
   username       String   @unique
@@ -84,6 +90,7 @@ model User {
   postCommentReactions   PostCommentReaction[]
   followers              Follow[] @relation("UserFollowers")
   creatorProfile         CreatorProfile?
+  creatorEarnings CreatorEarning[]
   translatorProfile      TranslatorProfile?
   seriesOwned            Series[] @relation("OwnerSeries")
   leaderboardEntries     LeaderboardEntry[]
@@ -205,6 +212,7 @@ model Series {
   genres     SeriesGenre[]
   chapters   Chapter[]
   bookmarks  Bookmark[]
+  creatorEarnings CreatorEarning[]
   history    ReadingHistory[]
   progress   ReadingProgress[]
   comments   Comment[]
@@ -253,6 +261,7 @@ model Chapter {
   waitEnabled   Boolean  @default(false)
   waitSeconds   Int      @default(6)
   isPublished   Boolean  @default(true)
+  creatorEarnings CreatorEarning[]
   views         Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -368,6 +377,8 @@ model CoinTransaction {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+creatorEarning CreatorEarning?
+    
   @@index([userId, createdAt])
 }
 
@@ -815,21 +826,51 @@ model Report {
   @@index([status])
 }
 
-model CreatorProfile {
-  id          String   @id @default(cuid())
-  userId      String   @unique
-  displayName String?
-  bio         String?
-  website     String?
-  socialLinks Json?
-  stats       Json?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
 
-  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  series Series[] @relation("CreatorSeries")
+model CreatorProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  displayName      String?
+  bio              String?
+  website          String?
+  socialLinks      Json?
+  stats            Json?
+  revenueSchemeKey String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  series   Series[]         @relation("CreatorSeries")
+  earnings CreatorEarning[]
 }
 
+model CreatorEarning {
+  id                  String               @id @default(cuid())
+  creatorProfileId    String
+  buyerId             String
+  chapterId           String
+  seriesId            String
+  sourceTransactionId String               @unique
+  grossCoins          Int
+  creatorCoins        Int
+  platformCoins       Int
+  creatorSharePercent Decimal              @db.Decimal(5, 2)
+  status              CreatorEarningStatus @default(AVAILABLE)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  creatorProfile   CreatorProfile  @relation(fields: [creatorProfileId], references: [id], onDelete: Restrict)
+  buyer            User            @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  chapter          Chapter         @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  series           Series          @relation(fields: [seriesId], references: [id], onDelete: Restrict)
+  sourceTransaction CoinTransaction @relation(fields: [sourceTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([creatorProfileId, createdAt])
+  @@index([buyerId, createdAt])
+  @@index([seriesId, createdAt])
+  @@index([status, createdAt])
+}
+    
 model TranslatorProfile {
   id          String   @id @default(cuid())
   userId      String   @unique
