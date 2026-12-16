@@ -1,0 +1,913 @@
+
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import { useSession } from 'next-auth/react'
+import Ably from 'ably'
+import {
+  ArrowLeft,
+  Check,
+  CheckCheck,
+  Flame,
+  Loader2,
+  MoreVertical,
+  Phone,
+  Plus,
+  Send,
+  Smile,
+  Video,
+} from 'lucide-react'
+
+type ChatUser = {
+  id: string
+  username: string
+  displayName?: string | null
+  avatar?: string | null
+  lastActiveAt?: string | null
+}
+
+type Reaction = {
+  id: string
+  userId: string
+  reaction: string
+}
+
+type Message = {
+  id: string
+  content: string
+  senderId: string
+  createdAt: string
+  updatedAt?: string
+  isEdited?: boolean
+  isDeleted?: boolean
+  messageType?: string
+  sender: ChatUser
+  media?: unknown[]
+  reactions?: Reaction[]
+  replyTo?: {
+    id: string
+    content: string
+    senderId: string
+    isDeleted?: boolean
+  } | null
+}
+
+type Conversation = {
+  id: string
+  otherUser: ChatUser | null
+  streak: {
+    currentStreak: number
+    longestStreak: number
+    isActive: boolean
+  } | null
+}
+
+function nameOf(user?: ChatUser | null) {
+  return user?.displayName?.trim() || user?.username || 'Pengguna'
+}
+
+function timeOf(value: string) {
+  return new Intl.DateTimeFormat('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value))
+}
+
+export default function DirectMessagePage() {
+  const params = useParams()
+  const router = useRouter()
+  const { data: session, status } = useSession()
+  const conversationId = String(params.id || '')
+
+  const [conversation, setConversation] = useState<Conversation | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [content, setContent] = useState('')
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [sending, setSending] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const [online, setOnline] = useState(false)
+  const [error, setError] = useState('')
+  const [menuMessage, setMenuMessage] = useState<string | null>(null)
+
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const channelRef = useRef<Ably.RealtimeChannel | null>(null)
+  const realtimeRef = useRef<Ably.Realtime | null>(null)
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const ownId = session?.user?.id
+
+  const loadMessages = useCallback(async () => {
+    if (!conversationId) return
+
+    try {
+      const response = await fetch(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages?limit=50`,
+        { cache: 'no-store' }
+      )
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Pesan gagal dimuat.')
+      }
+
+      setMessages(result.data || [])
+      setError('')
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Pesan gagal dimuat.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [conversationId])
+
+  const loadConversation = useCallback(async () => {
+    const response = await fetch('/api/messages/conversations?limit=50', {
+      cache: 'no-store',
+    })
+    const result = await response.json()
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || 'Percakapan tidak ditemukan.')
+    }
+
+    const found = (result.data || []).find(
+      (item: Conversation) => item.id === conversationId
+    )
+
+    if (!found) {
+      throw new Error('Percakapan tidak ditemukan atau akses ditolak.')
+    }
+
+    setConversation(found)
+  }, [conversationId])
+
+  const markRead = useCallback(async () => {
+    if (!conversationId) return
+
+    try {
+      await fetch(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/read`,
+        { method: 'POST' }
+      )
+    } catch {
+      // Status terbaca akan diperbarui saat pesan dimuat kembali.
+    }
+  }, [conversationId])
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !conversationId) return
+
+    let cancelled = false
+
+    async function initialize() {
+      setLoading(true)
+
+      try {
+        await loadConversation()
+        if (cancelled) return
+
+        await loadMessages()
+        if (cancelled) return
+
+        await markRead()
+      } catch (cause) {
+        if (!cancelled) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Gagal membuka percakapan.'
+          )
+          setLoading(false)
+        }
+      }
+    }
+
+    void initialize()
+
+    return () => {
+      cancelled = true
+    }
+  }, [status, conversationId, loadConversation, loadMessages, markRead])
+
+  useEffect(() => {
+    if (!conversationId || !ownId || status !== 'authenticated') return
+
+    let cancelled = false
+    let channel: Ably.RealtimeChannel | null = null
+    let realtime: Ably.Realtime | null = null
+
+    async function connect() {
+      try {
+        realtime = new Ably.Realtime({
+          authCallback: async (_tokenParams, callback) => {
+            try {
+              const response = await fetch('/api/realtime/token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ conversationId }),
+                cache: 'no-store',
+              })
+
+              const tokenRequest = await response.json()
+
+              if (!response.ok) {
+                throw new Error(
+                  tokenRequest.message || 'Token realtime gagal dibuat.'
+                )
+              }
+
+              callback(null, tokenRequest)
+            } catch (cause) {
+              callback(
+                cause instanceof Error ? cause : new Error('Realtime gagal'),
+                null
+              )
+            }
+          },
+        })
+
+        if (cancelled) {
+          realtime.close()
+          return
+        }
+
+        realtimeRef.current = realtime
+        channel = realtime.channels.get(
+          `private-conversation:${conversationId}`
+        )
+        channelRef.current = channel
+
+        channel.subscribe('message:new', (event) => {
+          const incoming = event.data?.message as Message | undefined
+          if (!incoming?.id) return
+
+          setMessages((current) => {
+            if (current.some((item) => item.id === incoming.id)) {
+              return current
+            }
+            return [...current, incoming]
+          })
+
+          if (incoming.senderId !== ownId) {
+            void markRead()
+          }
+        })
+
+        channel.subscribe('message:updated', (event) => {
+          const payload = event.data
+          const updated = payload?.message as Message | undefined
+          if (!updated?.id) return
+
+          setMessages((current) =>
+            current.map((item) =>
+              item.id === updated.id
+                ? {
+                    ...item,
+                    ...updated,
+                    content:
+                      payload.action === 'deleted'
+                        ? ''
+                        : updated.content,
+                    isDeleted:
+                      payload.action === 'deleted'
+                        ? true
+                        : updated.isDeleted,
+                  }
+                : item
+            )
+          )
+        })
+
+        channel.subscribe('message:reaction', (event) => {
+          const { action, reaction } = event.data || {}
+          if (!reaction?.messageId) return
+
+          setMessages((current) =>
+            current.map((message) => {
+              if (message.id !== reaction.messageId) return message
+
+              const reactions = message.reactions || []
+              const exists = reactions.some(
+                (item) => item.id === reaction.id
+              )
+
+              return {
+                ...message,
+                reactions:
+                  action === 'removed'
+                    ? reactions.filter(
+                        (item) =>
+                          !(
+                            item.userId === reaction.userId &&
+                            item.reaction === reaction.reaction
+                          )
+                      )
+                    : exists
+                      ? reactions
+                      : [...reactions, reaction],
+              }
+            })
+          )
+        })
+
+        channel.subscribe('typing:update', (event) => {
+          const payload = event.data
+          if (payload?.userId === ownId) return
+          setTyping(Boolean(payload?.isTyping))
+        })
+
+        channel.subscribe('message:read', (event) => {
+          if (event.data?.userId !== ownId) return
+          setMessages((current) => [...current])
+        })
+
+        channel.subscribe('streak:updated', (event) => {
+          if (event.data?.streak) {
+            setConversation((current) =>
+              current
+                ? {
+                    ...current,
+                    streak: event.data.streak,
+                  }
+                : current
+            )
+          }
+        })
+
+        channel.presence.subscribe('enter', (member) => {
+          if (member.clientId !== ownId) setOnline(true)
+        })
+
+        channel.presence.subscribe('leave', (member) => {
+          if (member.clientId !== ownId) setOnline(false)
+        })
+
+        await channel.presence.enter()
+
+        const members = await channel.presence.get()
+        setOnline(members.some((member) => member.clientId !== ownId))
+      } catch (cause) {
+        console.error('DM_REALTIME_CONNECTION_ERROR:', cause)
+      }
+    }
+
+    void connect()
+
+    return () => {
+      cancelled = true
+      if (channel) {
+        void channel.presence.leave()
+        channel.unsubscribe()
+      }
+      if (realtime) realtime.close()
+      channelRef.current = null
+      realtimeRef.current = null
+    }
+  }, [conversationId, ownId, status, markRead])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages.length])
+
+  useEffect(() => {
+    return () => {
+      if (typingTimer.current) clearTimeout(typingTimer.current)
+      if (typingStopTimer.current) clearTimeout(typingStopTimer.current)
+    }
+  }, [])
+
+  async function updateTyping(isTyping: boolean) {
+    try {
+      await fetch(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/typing`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isTyping }),
+        }
+      )
+    } catch {
+      // Status mengetik bersifat sementara.
+    }
+  }
+
+  function handleContentChange(value: string) {
+    setContent(value)
+
+    if (!typingTimer.current) {
+      void updateTyping(true)
+    }
+
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current)
+
+    typingTimer.current = setTimeout(() => {
+      typingTimer.current = null
+    }, 2500)
+
+    typingStopTimer.current = setTimeout(() => {
+      void updateTyping(false)
+      typingTimer.current = null
+    }, 1800)
+  }
+
+  async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    const trimmed = content.trim()
+    if (!trimmed || sending) return
+
+    setSending(true)
+    setError('')
+
+    try {
+      const response = await fetch(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            content: trimmed,
+            ...(replyTo ? { replyToId: replyTo.id } : {}),
+          }),
+        }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Pesan gagal dikirim.')
+      }
+
+      const sent = result.data as Message
+
+      setMessages((current) =>
+        current.some((item) => item.id === sent.id)
+          ? current
+          : [...current, sent]
+      )
+
+      setContent('')
+      setReplyTo(null)
+      void updateTyping(false)
+      await markRead()
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Pesan gagal dikirim.'
+      )
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function reactToMessage(messageId: string, reaction: string) {
+    const message = messages.find((item) => item.id === messageId)
+    if (!message) return
+
+    const existing = message.reactions?.some(
+      (item) => item.userId === ownId && item.reaction === reaction
+    )
+
+    try {
+      const response = await fetch(
+        `/api/messages/${encodeURIComponent(messageId)}/reactions`,
+        {
+          method: existing ? 'DELETE' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reaction }),
+        }
+      )
+
+      const result = await response.json()
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Reaksi gagal diperbarui.')
+      }
+
+      const saved = result.data
+
+      setMessages((current) =>
+        current.map((item) => {
+          if (item.id !== messageId) return item
+
+          const reactions = item.reactions || []
+
+          return {
+            ...item,
+            reactions: existing
+              ? reactions.filter(
+                  (entry) =>
+                    !(
+                      entry.userId === ownId &&
+                      entry.reaction === reaction
+                    )
+                )
+              : [
+                  ...reactions,
+                  {
+                    id: saved.id,
+                    userId: saved.userId,
+                    reaction: saved.reaction,
+                  },
+                ],
+          }
+        })
+      )
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Reaksi gagal diperbarui.'
+      )
+    }
+  }
+
+  async function editMessage(message: Message) {
+    const nextContent = window.prompt('Edit pesan:', message.content)
+    if (nextContent === null || !nextContent.trim()) return
+
+    try {
+      const response = await fetch(
+        `/api/messages/${encodeURIComponent(message.id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: nextContent.trim() }),
+        }
+      )
+
+      const result = await response.json()
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Pesan gagal diedit.')
+      }
+
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id ? result.data : item
+        )
+      )
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Pesan gagal diedit.'
+      )
+    }
+  }
+
+  async function deleteMessage(messageId: string) {
+    if (!window.confirm('Hapus pesan ini?')) return
+
+    try {
+      const response = await fetch(
+        `/api/messages/${encodeURIComponent(messageId)}`,
+        { method: 'DELETE' }
+      )
+
+      const result = await response.json()
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Pesan gagal dihapus.')
+      }
+
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === messageId
+            ? { ...item, content: '', isDeleted: true }
+            : item
+        )
+      )
+      setMenuMessage(null)
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Pesan gagal dihapus.'
+      )
+    }
+  }
+
+  const user = conversation?.otherUser
+  const streak = conversation?.streak
+  const activeStreak = streak?.isActive && streak.currentStreak > 0
+
+  if (status === 'loading' || loading) {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#0c1421] text-white">
+        <Loader2 className="h-5 w-5 animate-spin text-sky-200" />
+        <span className="ml-2 text-sm text-white/50">Membuka percakapan...</span>
+      </main>
+    )
+  }
+
+  if (status === 'unauthenticated') {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#0c1421] text-white">
+        <a href="/login" className="text-sm text-sky-200 underline">
+          Login untuk membuka pesan
+        </a>
+      </main>
+    )
+  }
+
+  if (!conversation || !user) {
+    return (
+      <main className="flex min-h-[70vh] flex-col items-center justify-center bg-[#0c1421] px-5 text-center text-white">
+        <p className="text-sm text-white/60">
+          {error || 'Percakapan tidak ditemukan.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => router.push('/chat')}
+          className="mt-4 rounded-xl bg-sky-200 px-4 py-2 text-sm font-semibold text-[#0c1421]"
+        >
+          Kembali ke Chat
+        </button>
+      </main>
+    )
+  }
+
+  return (
+    <main className="flex h-[calc(100dvh-64px)] min-h-[480px] flex-col bg-[#0c1421] text-white">
+      <header className="flex shrink-0 items-center gap-3 border-b border-white/[0.08] bg-[#0c1421]/95 px-3 py-3">
+        <button
+          type="button"
+          onClick={() => router.push('/chat')}
+          aria-label="Kembali"
+          className="rounded-lg p-2 text-white/65 hover:bg-white/[0.06]"
+        >
+          <ArrowLeft size={19} />
+        </button>
+
+        <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-sky-100/15 bg-sky-100/10 text-sm font-semibold text-sky-100">
+          {user.avatar ? (
+            <img
+              src={user.avatar}
+              alt=""
+              className="h-full w-full rounded-full object-cover"
+            />
+          ) : (
+            nameOf(user).slice(0, 1).toUpperCase()
+          )}
+          {online && (
+            <span className="absolute bottom-0 left-[58%] h-3 w-3 rounded-full border-2 border-[#0c1421] bg-emerald-400" />
+          )}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <h1 className="truncate text-sm font-semibold">
+              {nameOf(user)}
+            </h1>
+            {activeStreak && (
+              <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-orange-300">
+                <Flame size={13} />
+                {streak.currentStreak}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-white/40">
+            {typing ? 'Sedang mengetik...' : online ? 'Sedang aktif' : 'Tidak aktif'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          aria-label="Panggilan suara"
+          className="rounded-lg p-2 text-white/45 hover:bg-white/[0.06]"
+          title="Panggilan suara belum tersedia"
+        >
+          <Phone size={17} />
+        </button>
+        <button
+          type="button"
+          aria-label="Panggilan video"
+          className="rounded-lg p-2 text-white/45 hover:bg-white/[0.06]"
+          title="Panggilan video belum tersedia"
+        >
+          <Video size={18} />
+        </button>
+        <button
+          type="button"
+          aria-label="Info percakapan"
+          onClick={() => router.push(`/profile/${encodeURIComponent(user.username)}`)}
+          className="rounded-lg p-2 text-white/45 hover:bg-white/[0.06]"
+        >
+          <MoreVertical size={18} />
+        </button>
+      </header>
+
+      <section className="flex-1 overflow-y-auto px-3 py-4 sm:px-5">
+        {activeStreak && (
+          <div className="mx-auto mb-4 flex max-w-md items-center justify-center gap-2 rounded-lg border border-orange-300/10 bg-orange-300/[0.05] px-3 py-2 text-[11px] text-orange-200/80">
+            <Flame size={13} />
+            Streak kalian {streak.currentStreak} hari
+          </div>
+        )}
+
+        {error && (
+          <div className="mx-auto mb-3 max-w-lg rounded-lg border border-red-300/15 bg-red-300/[0.06] px-3 py-2 text-xs text-red-200/80">
+            {error}
+          </div>
+        )}
+
+        {messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-100/[0.07] text-sky-100">
+              <Send size={20} />
+            </div>
+            <p className="mt-3 text-sm text-white/65">
+              Mulai percakapan dengan {nameOf(user)}
+            </p>
+            <p className="mt-1 text-xs text-white/35">
+              Kirim pesan pertama kalian.
+            </p>
+          </div>
+        ) : (
+          <div className="mx-auto max-w-2xl space-y-3">
+            {messages.map((message) => {
+              const own = message.senderId === ownId
+
+              return (
+                <article
+                  key={message.id}
+                  className={`flex ${own ? 'justify-end' : 'justify-start'}`}
+                >
+                  <div className="group relative max-w-[84%] sm:max-w-[72%]">
+                    {message.replyTo && (
+                      <div className="mb-1 rounded-lg border-l-2 border-sky-200/50 bg-white/[0.04] px-2.5 py-1.5 text-[10px] text-white/45">
+                        Membalas: {message.replyTo.isDeleted
+                          ? 'Pesan telah dihapus'
+                          : message.replyTo.content}
+                      </div>
+                    )}
+
+                    <div
+                      className={`rounded-2xl px-3.5 py-2.5 ${
+                        own
+                          ? 'rounded-br-md bg-sky-200 text-[#0c1421]'
+                          : 'rounded-bl-md border border-white/[0.08] bg-white/[0.055] text-white/90'
+                      }`}
+                    >
+                      {message.isDeleted ? (
+                        <p className="text-xs italic opacity-55">
+                          Pesan telah dihapus
+                        </p>
+                      ) : (
+                        <p className="whitespace-pre-wrap break-words text-sm leading-5">
+                          {message.content}
+                        </p>
+                      )}
+
+                      <div
+                        className={`mt-1 flex items-center justify-end gap-1.5 text-[9px] ${
+                          own ? 'text-[#0c1421]/55' : 'text-white/35'
+                        }`}
+                      >
+                        {message.isEdited && <span>Diedit</span>}
+                        <span>{timeOf(message.createdAt)}</span>
+                        {own && <Check size={11} />}
+                      </div>
+                    </div>
+
+                    {!message.isDeleted && (
+                      <div className={`mt-1 flex flex-wrap gap-1 ${own ? 'justify-end' : ''}`}>
+                        {(message.reactions || []).map((reaction) => (
+                          <button
+                            key={reaction.id}
+                            type="button"
+                            onClick={() =>
+                              void reactToMessage(message.id, reaction.reaction)
+                            }
+                            className={`rounded-full border px-1.5 py-0.5 text-[11px] ${
+                              reaction.userId === ownId
+                                ? 'border-sky-200/30 bg-sky-200/10'
+                                : 'border-white/10 bg-white/[0.04]'
+                            }`}
+                          >
+                            {reaction.reaction}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {!message.isDeleted && (
+                      <div className={`mt-1 flex flex-wrap items-center gap-2 text-[10px] text-white/35 ${own ? 'justify-end' : ''}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyTo(message)
+                            setEditingId(null)
+                          }}
+                          className="hover:text-sky-200"
+                        >
+                          Balas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void reactToMessage(message.id, '❤️')}
+                          className="hover:text-sky-200"
+                        >
+                          ❤️
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void reactToMessage(message.id, '😂')}
+                          className="hover:text-sky-200"
+                        >
+                          😂
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void reactToMessage(message.id, '👍')}
+                          className="hover:text-sky-200"
+                        >
+                          👍
+                        </button>
+                        {own && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void editMessage(message)}
+                              className="hover:text-sky-200"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteMessage(message.id)}
+                              className="hover:text-red-300"
+                            >
+                              Hapus
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+            <div ref={bottomRef} />
+          </div>
+        )}
+      </section>
+
+      <footer className="shrink-0 border-t border-white/[0.08] bg-[#0c1421] px-3 py-3 sm:px-5">
+        {replyTo && (
+          <div className="mx-auto mb-2 flex max-w-2xl items-center justify-between rounded-lg border border-sky-100/10 bg-sky-100/[0.05] px-3 py-2 text-xs text-white/55">
+            <span className="truncate">
+              Membalas: {replyTo.content}
+            </span>
+            <button
+              type="button"
+              onClick={() => setReplyTo(null)}
+              className="ml-2 text-sky-200"
+            >
+              Batal
+            </button>
+          </div>
+        )}
+
+        <form
+          onSubmit={sendMessage}
+          className="mx-auto flex max-w-2xl items-end gap-2"
+        >
+          <button
+            type="button"
+            aria-label="Lampiran"
+            title="Lampiran media akan diaktifkan pada tahap integrasi media"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 text-white/50"
+          >
+            <Plus size={19} />
+          </button>
+
+          <textarea
+            value={content}
+            onChange={(event) => handleContentChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }}
+            rows={1}
+            maxLength={5000}
+            placeholder="Tulis pesan..."
+            className="max-h-28 min-h-10 flex-1 resize-y rounded-xl border border-white/10 bg-white/[0.045] px-3.5 py-2.5 text-sm text-white outline-none placeholder:text-white/30 focus:border-sky-100/30"
+          />
+
+          <button
+            type="submit"
+            disabled={!content.trim() || sending}
+            aria-label="Kirim pesan"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-200 text-[#0c1421] disabled:opacity-40"
+          >
+            {sending ? (
+              <Loader2 size={17} className="animate-spin" />
+            ) : (
+              <Send size={17} />
+            )}
+          </button>
+        </form>
+      </footer>
+    </main>
+  )
+}
+    
