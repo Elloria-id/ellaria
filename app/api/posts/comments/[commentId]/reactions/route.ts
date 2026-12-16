@@ -10,6 +10,19 @@ type Context = {
   params: { commentId: string }
 }
 
+type AccessibleCommentResult =
+  | {
+      ok: true
+      comment: {
+        id: string
+        postId: string
+      }
+    }
+  | {
+      ok: false
+      error: 'NOT_FOUND' | 'UNAVAILABLE'
+    }
+
 const reactionSchema = z.object({
   reaction: z.enum([
     'LIKE',
@@ -63,7 +76,10 @@ async function canAccessPost(postId: string, userId: string) {
   return Boolean(follow)
 }
 
-async function getAccessibleComment(commentId: string, userId: string) {
+async function getAccessibleComment(
+  commentId: string,
+  userId: string
+): Promise<AccessibleCommentResult> {
   const comment = await prisma.postComment.findUnique({
     where: { id: commentId },
     select: {
@@ -73,16 +89,25 @@ async function getAccessibleComment(commentId: string, userId: string) {
   })
 
   if (!comment) {
-    return { error: 'NOT_FOUND' as const }
+    return {
+      ok: false,
+      error: 'NOT_FOUND',
+    }
   }
 
   const allowed = await canAccessPost(comment.postId, userId)
 
   if (!allowed) {
-    return { error: 'UNAVAILABLE' as const }
+    return {
+      ok: false,
+      error: 'UNAVAILABLE',
+    }
   }
 
-  return { comment }
+  return {
+    ok: true,
+    comment,
+  }
 }
 
 function accessError(error: 'NOT_FOUND' | 'UNAVAILABLE') {
@@ -116,7 +141,7 @@ export async function POST(req: Request, { params }: Context) {
       session.user.id
     )
 
-    if ('error' in result) {
+    if (!result.ok) {
       return accessError(result.error)
     }
 
@@ -184,7 +209,7 @@ export async function DELETE(req: Request, { params }: Context) {
       session.user.id
     )
 
-    if ('error' in result) {
+    if (!result.ok) {
       return accessError(result.error)
     }
 
