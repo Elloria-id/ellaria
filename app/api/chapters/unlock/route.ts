@@ -73,14 +73,15 @@ export async function POST(req: Request) {
       )
     }
 
-    const existingEntitlement = await prisma.chapterEntitlement.findUnique({
-      where: {
-        userId_chapterId: {
-          userId,
-          chapterId,
+    const existingEntitlement =
+      await prisma.chapterEntitlement.findUnique({
+        where: {
+          userId_chapterId: {
+            userId,
+            chapterId,
+          },
         },
-      },
-    })
+      })
 
     if (existingEntitlement) {
       return NextResponse.json({
@@ -153,9 +154,7 @@ export async function POST(req: Request) {
           select: { balance: true },
         })
 
-        throw new Error(
-          `COIN_INSUFFICIENT:${wallet?.balance ?? 0}`
-        )
+        throw new Error(`COIN_INSUFFICIENT:${wallet?.balance ?? 0}`)
       }
 
       const wallet = await tx.coinWallet.findUnique({
@@ -206,53 +205,61 @@ export async function POST(req: Request) {
           select: { value: true },
         })
 
-        if (setting) {
-          const parsedPolicy = policySchema.safeParse(setting.value)
-
-          if (parsedPolicy.success) {
-            const policy = parsedPolicy.data
-
-            if (
-              policy.minCreatorSharePercent <=
-              policy.maxCreatorSharePercent
-            ) {
-              const scheme = policy.schemes.find(
-                (item) =>
-                  item.active &&
-                  item.key === creatorProfile.revenueSchemeKey &&
-                  item.creatorSharePercent >=
-                    policy.minCreatorSharePercent &&
-                  item.creatorSharePercent <=
-                    policy.maxCreatorSharePercent
-              )
-
-              if (scheme) {
-                creatorCoins = Math.floor(
-                  (cost * scheme.creatorSharePercent) / 100
-                )
-
-                const platformCoins = cost - creatorCoins
-
-                await tx.creatorEarning.create({
-                  data: {
-                    creatorProfileId: creatorProfile.id,
-                    buyerId: userId,
-                    chapterId: chapter.id,
-                    seriesId: chapter.seriesId,
-                    sourceTransactionId: coinTransaction.id,
-                    grossCoins: cost,
-                    creatorCoins,
-                    platformCoins,
-                    creatorSharePercent: new Prisma.Decimal(
-                      scheme.creatorSharePercent
-                    ),
-                    status: 'AVAILABLE',
-                  },
-                })
-              }
-            }
-          }
+        if (!setting) {
+          throw new Error('CREATOR_REVENUE_SCHEME_INVALID')
         }
+
+        const parsedPolicy = policySchema.safeParse(setting.value)
+
+        if (!parsedPolicy.success) {
+          throw new Error('CREATOR_REVENUE_SCHEME_INVALID')
+        }
+
+        const policy = parsedPolicy.data
+
+        if (
+          policy.minCreatorSharePercent >
+          policy.maxCreatorSharePercent
+        ) {
+          throw new Error('CREATOR_REVENUE_SCHEME_INVALID')
+        }
+
+        const scheme = policy.schemes.find(
+          (item) =>
+            item.active &&
+            item.key === creatorProfile.revenueSchemeKey &&
+            item.creatorSharePercent >=
+              policy.minCreatorSharePercent &&
+            item.creatorSharePercent <=
+              policy.maxCreatorSharePercent
+        )
+
+        if (!scheme) {
+          throw new Error('CREATOR_REVENUE_SCHEME_INVALID')
+        }
+
+        creatorCoins = Math.floor(
+          (cost * scheme.creatorSharePercent) / 100
+        )
+
+        const platformCoins = cost - creatorCoins
+
+        await tx.creatorEarning.create({
+          data: {
+            creatorProfileId: creatorProfile.id,
+            buyerId: userId,
+            chapterId: chapter.id,
+            seriesId: chapter.seriesId,
+            sourceTransactionId: coinTransaction.id,
+            grossCoins: cost,
+            creatorCoins,
+            platformCoins,
+            creatorSharePercent: new Prisma.Decimal(
+              scheme.creatorSharePercent
+            ),
+            status: 'AVAILABLE',
+          },
+        })
       }
 
       return {
@@ -293,10 +300,23 @@ export async function POST(req: Request) {
         {
           success: false,
           message: 'Coin tidak cukup',
-          required: undefined,
           balance,
         },
         { status: 402 }
+      )
+    }
+
+    if (
+      error instanceof Error &&
+      error.message === 'CREATOR_REVENUE_SCHEME_INVALID'
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'Skema pendapatan kreator tidak valid. Hubungi pengelola sebelum mencoba membuka chapter ini.',
+        },
+        { status: 409 }
       )
     }
 
