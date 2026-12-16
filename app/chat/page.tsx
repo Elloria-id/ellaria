@@ -1,0 +1,336 @@
+
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { useSession } from 'next-auth/react'
+import Link from 'next/link'
+import {
+  Camera,
+  Flame,
+  Loader2,
+  MessageCircle,
+  Search,
+  Users,
+} from 'lucide-react'
+
+type ChatUser = {
+  id: string
+  username: string
+  displayName?: string | null
+  avatar?: string | null
+  lastActiveAt?: string | null
+}
+
+type LastMessage = {
+  content?: string | null
+  messageType?: string
+  sender?: {
+    id: string
+    username: string
+  }
+  media?: unknown[]
+}
+
+type Streak = {
+  currentStreak: number
+  isActive: boolean
+}
+
+type Conversation = {
+  id: string
+  otherUser: ChatUser | null
+  lastMessage: LastMessage | null
+  unreadCount: number
+  isBlocked: boolean
+  streak: Streak | null
+}
+
+function displayName(user: ChatUser) {
+  return user.displayName?.trim() || user.username
+}
+
+function previewMessage(message: LastMessage | null, ownId?: string) {
+  if (!message) return 'Mulai percakapan'
+
+  const prefix = message.sender?.id === ownId ? 'Kamu: ' : ''
+
+  if (message.media?.length) {
+    return `${prefix}Mengirim media`
+  }
+
+  if (message.messageType && message.messageType !== 'TEXT') {
+    return `${prefix}Mengirim pesan`
+  }
+
+  return `${prefix}${message.content || 'Pesan'}`
+}
+
+function isOnline(lastActiveAt?: string | null) {
+  if (!lastActiveAt) return false
+
+  const activeTime = new Date(lastActiveAt).getTime()
+  return Number.isFinite(activeTime) &&
+    Date.now() - activeTime < 5 * 60 * 1000
+}
+
+export default function ChatPage() {
+  const { data: session, status } = useSession()
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [activeTab, setActiveTab] = useState<'dm' | 'community'>('dm')
+
+  const loadConversations = useCallback(async () => {
+    try {
+      const response = await fetch('/api/messages/conversations?limit=50', {
+        cache: 'no-store',
+      })
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Daftar pesan gagal dimuat.')
+      }
+
+      setConversations(result.data || [])
+      setError('')
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Tidak dapat memuat daftar pesan.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (status === 'authenticated') {
+      void loadConversations()
+    } else if (status === 'unauthenticated') {
+      setLoading(false)
+    }
+  }, [status, loadConversations])
+
+  const filteredConversations = conversations.filter((conversation) => {
+    const user = conversation.otherUser
+    if (!user) return false
+
+    const keyword = search.trim().toLowerCase()
+    if (!keyword) return true
+
+    return (
+      displayName(user).toLowerCase().includes(keyword) ||
+      user.username.toLowerCase().includes(keyword)
+    )
+  })
+
+  if (status === 'loading' || loading) {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#0c1421] text-white">
+        <Loader2 className="h-5 w-5 animate-spin text-sky-200" />
+        <span className="ml-2 text-sm text-white/50">Memuat Chat...</span>
+      </main>
+    )
+  }
+
+  if (status === 'unauthenticated') {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#0c1421] px-4 text-white">
+        <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-white/[0.04] p-6 text-center">
+          <MessageCircle className="mx-auto h-8 w-8 text-sky-200" />
+          <h1 className="mt-3 text-lg font-semibold">Chat Ellaria</h1>
+          <p className="mt-2 text-sm text-white/50">
+            Login untuk melihat dan mengirim pesan.
+          </p>
+          <Link
+            href="/login"
+            className="mt-5 inline-flex rounded-xl bg-sky-200 px-5 py-2.5 text-sm font-semibold text-[#0c1421]"
+          >
+            Login
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="min-h-[calc(100vh-64px)] bg-[#0c1421] px-3 pb-8 pt-20 text-white sm:px-5">
+      <section className="mx-auto max-w-2xl">
+        <header className="mb-5 flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight">Chat</h1>
+            <p className="mt-1 text-xs text-white/45">
+              Pesan pribadi dan komunitas
+            </p>
+          </div>
+          <Link
+            href="/search"
+            aria-label="Cari pengguna"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-100/15 bg-sky-100/[0.05] text-sky-100"
+          >
+            <Search size={17} />
+          </Link>
+        </header>
+
+        <div className="mb-4 grid grid-cols-2 rounded-xl border border-white/[0.08] bg-white/[0.025] p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('dm')}
+            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
+              activeTab === 'dm'
+                ? 'bg-sky-100/10 text-sky-100'
+                : 'text-white/45 hover:text-white/75'
+            }`}
+          >
+            <MessageCircle size={15} />
+            Pesan pribadi
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('community')}
+            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
+              activeTab === 'community'
+                ? 'bg-sky-100/10 text-sky-100'
+                : 'text-white/45 hover:text-white/75'
+            }`}
+          >
+            <Users size={15} />
+            Community Chat
+          </button>
+        </div>
+
+        {activeTab === 'community' ? (
+          <Link
+            href="/community/chat"
+            className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.035] p-3 transition hover:bg-white/[0.06]"
+          >
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-sky-100/10 text-sky-100">
+              <Users size={19} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">Global Chat</span>
+              <span className="mt-0.5 block text-xs text-white/40">
+                Bergabung dalam percakapan komunitas
+              </span>
+            </span>
+            <span className="text-xs text-sky-100">Buka</span>
+          </Link>
+        ) : (
+          <>
+            <label className="mb-3 flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3">
+              <Search size={15} className="shrink-0 text-white/35" />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Cari percakapan..."
+                className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-white/30"
+              />
+            </label>
+
+            {error && (
+              <div className="mb-3 rounded-xl border border-red-300/15 bg-red-300/[0.06] px-3 py-2 text-xs text-red-200/80">
+                {error}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true)
+                    void loadConversations()
+                  }}
+                  className="ml-2 underline"
+                >
+                  Coba lagi
+                </button>
+              </div>
+            )}
+
+            <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.025]">
+              {filteredConversations.length === 0 ? (
+                <div className="px-5 py-12 text-center">
+                  <MessageCircle className="mx-auto h-7 w-7 text-white/20" />
+                  <p className="mt-3 text-sm text-white/60">
+                    {search
+                      ? 'Percakapan tidak ditemukan.'
+                      : 'Belum ada pesan pribadi.'}
+                  </p>
+                  <p className="mt-1 text-xs text-white/35">
+                    Kunjungi profil pengguna untuk memulai percakapan.
+                  </p>
+                </div>
+              ) : (
+                filteredConversations.map((conversation) => {
+                  const user = conversation.otherUser
+                  if (!user) return null
+
+                  const online = isOnline(user.lastActiveAt)
+                  const streak = conversation.streak
+                  const activeStreak =
+                    streak?.isActive && streak.currentStreak > 0
+
+                  return (
+                    <Link
+                      key={conversation.id}
+                      href={`/chat/${encodeURIComponent(conversation.id)}`}
+                      className="flex min-w-0 items-center gap-3 border-b border-white/[0.06] px-3 py-3 transition last:border-b-0 hover:bg-white/[0.04]"
+                    >
+                      <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-sky-100/15 bg-sky-100/10 text-sm font-semibold text-sky-100">
+                        {user.avatar ? (
+                          <img
+                            src={user.avatar}
+                            alt=""
+                            className="h-full w-full rounded-full object-cover"
+                          />
+                        ) : (
+                          displayName(user).slice(0, 1).toUpperCase()
+                        )}
+                        {online && (
+                          <span className="absolute bottom-0 left-[58%] h-3 w-3 rounded-full border-2 border-[#111d2d] bg-emerald-400" />
+                        )}
+                      </span>
+
+                      <span className="min-w-0 flex-1">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-sm font-semibold text-white/90">
+                            {displayName(user)}
+                          </span>
+                          {activeStreak && (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-orange-300">
+                              <Flame size={12} />
+                              {streak.currentStreak}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-1 block truncate text-xs text-white/40">
+                          {conversation.isBlocked
+                            ? 'Percakapan dibatasi'
+                            : previewMessage(
+                                conversation.lastMessage,
+                                session?.user?.id
+                              )}
+                        </span>
+                      </span>
+
+                      <span className="flex shrink-0 items-center justify-center">
+                        {conversation.unreadCount > 0 ? (
+                          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-sky-200 px-1.5 text-[10px] font-bold text-[#0c1421]">
+                            {conversation.unreadCount > 99
+                              ? '99+'
+                              : conversation.unreadCount}
+                          </span>
+                        ) : (
+                          <Camera size={16} className="text-white/25" />
+                        )}
+                      </span>
+                    </Link>
+                  )
+                })
+              )}
+            </div>
+          </>
+        )}
+      </section>
+    </main>
+  )
+}
+    
