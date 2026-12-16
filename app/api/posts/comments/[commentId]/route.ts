@@ -10,6 +10,20 @@ type Context = {
   params: { commentId: string }
 }
 
+type OwnedCommentResult =
+  | {
+      ok: true
+      comment: {
+        id: string
+        userId: string
+        postId: string
+      }
+    }
+  | {
+      ok: false
+      error: 'NOT_FOUND' | 'FORBIDDEN' | 'UNAVAILABLE'
+    }
+
 const userSelect = {
   id: true,
   username: true,
@@ -89,7 +103,10 @@ async function canAccessPost(postId: string, userId: string) {
   return Boolean(follow)
 }
 
-async function getOwnedComment(commentId: string, userId: string) {
+async function getOwnedComment(
+  commentId: string,
+  userId: string
+): Promise<OwnedCommentResult> {
   const comment = await prisma.postComment.findUnique({
     where: { id: commentId },
     select: {
@@ -100,20 +117,53 @@ async function getOwnedComment(commentId: string, userId: string) {
   })
 
   if (!comment) {
-    return { error: 'NOT_FOUND' as const }
+    return {
+      ok: false,
+      error: 'NOT_FOUND',
+    }
   }
 
   if (comment.userId !== userId) {
-    return { error: 'FORBIDDEN' as const }
+    return {
+      ok: false,
+      error: 'FORBIDDEN',
+    }
   }
 
   const allowed = await canAccessPost(comment.postId, userId)
 
   if (!allowed) {
-    return { error: 'UNAVAILABLE' as const }
+    return {
+      ok: false,
+      error: 'UNAVAILABLE',
+    }
   }
 
-  return { comment }
+  return {
+    ok: true,
+    comment,
+  }
+}
+
+function ownedCommentError(
+  error: 'NOT_FOUND' | 'FORBIDDEN' | 'UNAVAILABLE',
+  action: 'mengedit' | 'menghapus'
+) {
+  const status =
+    error === 'NOT_FOUND' ? 404 :
+    error === 'FORBIDDEN' ? 403 : 404
+
+  const message =
+    error === 'NOT_FOUND'
+      ? 'Komentar tidak ditemukan'
+      : error === 'FORBIDDEN'
+        ? `Kamu hanya bisa ${action} komentarmu sendiri`
+        : 'Postingan tidak tersedia'
+
+  return NextResponse.json(
+    { success: false, message },
+    { status }
+  )
 }
 
 export async function PATCH(req: Request, { params }: Context) {
@@ -135,22 +185,8 @@ export async function PATCH(req: Request, { params }: Context) {
       session.user.id
     )
 
-    if ('error' in result) {
-      const status =
-        result.error === 'NOT_FOUND' ? 404 :
-        result.error === 'FORBIDDEN' ? 403 : 404
-
-      const message =
-        result.error === 'NOT_FOUND'
-          ? 'Komentar tidak ditemukan'
-          : result.error === 'FORBIDDEN'
-            ? 'Kamu hanya bisa mengedit komentarmu sendiri'
-            : 'Postingan tidak tersedia'
-
-      return NextResponse.json(
-        { success: false, message },
-        { status }
-      )
+    if (!result.ok) {
+      return ownedCommentError(result.error, 'mengedit')
     }
 
     const uniqueMentionIds = [...new Set(data.mentions)]
@@ -257,22 +293,8 @@ export async function DELETE(req: Request, { params }: Context) {
       session.user.id
     )
 
-    if ('error' in result) {
-      const status =
-        result.error === 'NOT_FOUND' ? 404 :
-        result.error === 'FORBIDDEN' ? 403 : 404
-
-      const message =
-        result.error === 'NOT_FOUND'
-          ? 'Komentar tidak ditemukan'
-          : result.error === 'FORBIDDEN'
-            ? 'Kamu hanya bisa menghapus komentarmu sendiri'
-            : 'Postingan tidak tersedia'
-
-      return NextResponse.json(
-        { success: false, message },
-        { status }
-      )
+    if (!result.ok) {
+      return ownedCommentError(result.error, 'menghapus')
     }
 
     await prisma.postComment.delete({
