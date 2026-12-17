@@ -236,6 +236,11 @@ export async function POST(req: Request) {
           series: {
             select: {
               ownerId: true,
+              creator: {
+                select: {
+                  userId: true,
+                },
+              },
             },
           },
         },
@@ -251,9 +256,16 @@ export async function POST(req: Request) {
         )
       }
 
+      const isSeriesOwner =
+        chapter.series.ownerId === user.id
+
+      const isCreator =
+        chapter.series.creator?.userId === user.id
+
       if (
         !canManageAll &&
-        chapter.series.ownerId !== user.id
+        !isSeriesOwner &&
+        !isCreator
       ) {
         return NextResponse.json(
           {
