@@ -1,3 +1,4 @@
+
 'use client'
 
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react'
@@ -262,7 +263,13 @@ export default function AdminChaptersPage() {
           const up = await fetch('/api/upload', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file: dataUrl, fileName: item.file.name, mimeType: item.file.type, folder: 'chapters' }),
+            body: JSON.stringify({
+              file: dataUrl,
+              fileName: item.file.name,
+              mimeType: item.file.type,
+              folder: 'chapters',
+              chapterId: selectedId,
+            }),
           })
           const uj = await up.json()
           if (!up.ok || !uj.success) throw new Error(uj.message || `Gagal upload ${item.file.name}`)
