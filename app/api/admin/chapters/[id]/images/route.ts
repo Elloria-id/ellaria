@@ -1,3 +1,4 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { z } from 'zod'
@@ -8,34 +9,20 @@ import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 import { getStorageProvider } from '@/lib/storage/provider'
 
-const imageUrlSchema = z
-  .string()
-  .min(1)
-  .refine(
-    value =>
-      value.startsWith('/') ||
-      value.startsWith('https://') ||
-      value.startsWith('http://'),
-    'URL gambar tidak valid'
-  )
-
 const createImageSchema = z.object({
   storageKey: z.string().min(1).startsWith('chapters/'),
-  url: imageUrlSchema.optional().nullable(),
   pageNumber: z.number().int().positive(),
   width: z.number().int().positive().optional().nullable(),
   height: z.number().int().positive().optional().nullable(),
 })
 
 const reorderImagesSchema = z.object({
-  pages: z
-    .array(
-      z.object({
-        id: z.string().min(1),
-        pageNumber: z.number().int().positive(),
-      })
-    )
-    .min(1),
+  pages: z.array(
+    z.object({
+      id: z.string().min(1),
+      pageNumber: z.number().int().positive(),
+    })
+  ).min(1),
 })
 
 type ImageRouteContext = {
@@ -59,10 +46,9 @@ async function requireAdmin() {
 
   const roles = new Set<Role>([
     user.role,
-    ...user.userRoles.map((item) => item.role),
+    ...user.userRoles.map(item => item.role),
   ])
 
-  // Moderator receives operational admin access; Founder remains included.
   return roles.has(Role.ADMIN) ||
     roles.has(Role.MODERATOR) ||
     roles.has(Role.FOUNDER)
@@ -84,7 +70,7 @@ export async function GET(
 
     const chapter = await prisma.chapter.findUnique({
       where: { id },
-      select: { id: true, seriesId: true },
+      select: { id: true },
     })
 
     if (!chapter) {
@@ -115,8 +101,9 @@ export async function POST(
 ) {
   try {
     const { id } = await params
+    const session = await getServerSession(authOptions)
 
-    if (!(await requireAdmin())) {
+    if (!session?.user?.id || !(await requireAdmin())) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
         { status: 401 }
@@ -147,6 +134,32 @@ export async function POST(
 
     const validated = createImageSchema.parse(await req.json())
 
+    // Hanya menerima file yang diunggah oleh admin yang sedang login.
+    const expectedPrefix = `chapters/${session.user.id}-`
+
+    if (!validated.storageKey.startsWith(expectedPrefix)) {
+      return NextResponse.json(
+        { success: false, message: 'Storage key tidak valid atau bukan milik uploader.' },
+        { status: 403 }
+      )
+    }
+
+    // Satu file tidak boleh ditautkan ke chapter yang berbeda.
+    const existingImage = await prisma.chapterImage.findFirst({
+      where: { storageKey: validated.storageKey },
+      select: { id: true, chapterId: true },
+    })
+
+    if (existingImage && existingImage.chapterId !== id) {
+      return NextResponse.json(
+        { success: false, message: 'File sudah terhubung ke chapter lain.' },
+        { status: 409 }
+      )
+    }
+
+    // URL dibuat server-side, bukan mempercayai URL dari client.
+    const url = await getStorageProvider().getUrl(validated.storageKey)
+
     const image = await prisma.chapterImage.upsert({
       where: {
         chapterId_pageNumber: {
@@ -156,7 +169,7 @@ export async function POST(
       },
       update: {
         storageKey: validated.storageKey,
-        url: validated.url ?? null,
+        url,
         width: validated.width ?? null,
         height: validated.height ?? null,
       },
@@ -164,7 +177,7 @@ export async function POST(
         chapterId: id,
         pageNumber: validated.pageNumber,
         storageKey: validated.storageKey,
-        url: validated.url ?? null,
+        url,
         width: validated.width ?? null,
         height: validated.height ?? null,
       },
@@ -235,8 +248,17 @@ export async function DELETE(
       )
     }
 
-    await getStorageProvider().delete(image.storageKey)
-    await prisma.chapterImage.delete({ where: { id: image.id } })
+    await prisma.$transaction(async transaction => {
+      await transaction.chapterImage.delete({
+        where: { id: image.id },
+      })
+    })
+
+    try {
+      await getStorageProvider().delete(image.storageKey)
+    } catch (storageError) {
+      console.error('Delete chapter image storage error:', storageError)
+    }
 
     return NextResponse.json({
       success: true,
@@ -269,6 +291,18 @@ export async function PATCH(
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
         { status: 401 }
+      )
+    }
+
+    const chapter = await prisma.chapter.findUnique({
+      where: { id },
+      select: { id: true },
+    })
+
+    if (!chapter) {
+      return NextResponse.json(
+        { success: false, message: 'Chapter tidak ditemukan' },
+        { status: 404 }
       )
     }
 
@@ -341,3 +375,4 @@ export async function PATCH(
     )
   }
 }
+    
