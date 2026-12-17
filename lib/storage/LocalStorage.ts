@@ -1,5 +1,5 @@
 
-import { StorageProvider } from './StorageProvider'
+import { StorageProvider, StorageFile } from './StorageProvider'
 import fs from 'fs'
 import path from 'path'
 import { promisify } from 'util'
@@ -160,6 +160,71 @@ export class LocalStorageProvider implements StorageProvider {
     if (fs.existsSync(fullPath)) {
       await unlink(fullPath)
     }
+  }
+
+  async list(prefix: string): Promise<StorageFile[]> {
+    const normalized = prefix.replace(/\/+$/, '')
+    const safePrefix = this.validateKey(normalized)
+    const isPrivate = this.isPrivateKey(`${safePrefix}/`)
+
+    const rootDir = isPrivate
+      ? this.privateDir
+      : this.baseDir
+
+    const startPath = this.resolvePath(
+      rootDir,
+      safePrefix
+    )
+
+    const files: StorageFile[] = []
+
+    const walk = async (
+      directory: string
+    ): Promise<void> => {
+      let entries: fs.Dirent[]
+
+      try {
+        entries = await fs.promises.readdir(
+          directory,
+          { withFileTypes: true }
+        )
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+
+        if (code === 'ENOENT') return
+        throw error
+      }
+
+      for (const entry of entries) {
+        const fullPath = path.join(directory, entry.name)
+
+        if (entry.isSymbolicLink()) continue
+
+        if (entry.isDirectory()) {
+          await walk(fullPath)
+          continue
+        }
+
+        if (!entry.isFile()) continue
+
+        const relativePath = path.relative(
+          rootDir,
+          fullPath
+        ).split(path.sep).join('/')
+
+        const stats = await fs.promises.stat(fullPath)
+
+        files.push({
+          key: relativePath,
+          lastModified: stats.mtime,
+          size: stats.size,
+        })
+      }
+    }
+
+    await walk(startPath)
+
+    return files
   }
 }
     
