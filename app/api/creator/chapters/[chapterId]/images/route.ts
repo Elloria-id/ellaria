@@ -87,6 +87,26 @@ async function getAccess(userId: string, chapterId: string) {
   return { allowed: true, chapter }
 }
 
+async function deleteStorageIfUnused(storageKey: string) {
+  const remainingReference = await prisma.chapterImage.findFirst({
+    where: { storageKey },
+    select: { id: true },
+  })
+
+  if (remainingReference) {
+    return
+  }
+
+  try {
+    await getStorageProvider().delete(storageKey)
+  } catch (storageError) {
+    console.error(
+      'CHAPTER_IMAGE_STORAGE_DELETE_ERROR:',
+      storageError
+    )
+  }
+}
+
 export async function GET(
   _req: Request,
   { params }: RouteParams
@@ -205,9 +225,6 @@ export async function POST(
       )
     }
 
-    const storage = getStorageProvider()
-    const url = await storage.getUrl(data.storageKey)
-
     const existing = await prisma.chapterImage.findUnique({
       where: {
         chapterId_pageNumber: {
@@ -220,6 +237,31 @@ export async function POST(
         storageKey: true,
       },
     })
+
+    const duplicate = await prisma.chapterImage.findFirst({
+      where: {
+        storageKey: data.storageKey,
+        ...(existing
+          ? { id: { not: existing.id } }
+          : {}),
+      },
+      select: {
+        id: true,
+      },
+    })
+
+    if (duplicate) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'File ini sudah digunakan oleh halaman lain.',
+        },
+        { status: 409 }
+      )
+    }
+
+    const storage = getStorageProvider()
+    const url = await storage.getUrl(data.storageKey)
 
     const image = await prisma.chapterImage.upsert({
       where: {
@@ -248,14 +290,7 @@ export async function POST(
       existing &&
       existing.storageKey !== data.storageKey
     ) {
-      try {
-        await storage.delete(existing.storageKey)
-      } catch (storageError) {
-        console.error(
-          'CHAPTER_IMAGE_OLD_FILE_DELETE_ERROR:',
-          storageError
-        )
-      }
+      await deleteStorageIfUnused(existing.storageKey)
     }
 
     return NextResponse.json({
@@ -344,14 +379,7 @@ export async function DELETE(
       where: { id: image.id },
     })
 
-    try {
-      await getStorageProvider().delete(image.storageKey)
-    } catch (storageError) {
-      console.error(
-        'CHAPTER_IMAGE_STORAGE_DELETE_ERROR:',
-        storageError
-      )
-    }
+    await deleteStorageIfUnused(image.storageKey)
 
     return NextResponse.json({
       success: true,
