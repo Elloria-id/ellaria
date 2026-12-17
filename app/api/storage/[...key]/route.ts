@@ -158,54 +158,62 @@ export async function GET(
           },
         })
 
+        // File yang baru di-upload belum tentu sudah
+        // memiliki relasi ChapterImage di database.
         if (!image) {
-          return NextResponse.json(
-            { success: false, message: 'File tidak ditemukan' },
-            { status: 404 }
+          const isUploader = key.startsWith(
+            `chapters/${session.user.id}-`
           )
-        }
 
-        const chapter = image.chapter
-
-        const isOwner =
-          chapter.series.ownerId === session.user.id ||
-          chapter.series.creator?.userId === session.user.id
-
-        if (
-          (!chapter.isPublished || !chapter.series.published) &&
-          !isOwner &&
-          !isPrivileged
-        ) {
-          return NextResponse.json(
-            { success: false, message: 'File tidak ditemukan' },
-            { status: 404 }
-          )
-        }
-
-        const requiresUnlock =
-          Boolean(chapter.isPremium || chapter.isLocked) &&
-          Number(chapter.coinPrice || 0) > 0
-
-        if (requiresUnlock && !isOwner && !isPrivileged) {
-          const entitlement =
-            await prisma.chapterEntitlement.findUnique({
-              where: {
-                userId_chapterId: {
-                  userId: session.user.id,
-                  chapterId: chapter.id,
-                },
-              },
-              select: { id: true },
-            })
-
-          if (!entitlement) {
+          if (!isUploader && !isPrivileged) {
             return NextResponse.json(
-              {
-                success: false,
-                message: 'Chapter Premium belum dibuka',
-              },
-              { status: 403 }
+              { success: false, message: 'File tidak ditemukan' },
+              { status: 404 }
             )
+          }
+        } else {
+          const chapter = image.chapter
+
+          const isOwner =
+            chapter.series.ownerId === session.user.id ||
+            chapter.series.creator?.userId === session.user.id
+
+          if (
+            (!chapter.isPublished || !chapter.series.published) &&
+            !isOwner &&
+            !isPrivileged
+          ) {
+            return NextResponse.json(
+              { success: false, message: 'File tidak ditemukan' },
+              { status: 404 }
+            )
+          }
+
+          const requiresUnlock =
+            Boolean(chapter.isPremium || chapter.isLocked) &&
+            Number(chapter.coinPrice || 0) > 0
+
+          if (requiresUnlock && !isOwner && !isPrivileged) {
+            const entitlement =
+              await prisma.chapterEntitlement.findUnique({
+                where: {
+                  userId_chapterId: {
+                    userId: session.user.id,
+                    chapterId: chapter.id,
+                  },
+                },
+                select: { id: true },
+              })
+
+            if (!entitlement) {
+              return NextResponse.json(
+                {
+                  success: false,
+                  message: 'Chapter Premium belum dibuka',
+                },
+                { status: 403 }
+              )
+            }
           }
         }
       }
