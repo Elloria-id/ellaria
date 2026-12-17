@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { Role } from '@prisma/client'
 import { z } from 'zod'
+
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 import { getStorageProvider } from '@/lib/storage/provider'
@@ -36,19 +37,15 @@ async function getAccess(userId: string, chapterId: string) {
     return { allowed: false, chapter: null }
   }
 
-  const roles = Array.from(
-    new Set([
-      user.role,
-      ...user.userRoles.map((item) => item.role),
-    ])
-  )
+  const roles = new Set<Role>([
+    user.role,
+    ...user.userRoles.map((item) => item.role),
+  ])
 
-  const canCreate = roles.some(
-    (role) =>
-      role === Role.CREATOR ||
-      role === Role.ADMIN ||
-      role === Role.FOUNDER
-  )
+  const canCreate =
+    roles.has(Role.CREATOR) ||
+    roles.has(Role.ADMIN) ||
+    roles.has(Role.FOUNDER)
 
   if (!canCreate) {
     return { allowed: false, chapter: null }
@@ -61,6 +58,11 @@ async function getAccess(userId: string, chapterId: string) {
       series: {
         select: {
           ownerId: true,
+          creator: {
+            select: {
+              userId: true,
+            },
+          },
         },
       },
     },
@@ -70,13 +72,15 @@ async function getAccess(userId: string, chapterId: string) {
     return { allowed: false, chapter: null }
   }
 
-  const canManageAll = roles.some(
-    (role) =>
-      role === Role.ADMIN ||
-      role === Role.FOUNDER
-  )
+  const canManageAll =
+    roles.has(Role.ADMIN) ||
+    roles.has(Role.FOUNDER)
 
-  if (!canManageAll && chapter.series.ownerId !== userId) {
+  const isOwner =
+    chapter.series.ownerId === userId ||
+    chapter.series.creator?.userId === userId
+
+  if (!canManageAll && !isOwner) {
     return { allowed: false, chapter: null }
   }
 
@@ -104,7 +108,10 @@ export async function GET(
 
     if (!access.allowed) {
       return NextResponse.json(
-        { success: false, message: 'Akses ditolak atau chapter tidak ditemukan.' },
+        {
+          success: false,
+          message: 'Akses ditolak atau chapter tidak ditemukan.',
+        },
         { status: 403 }
       )
     }
@@ -130,7 +137,10 @@ export async function GET(
     console.error('CHAPTER_IMAGES_GET_ERROR:', error)
 
     return NextResponse.json(
-      { success: false, message: 'Gagal mengambil halaman chapter.' },
+      {
+        success: false,
+        message: 'Gagal mengambil halaman chapter.',
+      },
       { status: 500 }
     )
   }
@@ -157,7 +167,10 @@ export async function POST(
 
     if (!access.allowed) {
       return NextResponse.json(
-        { success: false, message: 'Akses ditolak atau chapter tidak ditemukan.' },
+        {
+          success: false,
+          message: 'Akses ditolak atau chapter tidak ditemukan.',
+        },
         { status: 403 }
       )
     }
@@ -192,9 +205,21 @@ export async function POST(
       )
     }
 
-    const url = await getStorageProvider().getUrl(
-      data.storageKey
-    )
+    const storage = getStorageProvider()
+    const url = await storage.getUrl(data.storageKey)
+
+    const existing = await prisma.chapterImage.findUnique({
+      where: {
+        chapterId_pageNumber: {
+          chapterId: params.chapterId,
+          pageNumber: data.pageNumber,
+        },
+      },
+      select: {
+        id: true,
+        storageKey: true,
+      },
+    })
 
     const image = await prisma.chapterImage.upsert({
       where: {
@@ -219,6 +244,20 @@ export async function POST(
       },
     })
 
+    if (
+      existing &&
+      existing.storageKey !== data.storageKey
+    ) {
+      try {
+        await storage.delete(existing.storageKey)
+      } catch (storageError) {
+        console.error(
+          'CHAPTER_IMAGE_OLD_FILE_DELETE_ERROR:',
+          storageError
+        )
+      }
+    }
+
     return NextResponse.json({
       success: true,
       data: image,
@@ -227,7 +266,10 @@ export async function POST(
     console.error('CHAPTER_IMAGES_POST_ERROR:', error)
 
     return NextResponse.json(
-      { success: false, message: 'Gagal menyimpan halaman chapter.' },
+      {
+        success: false,
+        message: 'Gagal menyimpan halaman chapter.',
+      },
       { status: 500 }
     )
   }
@@ -254,7 +296,10 @@ export async function DELETE(
 
     if (!access.allowed) {
       return NextResponse.json(
-        { success: false, message: 'Akses ditolak atau chapter tidak ditemukan.' },
+        {
+          success: false,
+          message: 'Akses ditolak atau chapter tidak ditemukan.',
+        },
         { status: 403 }
       )
     }
@@ -302,7 +347,10 @@ export async function DELETE(
     try {
       await getStorageProvider().delete(image.storageKey)
     } catch (storageError) {
-      console.error('CHAPTER_IMAGE_STORAGE_DELETE_ERROR:', storageError)
+      console.error(
+        'CHAPTER_IMAGE_STORAGE_DELETE_ERROR:',
+        storageError
+      )
     }
 
     return NextResponse.json({
@@ -313,7 +361,10 @@ export async function DELETE(
     console.error('CHAPTER_IMAGES_DELETE_ERROR:', error)
 
     return NextResponse.json(
-      { success: false, message: 'Gagal menghapus halaman.' },
+      {
+        success: false,
+        message: 'Gagal menghapus halaman.',
+      },
       { status: 500 }
     )
   }
