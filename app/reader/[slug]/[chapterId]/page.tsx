@@ -12,7 +12,6 @@ import UnlockChapter from '@/components/reader/UnlockChapter'
 import { getStorageProvider } from '@/lib/storage/provider'
 import { getReadingMaintenance } from '@/lib/maintenance/reading'
 import { ROUTES } from '@/lib/routes'
-import type { Prisma } from '@prisma/client'
 
 type PageProps = {
   params: Promise<{
@@ -156,14 +155,10 @@ export default async function ReaderPage({ params }: PageProps) {
     type === 'NOVEL'
       ? []
       : await Promise.all(
-          chapter.images.map(
-            async (image: Prisma.ChapterImageGetPayload<{}>) => ({
-              pageNumber: image.pageNumber,
-              url:
-                image.url ||
-                (await getStorageProvider().getUrl(image.storageKey)),
-            })
-          )
+          chapter.images.map(async image => ({
+            pageNumber: image.pageNumber,
+            url: await getStorageProvider().getUrl(image.storageKey),
+          }))
         )
 
   const orderedImages = images
