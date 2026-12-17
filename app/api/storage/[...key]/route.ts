@@ -120,6 +120,10 @@ export async function GET(
         roles.has(Role.ADMIN) ||
         roles.has(Role.FOUNDER)
 
+      const isChapterPrivileged =
+        isPrivileged ||
+        roles.has(Role.MODERATOR)
+
       if (isProof) {
         const isOwner = key.startsWith(
           `proofs/${session.user.id}-`
@@ -158,14 +162,12 @@ export async function GET(
           },
         })
 
-        // File yang baru di-upload belum tentu sudah
-        // memiliki relasi ChapterImage di database.
         if (!image) {
           const isUploader = key.startsWith(
             `chapters/${session.user.id}-`
           )
 
-          if (!isUploader && !isPrivileged) {
+          if (!isUploader && !isChapterPrivileged) {
             return NextResponse.json(
               { success: false, message: 'File tidak ditemukan' },
               { status: 404 }
@@ -181,7 +183,7 @@ export async function GET(
           if (
             (!chapter.isPublished || !chapter.series.published) &&
             !isOwner &&
-            !isPrivileged
+            !isChapterPrivileged
           ) {
             return NextResponse.json(
               { success: false, message: 'File tidak ditemukan' },
@@ -193,7 +195,11 @@ export async function GET(
             Boolean(chapter.isPremium || chapter.isLocked) &&
             Number(chapter.coinPrice || 0) > 0
 
-          if (requiresUnlock && !isOwner && !isPrivileged) {
+          if (
+            requiresUnlock &&
+            !isOwner &&
+            !isChapterPrivileged
+          ) {
             const entitlement =
               await prisma.chapterEntitlement.findUnique({
                 where: {
