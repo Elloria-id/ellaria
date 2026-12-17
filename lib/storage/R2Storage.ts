@@ -4,9 +4,10 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import type { StorageProvider } from './StorageProvider'
+import type { StorageProvider, StorageFile } from './StorageProvider'
 
 function validateKey(key: string): string {
   if (
@@ -21,6 +22,11 @@ function validateKey(key: string): string {
   }
 
   return key
+}
+
+function validatePrefix(prefix: string): string {
+  const normalized = prefix.replace(/\/+$/, '')
+  return `${validateKey(normalized)}/`
 }
 
 function storageRoute(key: string): string {
@@ -138,6 +144,39 @@ export class R2StorageProvider implements StorageProvider {
         Key: safeKey,
       })
     )
+  }
+
+  async list(prefix: string): Promise<StorageFile[]> {
+    const safePrefix = validatePrefix(prefix)
+    const files: StorageFile[] = []
+    let continuationToken: string | undefined
+
+    do {
+      const result = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: safePrefix,
+          ContinuationToken: continuationToken,
+          MaxKeys: 1000,
+        })
+      )
+
+      for (const item of result.Contents ?? []) {
+        if (!item.Key || item.Key.endsWith('/')) continue
+
+        files.push({
+          key: item.Key,
+          lastModified: item.LastModified ?? null,
+          size: item.Size ?? null,
+        })
+      }
+
+      continuationToken = result.IsTruncated
+        ? result.NextContinuationToken
+        : undefined
+    } while (continuationToken)
+
+    return files
   }
 }
     
