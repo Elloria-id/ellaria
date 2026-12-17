@@ -54,6 +54,24 @@ async function requireAdmin() {
     roles.has(Role.FOUNDER)
 }
 
+async function deleteStorageIfUnused(storageKey: string) {
+  const remainingReference = await prisma.chapterImage.findFirst({
+    where: { storageKey },
+    select: { id: true },
+  })
+
+  if (remainingReference) return
+
+  try {
+    await getStorageProvider().delete(storageKey)
+  } catch (storageError) {
+    console.error(
+      'Delete chapter image storage error:',
+      storageError
+    )
+  }
+}
+
 export async function GET(
   _req: Request,
   { params }: ImageRouteContext
@@ -134,7 +152,6 @@ export async function POST(
 
     const validated = createImageSchema.parse(await req.json())
 
-    // Hanya menerima file yang diunggah oleh admin yang sedang login.
     const expectedPrefix = `chapters/${session.user.id}-`
 
     if (!validated.storageKey.startsWith(expectedPrefix)) {
@@ -144,20 +161,41 @@ export async function POST(
       )
     }
 
-    // Satu file tidak boleh ditautkan ke chapter yang berbeda.
-    const existingImage = await prisma.chapterImage.findFirst({
-      where: { storageKey: validated.storageKey },
-      select: { id: true, chapterId: true },
+    const existing = await prisma.chapterImage.findUnique({
+      where: {
+        chapterId_pageNumber: {
+          chapterId: id,
+          pageNumber: validated.pageNumber,
+        },
+      },
+      select: {
+        id: true,
+        storageKey: true,
+      },
     })
 
-    if (existingImage && existingImage.chapterId !== id) {
+    const duplicate = await prisma.chapterImage.findFirst({
+      where: {
+        storageKey: validated.storageKey,
+        ...(existing
+          ? { id: { not: existing.id } }
+          : {}),
+      },
+      select: {
+        id: true,
+      },
+    })
+
+    if (duplicate) {
       return NextResponse.json(
-        { success: false, message: 'File sudah terhubung ke chapter lain.' },
+        {
+          success: false,
+          message: 'File ini sudah digunakan oleh halaman lain.',
+        },
         { status: 409 }
       )
     }
 
-    // URL dibuat server-side, bukan mempercayai URL dari client.
     const url = await getStorageProvider().getUrl(validated.storageKey)
 
     const image = await prisma.chapterImage.upsert({
@@ -182,6 +220,13 @@ export async function POST(
         height: validated.height ?? null,
       },
     })
+
+    if (
+      existing &&
+      existing.storageKey !== validated.storageKey
+    ) {
+      await deleteStorageIfUnused(existing.storageKey)
+    }
 
     return NextResponse.json({ success: true, data: image })
   } catch (error) {
@@ -248,17 +293,11 @@ export async function DELETE(
       )
     }
 
-    await prisma.$transaction(async transaction => {
-      await transaction.chapterImage.delete({
-        where: { id: image.id },
-      })
+    await prisma.chapterImage.delete({
+      where: { id: image.id },
     })
 
-    try {
-      await getStorageProvider().delete(image.storageKey)
-    } catch (storageError) {
-      console.error('Delete chapter image storage error:', storageError)
-    }
+    await deleteStorageIfUnused(image.storageKey)
 
     return NextResponse.json({
       success: true,
