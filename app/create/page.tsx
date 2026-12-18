@@ -633,7 +633,7 @@ export default function CreatePage() {
 
                         <div className="mt-4 flex flex-col gap-2">
                           <Link
-                            href={`/create/${item.id}/edit`}
+                            href={`/create/${item.id}/settings`}
                             className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-sky-200/20 bg-sky-200/[0.07] px-3 py-2.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-200/15"
                           >
                             <PenLine size={15} />
