@@ -65,9 +65,7 @@ async function notifyMentionedUsers(
           in: mentionedUsers.map((user) => user.id),
         },
       },
-      select: {
-        followerId: true,
-      },
+      select: { followerId: true },
     })
 
     const followerIds = new Set(
@@ -142,9 +140,15 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url)
     const feed = searchParams.get('feed') || 'for-you'
+
     const limit = Math.min(
       Math.max(Number(searchParams.get('limit')) || 20, 1),
       40
+    )
+
+    const skip = Math.min(
+      Math.max(Number(searchParams.get('skip')) || 0, 0),
+      10000
     )
 
     const [following, blocks] = viewerId
@@ -216,7 +220,8 @@ export async function GET(req: Request) {
         ...visibilityFilter,
         AND: conditions,
       },
-      take: limit,
+      skip,
+      take: limit + 1,
       orderBy,
       include: {
         user: { select: userSelect },
@@ -247,9 +252,16 @@ export async function GET(req: Request) {
       },
     })
 
+    const hasMore = posts.length > limit
+    const visiblePosts = hasMore
+      ? posts.slice(0, limit)
+      : posts
+
     return NextResponse.json({
       success: true,
-      posts: posts.map((post) => ({
+      hasMore,
+      nextSkip: skip + visiblePosts.length,
+      posts: visiblePosts.map((post) => ({
         ...post,
         isLiked: 'likes' in post ? post.likes.length > 0 : false,
         isBookmarked:
