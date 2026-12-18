@@ -6,6 +6,7 @@ import type { SeriesStatus, SeriesType } from '@prisma/client'
 import BookmarkButton from '@/components/series/BookmarkButton'
 import ReportSeriesButton from '@/components/series/ReportSeriesButton'
 import SeriesRating from '@/components/series/SeriesRating'
+import SeriesReviews from '@/components/series/SeriesReviews'
 import {
   Bookmark,
   BookOpen,
@@ -353,6 +354,8 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
             </div>
           )}
         </section>
+
+        <SeriesReviews seriesId={series.id} />
       </div>
     </main>
   )
