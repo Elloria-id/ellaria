@@ -1,4 +1,5 @@
 
+import { StorageCleanupPanel } from './StorageCleanupPanel'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { redirect } from 'next/navigation'
@@ -186,7 +187,9 @@ export default async function AdminDashboard() {
         </p>
       </div>
 
-      <StatsCards stats={stats} />
+            <StatsCards stats={stats} />
+
+      {isAdminOrFounder && <StorageCleanupPanel />}
 
       <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="glass-card p-6">
