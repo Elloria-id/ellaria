@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -45,7 +44,10 @@ export default function NovelReader({
 
       maxProgressRef.current = progress
 
-      if (lastSavedRef.current !== null && progress <= lastSavedRef.current) {
+      if (
+        lastSavedRef.current !== null &&
+        progress <= lastSavedRef.current
+      ) {
         return
       }
 
@@ -88,7 +90,10 @@ export default function NovelReader({
           const next = queuedRef.current
           queuedRef.current = null
 
-          if (next !== null && next > (lastSavedRef.current ?? -1)) {
+          if (
+            next !== null &&
+            next > (lastSavedRef.current ?? -1)
+          ) {
             saveProgress(next, exitingRef.current)
           }
         })
@@ -199,7 +204,10 @@ export default function NovelReader({
         progress
       )
 
-      if (maxProgressRef.current > (lastSavedRef.current ?? -1)) {
+      if (
+        maxProgressRef.current >
+        (lastSavedRef.current ?? -1)
+      ) {
         saveProgress(maxProgressRef.current, true)
       }
     }
@@ -212,16 +220,26 @@ export default function NovelReader({
       }
     }
 
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    window.addEventListener('resize', handleScroll, { passive: true })
+    window.addEventListener('scroll', handleScroll, {
+      passive: true,
+    })
+    window.addEventListener('resize', handleScroll, {
+      passive: true,
+    })
     window.addEventListener('pagehide', handleExit)
-    document.addEventListener('visibilitychange', handleVisibility)
+    document.addEventListener(
+      'visibilitychange',
+      handleVisibility
+    )
 
     return () => {
       window.removeEventListener('scroll', handleScroll)
       window.removeEventListener('resize', handleScroll)
       window.removeEventListener('pagehide', handleExit)
-      document.removeEventListener('visibilitychange', handleVisibility)
+      document.removeEventListener(
+        'visibilitychange',
+        handleVisibility
+      )
 
       if (timerRef.current) {
         clearTimeout(timerRef.current)
@@ -231,21 +249,38 @@ export default function NovelReader({
         window.cancelAnimationFrame(rafRef.current)
       }
     }
-  }, [seriesId, chapterId, computeProgress, scheduleSave, saveProgress])
+  }, [
+    seriesId,
+    chapterId,
+    computeProgress,
+    scheduleSave,
+    saveProgress,
+  ])
+
+  const paragraphs = content
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
 
   return (
-    <main className="min-h-screen bg-[#05070a] text-white">
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#05070a]/95 px-4 py-4 backdrop-blur">
+    <main className="min-h-screen bg-[#101d2b] text-white">
+      <header className="sticky top-0 z-50 border-b border-sky-100/10 bg-[#192838]/95 px-4 py-4 shadow-lg shadow-black/10 backdrop-blur-xl">
         <div className="mx-auto max-w-3xl">
-          <h1 className="text-lg font-semibold">{title}</h1>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-sky-200/50">
+            ELLARIA READER
+          </p>
 
-          <div className="mt-3 flex flex-wrap gap-2">
+          <h1 className="mt-1 text-lg font-semibold text-white">
+            {title}
+          </h1>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() =>
-                setFontSize(value => Math.max(14, value - 1))
+                setFontSize((value) => Math.max(14, value - 1))
               }
-              className="rounded-lg bg-white/10 px-3 py-2 text-xs"
+              className="rounded-lg border border-sky-100/10 bg-sky-100/[0.06] px-3 py-2 text-xs text-sky-100"
             >
               A-
             </button>
@@ -253,9 +288,9 @@ export default function NovelReader({
             <button
               type="button"
               onClick={() =>
-                setFontSize(value => Math.min(28, value + 1))
+                setFontSize((value) => Math.min(28, value + 1))
               }
-              className="rounded-lg bg-white/10 px-3 py-2 text-xs"
+              className="rounded-lg border border-sky-100/10 bg-sky-100/[0.06] px-3 py-2 text-xs text-sky-100"
             >
               A+
             </button>
@@ -265,8 +300,8 @@ export default function NovelReader({
               onClick={() => setFontFamily('serif')}
               className={`rounded-lg px-3 py-2 text-xs ${
                 fontFamily === 'serif'
-                  ? 'bg-[#A78BFA] text-black'
-                  : 'bg-white/10'
+                  ? 'bg-sky-200 text-[#101d2b]'
+                  : 'border border-sky-100/10 bg-sky-100/[0.06] text-white/65'
               }`}
             >
               Serif
@@ -277,8 +312,8 @@ export default function NovelReader({
               onClick={() => setFontFamily('sans')}
               className={`rounded-lg px-3 py-2 text-xs ${
                 fontFamily === 'sans'
-                  ? 'bg-[#A78BFA] text-black'
-                  : 'bg-white/10'
+                  ? 'bg-sky-200 text-[#101d2b]'
+                  : 'border border-sky-100/10 bg-sky-100/[0.06] text-white/65'
               }`}
             >
               Sans
@@ -289,7 +324,7 @@ export default function NovelReader({
 
       <article
         ref={articleRef}
-        className={`mx-auto max-w-3xl px-5 py-10 ${
+        className={`mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14 ${
           fontFamily === 'serif' ? 'font-serif' : 'font-sans'
         }`}
         style={{
@@ -297,35 +332,49 @@ export default function NovelReader({
           lineHeight,
         }}
       >
-        {content ? (
-          content.split('\n').map((paragraph, index) => (
-            <p key={index} className="mb-6">
+        {paragraphs.length > 0 ? (
+          paragraphs.map((paragraph, index) => (
+            <p
+              key={index}
+              className="mb-7 whitespace-pre-wrap break-words text-white/85"
+            >
               {paragraph}
             </p>
           ))
         ) : (
-          <p className="text-gray-500">
-            Belum ada isi novel.
+          <p className="rounded-2xl border border-sky-100/10 bg-sky-100/[0.04] p-5 text-center font-sans text-sm text-white/40">
+            Isi chapter belum tersedia.
           </p>
         )}
       </article>
 
-      <div className="mx-auto max-w-3xl px-5 pb-10">
-        <label className="mb-2 block text-xs text-gray-500">
-          Jarak baris
-        </label>
+      <div className="mx-auto max-w-3xl px-5 pb-12 sm:px-8">
+        <div className="rounded-2xl border border-sky-100/10 bg-[#192838]/80 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <label
+              htmlFor="novel-line-height"
+              className="text-xs font-medium text-white/60"
+            >
+              Jarak baris
+            </label>
+            <span className="text-xs tabular-nums text-sky-100/65">
+              {lineHeight.toFixed(1)}
+            </span>
+          </div>
 
-        <input
-          type="range"
-          min="1.4"
-          max="2.4"
-          step="0.1"
-          value={lineHeight}
-          onChange={event =>
-            setLineHeight(Number(event.target.value))
-          }
-          className="accent-[#A78BFA]"
-        />
+          <input
+            id="novel-line-height"
+            type="range"
+            min="1.4"
+            max="2.4"
+            step="0.1"
+            value={lineHeight}
+            onChange={(event) =>
+              setLineHeight(Number(event.target.value))
+            }
+            className="w-full accent-sky-200"
+          />
+        </div>
       </div>
     </main>
   )
