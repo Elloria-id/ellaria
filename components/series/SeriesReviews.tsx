@@ -12,9 +12,11 @@ import {
   Heart,
   Loader2,
   MessageCircle,
+  Pencil,
   Send,
   Trash2,
   X,
+  Check,
 } from 'lucide-react'
 
 type ReviewUser = {
@@ -62,7 +64,6 @@ function nameOf(user: ReviewUser) {
 
 function dateOf(value: string) {
   const date = new Date(value)
-
   if (Number.isNaN(date.getTime())) return '-'
 
   return new Intl.DateTimeFormat('id-ID', {
@@ -85,10 +86,14 @@ export default function SeriesReviews({ seriesId }: Props) {
   const [reportingId, setReportingId] = useState<string | null>(null)
   const [reportReason, setReportReason] = useState(REPORT_REASONS[0])
   const [customReason, setCustomReason] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editContent, setEditContent] = useState('')
+  const [editSpoiler, setEditSpoiler] = useState(false)
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [liking, setLiking] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [message, setMessage] = useState('')
   const [noticeType, setNoticeType] = useState<'success' | 'error'>('success')
@@ -99,7 +104,6 @@ export default function SeriesReviews({ seriesId }: Props) {
         `/api/comments?seriesId=${encodeURIComponent(seriesId)}`,
         { cache: 'no-store' }
       )
-
       const result = await response.json()
 
       if (!response.ok || !result.success) {
@@ -128,7 +132,6 @@ export default function SeriesReviews({ seriesId }: Props) {
 
   async function submitReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
     const trimmed = content.trim()
 
     if (!currentUserId) {
@@ -145,13 +148,8 @@ export default function SeriesReviews({ seriesId }: Props) {
       const response = await fetch('/api/comments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          seriesId,
-          content: trimmed,
-          isSpoiler,
-        }),
+        body: JSON.stringify({ seriesId, content: trimmed, isSpoiler }),
       })
-
       const result = await response.json()
 
       if (!response.ok || !result.success) {
@@ -170,6 +168,56 @@ export default function SeriesReviews({ seriesId }: Props) {
     }
   }
 
+  function startEdit(review: Review) {
+    setEditingId(review.id)
+    setEditContent(review.content)
+    setEditSpoiler(!!review.isSpoiler)
+    setReportingId(null)
+    setReplyingTo(null)
+  }
+
+  function cancelEdit() {
+    setEditingId(null)
+    setEditContent('')
+    setEditSpoiler(false)
+  }
+
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    const trimmed = editContent.trim()
+    if (!editingId || !trimmed || savingEdit) return
+
+    setSavingEdit(true)
+
+    try {
+      const response = await fetch('/api/comments/edit', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          commentId: editingId,
+          content: trimmed,
+          isSpoiler: editSpoiler,
+        }),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        notify(result.message || 'Ulasan gagal diperbarui.')
+        return
+      }
+
+      cancelEdit()
+      await loadReviews()
+      notify('Ulasan berhasil diperbarui.', 'success')
+    } catch {
+      notify('Gagal memperbarui ulasan. Coba lagi.')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   async function toggleLike(reviewId: string) {
     if (!currentUserId) {
       notify('Silakan login untuk menyukai ulasan.')
@@ -177,7 +225,6 @@ export default function SeriesReviews({ seriesId }: Props) {
     }
 
     if (liking) return
-
     setLiking(reviewId)
 
     try {
@@ -186,7 +233,6 @@ export default function SeriesReviews({ seriesId }: Props) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ commentId: reviewId }),
       })
-
       const result = await response.json()
 
       if (!response.ok || !result.success) {
@@ -202,10 +248,7 @@ export default function SeriesReviews({ seriesId }: Props) {
             item => item.userId !== currentUserId
           )
 
-          if (result.liked) {
-            likes.push({ userId: currentUserId })
-          }
-
+          if (result.liked) likes.push({ userId: currentUserId })
           return { ...review, likes }
         })
       )
@@ -221,7 +264,6 @@ export default function SeriesReviews({ seriesId }: Props) {
     reviewId: string
   ) {
     event.preventDefault()
-
     const trimmed = (replyContent[reviewId] || '').trim()
 
     if (!currentUserId) {
@@ -230,19 +272,14 @@ export default function SeriesReviews({ seriesId }: Props) {
     }
 
     if (!trimmed || sending) return
-
     setSending(true)
 
     try {
       const response = await fetch('/api/comments/reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          commentId: reviewId,
-          content: trimmed,
-        }),
+        body: JSON.stringify({ commentId: reviewId, content: trimmed }),
       })
-
       const result = await response.json()
 
       if (!response.ok || !result.success) {
@@ -250,12 +287,8 @@ export default function SeriesReviews({ seriesId }: Props) {
         return
       }
 
-      setReplyContent(current => ({
-        ...current,
-        [reviewId]: '',
-      }))
+      setReplyContent(current => ({ ...current, [reviewId]: '' }))
       setReplyingTo(null)
-
       await loadReviews()
       notify('Balasan berhasil dikirim.', 'success')
     } catch {
@@ -266,11 +299,7 @@ export default function SeriesReviews({ seriesId }: Props) {
   }
 
   async function deleteReview(reviewId: string) {
-    if (
-      !window.confirm('Yakin ingin menghapus ulasan ini?')
-    ) {
-      return
-    }
+    if (!window.confirm('Yakin ingin menghapus ulasan ini?')) return
 
     setDeleting(reviewId)
 
@@ -279,7 +308,6 @@ export default function SeriesReviews({ seriesId }: Props) {
         `/api/comments?id=${encodeURIComponent(reviewId)}`,
         { method: 'DELETE' }
       )
-
       const result = await response.json()
 
       if (!response.ok || !result.success) {
@@ -287,10 +315,7 @@ export default function SeriesReviews({ seriesId }: Props) {
         return
       }
 
-      setReviews(current =>
-        current.filter(review => review.id !== reviewId)
-      )
-
+      setReviews(current => current.filter(review => review.id !== reviewId))
       notify('Ulasan berhasil dihapus.', 'success')
     } catch {
       notify('Gagal menghapus ulasan. Coba lagi.')
@@ -310,9 +335,7 @@ export default function SeriesReviews({ seriesId }: Props) {
     }
 
     const reason =
-      reportReason === 'Lainnya'
-        ? customReason.trim()
-        : reportReason
+      reportReason === 'Lainnya' ? customReason.trim() : reportReason
 
     if (reason.length < 3 || reason.length > 500) {
       notify('Alasan laporan harus terdiri dari 3–500 karakter.')
@@ -325,12 +348,8 @@ export default function SeriesReviews({ seriesId }: Props) {
       const response = await fetch('/api/comments/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          commentId: reportingId,
-          reason,
-        }),
+        body: JSON.stringify({ commentId: reportingId, reason }),
       })
-
       const result = await response.json()
 
       if (!response.ok || !result.success) {
@@ -357,9 +376,7 @@ export default function SeriesReviews({ seriesId }: Props) {
     )
   }
 
-  const canModerate = ['ADMIN', 'FOUNDER', 'MODERATOR'].includes(
-    currentRole
-  )
+  const canModerate = ['ADMIN', 'FOUNDER', 'MODERATOR'].includes(currentRole)
 
   return (
     <section className="mt-7 rounded-2xl border border-[#91b9d8]/15 bg-[#192a3d]/70 p-4 shadow-xl shadow-black/10 backdrop-blur-xl sm:p-5">
@@ -374,9 +391,7 @@ export default function SeriesReviews({ seriesId }: Props) {
         </div>
 
         <div className="rounded-xl border border-[#91b9d8]/15 bg-[#20364b]/70 px-3 py-2 text-center">
-          <p className="text-lg font-bold text-[#e5f2ff]">
-            {reviews.length}
-          </p>
+          <p className="text-lg font-bold text-[#e5f2ff]">{reviews.length}</p>
           <p className="text-[9px] text-[#91a9bf]">Ulasan</p>
         </div>
       </div>
@@ -414,11 +429,7 @@ export default function SeriesReviews({ seriesId }: Props) {
               disabled={!content.trim() || sending}
               className="inline-flex items-center gap-2 rounded-xl border border-[#c4e2fa]/20 bg-[#8db9d8] px-4 py-2.5 text-xs font-bold text-[#102033] transition hover:bg-[#b1d5ee] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {sending ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Send size={14} />
-              )}
+              {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
               Kirim Ulasan
             </button>
           </div>
@@ -446,11 +457,7 @@ export default function SeriesReviews({ seriesId }: Props) {
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
           )}
           <span className="flex-1">{message}</span>
-          <button
-            type="button"
-            onClick={() => setMessage('')}
-            aria-label="Tutup pesan"
-          >
+          <button type="button" onClick={() => setMessage('')} aria-label="Tutup pesan">
             <X size={14} />
           </button>
         </div>
@@ -480,6 +487,7 @@ export default function SeriesReviews({ seriesId }: Props) {
             const canDelete = ownReview || canModerate
             const isRevealed = revealed.includes(review.id)
             const isReportingThis = reportingId === review.id
+            const isEditingThis = editingId === review.id
 
             return (
               <article
@@ -489,11 +497,7 @@ export default function SeriesReviews({ seriesId }: Props) {
                 <div className="flex items-start gap-3">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#91b9d8]/20 bg-[#29445c] text-xs font-bold text-[#dceafa]">
                     {review.user.avatar ? (
-                      <img
-                        src={review.user.avatar}
-                        alt=""
-                        className="h-full w-full object-cover"
-                      />
+                      <img src={review.user.avatar} alt="" className="h-full w-full object-cover" />
                     ) : (
                       nameOf(review.user).slice(0, 1).toUpperCase()
                     )}
@@ -504,11 +508,9 @@ export default function SeriesReviews({ seriesId }: Props) {
                       <span className="text-xs font-semibold text-[#edf5ff]">
                         {nameOf(review.user)}
                       </span>
-
                       <span className="text-[10px] text-[#7890a7]">
                         @{review.user.username}
                       </span>
-
                       {review.user.role && review.user.role !== 'USER' && (
                         <span className="rounded-full border border-[#8db9d8]/20 bg-[#8db9d8]/10 px-2 py-0.5 text-[9px] text-[#b9dcf5]">
                           {review.user.role}
@@ -520,7 +522,50 @@ export default function SeriesReviews({ seriesId }: Props) {
                       {dateOf(review.createdAt)}
                     </p>
 
-                    {review.isSpoiler && !isRevealed ? (
+                    {isEditingThis ? (
+                      <form onSubmit={saveEdit} className="mt-3 rounded-xl border border-[#91b9d8]/20 bg-[#101f30]/70 p-3">
+                        <textarea
+                          value={editContent}
+                          onChange={event => setEditContent(event.target.value)}
+                          maxLength={2000}
+                          rows={4}
+                          autoFocus
+                          className="w-full resize-y rounded-lg border border-[#91b9d8]/15 bg-[#192a3d] px-3 py-3 text-xs leading-6 text-[#edf5ff] outline-none placeholder:text-[#7890a7] focus:border-[#8db9d8]/50"
+                        />
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] text-[#7890a7]">
+                            {editContent.length}/2000
+                          </span>
+                          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#a9bfd4]">
+                            <input
+                              type="checkbox"
+                              checked={editSpoiler}
+                              onChange={event => setEditSpoiler(event.target.checked)}
+                              className="accent-[#8db9d8]"
+                            />
+                            Tandai sebagai spoiler
+                          </label>
+                        </div>
+                        <div className="mt-3 flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={cancelEdit}
+                            disabled={savingEdit}
+                            className="rounded-lg border border-[#91b9d8]/15 px-3 py-2 text-xs text-[#a9bfd4] disabled:opacity-50"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={!editContent.trim() || savingEdit}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#8db9d8] px-3 py-2 text-xs font-bold text-[#102033] disabled:opacity-40"
+                          >
+                            {savingEdit ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                            Simpan
+                          </button>
+                        </div>
+                      </form>
+                    ) : review.isSpoiler && !isRevealed ? (
                       <button
                         type="button"
                         onClick={() => toggleSpoiler(review.id)}
@@ -541,7 +586,6 @@ export default function SeriesReviews({ seriesId }: Props) {
                             Sembunyikan spoiler
                           </button>
                         )}
-
                         <p className="whitespace-pre-wrap break-words text-xs leading-6 text-[#c4d3e1]">
                           {review.content}
                         </p>
@@ -554,18 +598,13 @@ export default function SeriesReviews({ seriesId }: Props) {
                         disabled={liking === review.id}
                         onClick={() => toggleLike(review.id)}
                         className={`inline-flex items-center gap-1.5 text-xs transition disabled:opacity-50 ${
-                          liked
-                            ? 'text-[#e5b9c4]'
-                            : 'text-[#91a9bf] hover:text-[#e5b9c4]'
+                          liked ? 'text-[#e5b9c4]' : 'text-[#91a9bf] hover:text-[#e5b9c4]'
                         }`}
                       >
                         {liking === review.id ? (
                           <Loader2 size={14} className="animate-spin" />
                         ) : (
-                          <Heart
-                            size={14}
-                            fill={liked ? 'currentColor' : 'none'}
-                          />
+                          <Heart size={14} fill={liked ? 'currentColor' : 'none'} />
                         )}
                         {review.likes?.length || 0}
                       </button>
@@ -573,15 +612,22 @@ export default function SeriesReviews({ seriesId }: Props) {
                       {currentUserId && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setReplyingTo(
-                              replyingTo === review.id ? null : review.id
-                            )
-                          }
+                          onClick={() => setReplyingTo(replyingTo === review.id ? null : review.id)}
                           className="inline-flex items-center gap-1.5 text-xs text-[#91a9bf] transition hover:text-[#dceafa]"
                         >
                           <CornerDownRight size={14} />
                           Balas
+                        </button>
+                      )}
+
+                      {ownReview && !isEditingThis && (
+                        <button
+                          type="button"
+                          onClick={() => startEdit(review)}
+                          className="inline-flex items-center gap-1.5 text-xs text-[#91a9bf] transition hover:text-[#dceafa]"
+                        >
+                          <Pencil size={13} />
+                          Edit
                         </button>
                       )}
 
@@ -624,39 +670,27 @@ export default function SeriesReviews({ seriesId }: Props) {
                       >
                         <input
                           value={replyContent[review.id] || ''}
-                          onChange={event =>
-                            setReplyContent(current => ({
-                              ...current,
-                              [review.id]: event.target.value,
-                            }))
-                          }
+                          onChange={event => setReplyContent(current => ({
+                            ...current,
+                            [review.id]: event.target.value,
+                          }))}
                           maxLength={2000}
                           placeholder="Tulis balasan..."
                           className="min-w-0 flex-1 rounded-xl border border-[#91b9d8]/15 bg-[#101f30]/80 px-3 py-2.5 text-xs text-[#edf5ff] outline-none placeholder:text-[#7890a7] focus:border-[#8db9d8]/50"
                         />
-
                         <button
                           type="submit"
-                          disabled={
-                            !(replyContent[review.id] || '').trim() || sending
-                          }
+                          disabled={!(replyContent[review.id] || '').trim() || sending}
                           className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#8db9d8] px-4 py-2.5 text-xs font-bold text-[#102033] hover:bg-[#b1d5ee] disabled:opacity-40"
                         >
-                          {sending ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : (
-                            <Send size={13} />
-                          )}
+                          {sending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
                           Balas
                         </button>
                       </form>
                     )}
 
                     {isReportingThis && (
-                      <form
-                        onSubmit={submitReport}
-                        className="mt-4 rounded-xl border border-[#91b9d8]/15 bg-[#101f30]/70 p-3"
-                      >
+                      <form onSubmit={submitReport} className="mt-4 rounded-xl border border-[#91b9d8]/15 bg-[#101f30]/70 p-3">
                         <div className="mb-3 flex items-center justify-between">
                           <p className="text-xs font-semibold text-[#dceafa]">
                             Laporkan ulasan
@@ -678,9 +712,7 @@ export default function SeriesReviews({ seriesId }: Props) {
                           className="w-full rounded-lg border border-[#91b9d8]/15 bg-[#192a3d] px-3 py-2.5 text-xs text-[#dceafa] outline-none"
                         >
                           {REPORT_REASONS.map(reason => (
-                            <option key={reason} value={reason}>
-                              {reason}
-                            </option>
+                            <option key={reason} value={reason}>{reason}</option>
                           ))}
                         </select>
 
@@ -704,19 +736,12 @@ export default function SeriesReviews({ seriesId }: Props) {
                           >
                             Batal
                           </button>
-
                           <button
                             type="submit"
-                            disabled={
-                              reporting ||
-                              (reportReason === 'Lainnya' &&
-                                customReason.trim().length < 3)
-                            }
+                            disabled={reporting || (reportReason === 'Lainnya' && customReason.trim().length < 3)}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-[#8db9d8] px-3 py-2 text-xs font-bold text-[#102033] disabled:opacity-40"
                           >
-                            {reporting && (
-                              <Loader2 size={12} className="animate-spin" />
-                            )}
+                            {reporting && <Loader2 size={12} className="animate-spin" />}
                             Kirim Laporan
                           </button>
                         </div>
@@ -726,17 +751,10 @@ export default function SeriesReviews({ seriesId }: Props) {
                     {review.replies?.length > 0 && (
                       <div className="mt-4 space-y-3 border-l border-[#91b9d8]/20 pl-3">
                         {review.replies.map(reply => (
-                          <div
-                            key={reply.id}
-                            className="flex items-start gap-2.5"
-                          >
+                          <div key={reply.id} className="flex items-start gap-2.5">
                             <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#91b9d8]/15 bg-[#29445c] text-[10px] font-bold text-[#dceafa]">
                               {reply.user.avatar ? (
-                                <img
-                                  src={reply.user.avatar}
-                                  alt=""
-                                  className="h-full w-full object-cover"
-                                />
+                                <img src={reply.user.avatar} alt="" className="h-full w-full object-cover" />
                               ) : (
                                 nameOf(reply.user).slice(0, 1).toUpperCase()
                               )}
@@ -754,7 +772,6 @@ export default function SeriesReviews({ seriesId }: Props) {
                                   {dateOf(reply.createdAt)}
                                 </span>
                               </div>
-
                               <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-[#a9bfd4]">
                                 {reply.content}
                               </p>
