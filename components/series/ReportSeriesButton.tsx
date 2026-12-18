@@ -1,3 +1,4 @@
+
 'use client'
 
 import React, { useCallback, useEffect, useId, useState } from 'react'
@@ -40,12 +41,14 @@ export default function ReportSeriesButton({
   const customReasonId = useId()
 
   const isOtherReason = selectedReason === 'Alasan lainnya'
+
   const effectiveReason = (
     isOtherReason ? customReason : selectedReason
   ).trim()
 
   const handleClose = useCallback(() => {
     if (isSubmitting) return
+
     setIsOpen(false)
     setFeedback(null)
   }, [isSubmitting])
@@ -60,6 +63,7 @@ export default function ReportSeriesButton({
     }
 
     window.addEventListener('keydown', handleKeyDown)
+
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, isSubmitting, handleClose])
 
@@ -100,6 +104,7 @@ export default function ReportSeriesButton({
       })
 
       let data: { message?: string } | null = null
+
       try {
         data = await response.json()
       } catch {
@@ -109,12 +114,14 @@ export default function ReportSeriesButton({
       if (response.status === 201) {
         setSelectedReason('Plagiarisme')
         setCustomReason('')
+
         setFeedback({
           type: 'success',
           message:
             data?.message ||
             'Laporan karya berhasil dikirim. Terima kasih atas bantuan Anda.',
         })
+
         setIsOpen(false)
         return
       }
@@ -123,7 +130,8 @@ export default function ReportSeriesButton({
         setFeedback({
           type: 'error',
           message:
-            data?.message || 'Silakan login terlebih dahulu untuk melaporkan karya.',
+            data?.message ||
+            'Silakan login terlebih dahulu untuk melaporkan karya.',
         })
         return
       }
@@ -149,7 +157,8 @@ export default function ReportSeriesButton({
       setFeedback({
         type: 'error',
         message:
-          data?.message || 'Gagal mengirim laporan. Silakan coba beberapa saat lagi.',
+          data?.message ||
+          'Gagal mengirim laporan. Silakan coba beberapa saat lagi.',
       })
     } catch {
       setFeedback({
@@ -168,9 +177,12 @@ export default function ReportSeriesButton({
         onClick={handleOpen}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-medium text-white/75 transition hover:border-[#A78BFA]/40 hover:bg-white/[0.08] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
+        className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#9bbbd5]/15 bg-[#20364b]/65 px-4 text-xs font-medium text-[#c1d0df] transition hover:border-[#9CC8E8]/40 hover:bg-[#29445c]/80 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC8E8]"
       >
-        <Flag className="h-4 w-4 text-[#A78BFA]" aria-hidden="true" />
+        <Flag
+          className="h-4 w-4 text-[#9CC8E8]"
+          aria-hidden="true"
+        />
         <span>Laporkan Karya</span>
       </button>
 
@@ -178,7 +190,7 @@ export default function ReportSeriesButton({
         <div
           role="status"
           aria-live="polite"
-          className={`mt-2.5 rounded-2xl border px-3.5 py-2.5 text-xs leading-5 ${
+          className={`mt-2.5 rounded-xl border px-3 py-2.5 text-xs leading-5 ${
             feedback.type === 'success'
               ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
               : 'border-red-400/30 bg-red-500/10 text-red-200'
@@ -190,7 +202,7 @@ export default function ReportSeriesButton({
 
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#07111e]/80 p-3 backdrop-blur-md sm:items-center sm:p-4"
           role="presentation"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
@@ -202,23 +214,24 @@ export default function ReportSeriesButton({
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#0b121d] p-5 text-white shadow-2xl sm:p-6"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#9bbbd5]/20 bg-[#17283b]/95 p-5 text-[#edf5ff] shadow-2xl shadow-black/30 backdrop-blur-xl sm:p-6"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <Flag
-                    className="h-4 w-4 shrink-0 text-[#A78BFA]"
+                    className="h-4 w-4 shrink-0 text-[#9CC8E8]"
                     aria-hidden="true"
                   />
                   <h2
                     id={titleId}
-                    className="text-base font-bold text-white sm:text-lg"
+                    className="text-base font-bold text-[#edf5ff] sm:text-lg"
                   >
                     Laporkan Karya
                   </h2>
                 </div>
-                <p className="mt-1 truncate text-xs text-white/50 sm:text-sm">
+
+                <p className="mt-1 truncate text-xs text-[#91a9bf] sm:text-sm">
                   {seriesTitle}
                 </p>
               </div>
@@ -228,7 +241,7 @@ export default function ReportSeriesButton({
                 onClick={handleClose}
                 disabled={isSubmitting}
                 aria-label="Tutup modal laporan"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/60 transition hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#b4c7d9] transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC8E8]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -236,20 +249,21 @@ export default function ReportSeriesButton({
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
               <fieldset className="space-y-2" disabled={isSubmitting}>
-                <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/60">
+                <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#a9bfd4]">
                   Pilih Alasan Laporan
                 </legend>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {REPORT_REASONS.map((reasonOption) => {
                     const checked = selectedReason === reasonOption
+
                     return (
                       <label
                         key={reasonOption}
                         className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-medium transition sm:text-sm ${
                           checked
-                            ? 'border-[#A78BFA] bg-[#A78BFA]/15 text-white'
-                            : 'border-white/[0.08] bg-[#090f18] text-white/70 hover:border-white/20 hover:text-white'
+                            ? 'border-[#9CC8E8]/60 bg-[#9CC8E8]/15 text-[#e4f3ff]'
+                            : 'border-white/10 bg-[#102033]/80 text-[#b4c7d9] hover:border-[#9CC8E8]/30 hover:text-white'
                         }`}
                       >
                         <input
@@ -261,9 +275,12 @@ export default function ReportSeriesButton({
                             setSelectedReason(reasonOption)
                             setFeedback(null)
                           }}
-                          className="h-4 w-4 accent-[#A78BFA] focus:ring-2 focus:ring-[#A78BFA]"
+                          className="h-4 w-4 accent-[#9CC8E8] focus:ring-2 focus:ring-[#9CC8E8]"
                         />
-                        <span className="leading-snug">{reasonOption}</span>
+
+                        <span className="leading-snug">
+                          {reasonOption}
+                        </span>
                       </label>
                     )
                   })}
@@ -274,10 +291,11 @@ export default function ReportSeriesButton({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={customReasonId}
-                    className="block text-xs font-semibold uppercase tracking-wide text-white/60"
+                    className="block text-xs font-semibold uppercase tracking-wide text-[#a9bfd4]"
                   >
                     Penjelasan Alasan
                   </label>
+
                   <textarea
                     id={customReasonId}
                     name="customReason"
@@ -289,10 +307,11 @@ export default function ReportSeriesButton({
                       setCustomReason(event.target.value)
                       setFeedback(null)
                     }}
-                    placeholder="Jelaskan detail laporan Anda (minimal 3 karakter, maksimal 500 karakter)..."
-                    className="w-full rounded-xl border border-white/10 bg-[#090f18] px-3.5 py-2.5 text-sm text-white placeholder:text-white/30 transition focus:border-[#A78BFA] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] disabled:cursor-not-allowed disabled:opacity-50"
+                    placeholder="Jelaskan detail laporan Anda..."
+                    className="w-full rounded-xl border border-white/10 bg-[#102033] px-3.5 py-2.5 text-sm text-white placeholder:text-[#8197ac] transition focus:border-[#9CC8E8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC8E8] disabled:cursor-not-allowed disabled:opacity-50"
                   />
-                  <div className="flex items-center justify-between text-xs text-white/40">
+
+                  <div className="flex items-center justify-between text-xs text-[#91a9bf]">
                     <span>Minimal {MIN_REASON_LENGTH} karakter</span>
                     <span>
                       {customReason.length}/{MAX_REASON_LENGTH}
@@ -305,7 +324,7 @@ export default function ReportSeriesButton({
                 <div
                   role="alert"
                   aria-live="assertive"
-                  className={`rounded-xl border px-3.5 py-2.5 text-xs leading-5 sm:text-sm ${
+                  className={`rounded-xl border px-3 py-2.5 text-xs leading-5 sm:text-sm ${
                     feedback.type === 'success'
                       ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
                       : 'border-red-400/30 bg-red-500/10 text-red-200'
@@ -320,7 +339,7 @@ export default function ReportSeriesButton({
                   type="button"
                   onClick={handleClose}
                   disabled={isSubmitting}
-                  className="flex h-11 w-full items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-4 text-sm font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] sm:w-auto"
+                  className="flex h-10 w-full items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-xs font-medium text-[#c1d0df] transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC8E8] sm:w-auto"
                 >
                   Batal
                 </button>
@@ -329,7 +348,7 @@ export default function ReportSeriesButton({
                   type="submit"
                   disabled={isSubmitting}
                   aria-busy={isSubmitting}
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#A78BFA] px-5 text-sm font-semibold text-black transition hover:bg-[#A78BFA]/90 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] sm:w-auto"
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#c4e2fa]/20 bg-[#8db9d8] px-5 text-xs font-semibold text-[#102033] transition hover:bg-[#b1d5ee] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC8E8] sm:w-auto"
                 >
                   {isSubmitting && (
                     <Loader2
@@ -337,7 +356,10 @@ export default function ReportSeriesButton({
                       aria-hidden="true"
                     />
                   )}
-                  <span>{isSubmitting ? 'Mengirim...' : 'Kirim Laporan'}</span>
+
+                  <span>
+                    {isSubmitting ? 'Mengirim...' : 'Kirim Laporan'}
+                  </span>
                 </button>
               </div>
             </form>
@@ -347,3 +369,4 @@ export default function ReportSeriesButton({
     </>
   )
 }
+    
