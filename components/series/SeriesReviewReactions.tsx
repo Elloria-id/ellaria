@@ -9,7 +9,6 @@ import {
   Zap,
   Eye,
   Frown,
-  HandHeart,
   Loader2,
 } from 'lucide-react'
 
@@ -36,7 +35,7 @@ const REACTIONS: {
   Icon: typeof Heart
 }[] = [
   { id: 'LIKE', label: 'Suka', Icon: Heart },
-  { id: 'LOVE', label: 'Love', Icon: HandHeart },
+  { id: 'LOVE', label: 'Love', Icon: Heart },
   { id: 'LAUGH', label: 'Lucu', Icon: Laugh },
   { id: 'WOW', label: 'Wow', Icon: Zap },
   { id: 'SAD', label: 'Sedih', Icon: Frown },
@@ -97,9 +96,7 @@ export default function SeriesReviewReactions({
 
       const result = await response.json()
 
-      if (!response.ok || !result.success) {
-        return
-      }
+      if (!response.ok || !result.success) return
 
       setCounts(result.counts || [])
       setMyReaction(result.myReaction || null)
