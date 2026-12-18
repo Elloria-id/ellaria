@@ -1,0 +1,210 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { z } from 'zod'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+type Context = { params: { chapterId: string } }
+
+const schema = z.object({
+  chapterNumber: z.number().min(0),
+  title: z.string().trim().max(200).nullable(),
+  coinPrice: z.number().int().min(0),
+  isPremium: z.boolean(),
+  isLocked: z.boolean(),
+  waitEnabled: z.boolean(),
+  waitSeconds: z.number().int().min(0).max(31536000),
+})
+
+async function getAccess(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      role: true,
+      isBanned: true,
+      userRoles: { select: { role: true } },
+    },
+  })
+
+  if (!user || user.isBanned) return null
+
+  const roles = [...new Set([
+    user.role,
+    ...user.userRoles.map((item) => item.role),
+  ])]
+
+  return {
+    allowed: roles.some((role) =>
+      ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
+    ),
+    admin: roles.some((role) =>
+      ['ADMIN', 'FOUNDER'].includes(role)
+    ),
+  }
+}
+
+async function getChapter(chapterId: string, userId: string, admin: boolean) {
+  return prisma.chapter.findFirst({
+    where: {
+      id: chapterId,
+      ...(admin ? {} : { series: { ownerId: userId } }),
+    },
+    include: {
+      series: { select: { id: true, ownerId: true } },
+    },
+  })
+}
+
+export async function GET(
+  _req: Request,
+  { params }: Context
+) {
+  try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 })
+    }
+
+    const access = await getAccess(session.user.id)
+    if (!access?.allowed) {
+      return NextResponse.json({ success: false, message: 'Forbidden' }, { status: 403 })
+    }
+
+    const chapter = await getChapter(params.chapterId, session.user.id, access.admin)
+    if (!chapter) {
+      return NextResponse.json({ success: false, message: 'Chapter tidak ditemukan atau akses ditolak.' }, { status: 404 })
+    }
+
+    const { series, ...data } = chapter
+    return NextResponse.json({ success: true, data: { ...data, seriesId: series.id } })
+  } catch (error) {
+    console.error('CHAPTER_SETTINGS_GET_ERROR:', error)
+    return NextResponse.json({ success: false, message: 'Gagal memuat pengaturan chapter.' }, { status: 500 })
+  }
+}
+
+export async function PUT(
+  req: Request,
+  { params }: Context
+) {
+  try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 })
+    }
+
+    const access = await getAccess(session.user.id)
+    if (!access?.allowed) {
+      return NextResponse.json({ success: false, message: 'Forbidden' }, { status: 403 })
+    }
+
+    const chapter = await getChapter(params.chapterId, session.user.id, access.admin)
+    if (!chapter) {
+      return NextResponse.json({ success: false, message: 'Chapter tidak ditemukan atau akses ditolak.' }, { status: 404 })
+    }
+
+    const parsed = schema.safeParse(await req.json())
+    if (!parsed.success) {
+      return NextResponse.json({
+        success: false,
+        message: parsed.error.issues[0]?.message || 'Input tidak valid.',
+      }, { status: 400 })
+    }
+
+    const data = parsed.data
+
+    const duplicate = await prisma.chapter.findFirst({
+      where: {
+        seriesId: chapter.seriesId,
+        chapterNumber: data.chapterNumber,
+        id: { not: chapter.id },
+      },
+      select: { id: true },
+    })
+
+    if (duplicate) {
+      return NextResponse.json({
+        success: false,
+        message: 'Nomor chapter sudah digunakan.',
+      }, { status: 409 })
+    }
+
+    if (data.isPremium) {
+      const [profile, setting] = await Promise.all([
+        prisma.creatorProfile.findUnique({
+          where: { userId: chapter.series.ownerId },
+          select: { revenueSchemeKey: true },
+        }),
+        prisma.siteSetting.findUnique({
+          where: { key: 'creator_revenue_policy' },
+          select: { value: true },
+        }),
+      ])
+
+      const policySchema = z.object({
+        minCreatorSharePercent: z.number().min(0).max(100),
+        maxCreatorSharePercent: z.number().min(0).max(100),
+        schemes: z.array(z.object({
+          key: z.string(),
+          creatorSharePercent: z.number().min(0).max(100),
+          active: z.boolean(),
+        })),
+      })
+
+      const policy = policySchema.safeParse(setting?.value)
+
+      const validScheme =
+        !!profile?.revenueSchemeKey &&
+        !!policy.success &&
+        policy.data.minCreatorSharePercent <= policy.data.maxCreatorSharePercent &&
+        policy.data.schemes.some((scheme) =>
+          scheme.key === profile.revenueSchemeKey &&
+          scheme.active &&
+          scheme.creatorSharePercent >= policy.data.minCreatorSharePercent &&
+          scheme.creatorSharePercent <= policy.data.maxCreatorSharePercent
+        )
+
+      if (!validScheme) {
+        return NextResponse.json({
+          success: false,
+          code: 'CREATOR_REVENUE_SCHEME_REQUIRED',
+          message: 'Pilih skema pendapatan aktif sebelum mengatur chapter Premium.',
+        }, { status: 409 })
+      }
+    }
+
+    const updated = await prisma.chapter.update({
+      where: { id: chapter.id },
+      data: {
+        chapterNumber: data.chapterNumber,
+        title: data.title,
+        coinPrice: data.coinPrice,
+        isPremium: data.isPremium,
+        isLocked: data.isLocked,
+        waitEnabled: data.waitEnabled,
+        waitSeconds: data.waitSeconds,
+      },
+      select: {
+        id: true,
+        chapterNumber: true,
+        title: true,
+        coinPrice: true,
+        isPremium: true,
+        isLocked: true,
+        waitEnabled: true,
+        waitSeconds: true,
+        isPublished: true,
+      },
+    })
+
+    return NextResponse.json({
+      success: true,
+      message: 'Pengaturan chapter berhasil disimpan.',
+      data: updated,
+    })
+  } catch (error) {
+    console.error('CHAPTER_SETTINGS_UPDATE_ERROR:', error)
+    return NextResponse.json({ success: false, message: 'Gagal menyimpan pengaturan chapter.' }, { status: 500 })
+  }
+}
