@@ -630,6 +630,25 @@ export default function CreatePage() {
                             {item._count?.bookmarks ?? 0} bookmark
                           </span>
                         </div>
+
+                        <div className="mt-4 flex flex-col gap-2">
+                          <Link
+                            href={`/create/${item.id}/edit`}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-sky-200/20 bg-sky-200/[0.07] px-3 py-2.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-200/15"
+                          >
+                            <PenLine size={15} />
+                            Edit Informasi Series
+                            <ArrowUpRight size={15} />
+                          </Link>
+
+                          <Link
+                            href={`/create/${item.id}`}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs font-medium text-white/65 transition hover:bg-white/10 hover:text-white"
+                          >
+                            <BookOpen size={15} />
+                            Kelola Chapter
+                          </Link>
+                        </div>
                       </div>
                     </article>
                   ))}
