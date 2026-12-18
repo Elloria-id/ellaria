@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getServerSession } from 'next-auth'
+import { Prisma } from '@prisma/client'
 import {
   ArrowLeft,
   BookOpen,
@@ -125,10 +126,11 @@ export default async function PublicProfilePage({ params }: Props) {
     if (block) canSeeStories = false
   }
 
-  const storyVisibility = isOwner
+  // Prisma membutuhkan array mutable, bukan readonly tuple.
+  const storyVisibility: Prisma.StoryWhereInput['visibility'] = isOwner
     ? undefined
     : isFollowing
-      ? { in: ['PUBLIC', 'FOLLOWERS'] as const }
+      ? { in: ['PUBLIC', 'FOLLOWERS'] }
       : 'PUBLIC'
 
   const stories = canSeeStories
