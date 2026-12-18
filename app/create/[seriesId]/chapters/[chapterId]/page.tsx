@@ -1,6 +1,7 @@
 
 'use client'
 
+import NovelChapterEditor from '@/components/creator/NovelChapterEditor'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
@@ -300,22 +301,15 @@ export default function ChapterEditorPage() {
   }
 
   if (chapter.contentType !== 'IMAGE') {
+    if (chapter.contentType !== 'IMAGE') {
     return (
-      <main className="min-h-screen bg-[#192838] px-4 py-12 text-white">
-        <div className="mx-auto max-w-lg rounded-2xl border border-white/10 bg-[#101d2b] p-6 text-center">
-          <FileImage className="mx-auto mb-3 text-sky-200" size={30} />
-          <h1 className="text-xl font-bold">Editor Novel</h1>
-          <p className="mt-2 text-sm text-white/50">
-            Editor novel akan dibuat pada tahap berikutnya.
-          </p>
-          <Link
-            href={`/create/${seriesId}`}
-            className="mt-5 inline-flex rounded-xl bg-sky-200 px-4 py-3 font-semibold text-[#102033]"
-          >
-            Kembali
-          </Link>
-        </div>
-      </main>
+      <NovelChapterEditor
+        seriesId={seriesId}
+        chapterId={chapterId}
+        chapterNumber={chapter.chapterNumber}
+        title={chapter.title}
+        isPublished={chapter.isPublished}
+      />
     )
   }
 
