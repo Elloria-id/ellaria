@@ -63,6 +63,27 @@ function timeOf(value: string) {
   }).format(new Date(value))
 }
 
+function dateKey(value: string) {
+  const date = new Date(value)
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
+
+function dateLabel(value: string) {
+  const date = new Date(value)
+  const today = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+
+  if (dateKey(value) === dateKey(today.toISOString())) return 'Hari ini'
+  if (dateKey(value) === dateKey(yesterday.toISOString())) return 'Kemarin'
+
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(date)
+}
+
 function messagePreview(content: string) {
   const stickerId = getStickerId(content)
   if (!stickerId) return content
@@ -83,6 +104,7 @@ function messagePreview(content: string) {
 
 export default function GlobalChatPage() {
   const { data: session, status } = useSession()
+
   const [community, setCommunity] = useState<Community | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [content, setContent] = useState('')
@@ -91,9 +113,16 @@ export default function GlobalChatPage() {
   const [error, setError] = useState('')
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
   const [showStickers, setShowStickers] = useState(false)
-  const bottomRef = useRef<HTMLDivElement>(null)
 
-  const loadMessages = useCallback(async (communityId: string, showLoading = false) => {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const shouldStickRef = useRef(true)
+  const firstLoadRef = useRef(true)
+
+  const loadMessages = useCallback(async (
+    communityId: string,
+    showLoading = false
+  ) => {
     if (showLoading) setLoading(true)
 
     try {
@@ -101,16 +130,21 @@ export default function GlobalChatPage() {
         `/api/community/${encodeURIComponent(communityId)}/messages?limit=100`,
         { cache: 'no-store' }
       )
+
       const data = await response.json()
 
-      if (response.ok && data.success) {
-        setMessages(data.messages || [])
-        setError('')
-      } else {
-        setError(data.message || 'Pesan gagal dimuat.')
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Pesan gagal dimuat.')
       }
-    } catch {
-      setError('Tidak dapat memuat pesan. Periksa koneksi internet.')
+
+      setMessages(data.messages || [])
+      setError('')
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Tidak dapat memuat pesan.'
+      )
     } finally {
       if (showLoading) setLoading(false)
     }
@@ -137,7 +171,7 @@ export default function GlobalChatPage() {
         const data = await response.json()
 
         if (!response.ok || !data.success) {
-          throw new Error(data.message || 'Daftar komunitas gagal dimuat.')
+          throw new Error(data.message || 'Komunitas gagal dimuat.')
         }
 
         const globalRoom = (data.communities || []).find(
@@ -145,11 +179,7 @@ export default function GlobalChatPage() {
         )
 
         if (!globalRoom) {
-          if (!cancelled) {
-            setCommunity(null)
-            setError('Ruang Global Chat belum dibuat. Admin perlu menyiapkan komunitas bertipe global.')
-          }
-          return
+          throw new Error('Ruang Global Chat belum tersedia.')
         }
 
         const joinResponse = await fetch('/api/community/join', {
@@ -170,7 +200,11 @@ export default function GlobalChatPage() {
         await loadMessages(globalRoom.id, true)
       } catch (cause) {
         if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : 'Global Chat gagal dibuka.')
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Global Chat gagal dibuka.'
+          )
         }
       } finally {
         if (!cancelled) setLoading(false)
@@ -195,8 +229,25 @@ export default function GlobalChatPage() {
   }, [community?.id, loadMessages])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages.length])
+    if (!messages.length) return
+
+    if (firstLoadRef.current || shouldStickRef.current) {
+      bottomRef.current?.scrollIntoView({
+        behavior: firstLoadRef.current ? 'instant' : 'smooth',
+      })
+      firstLoadRef.current = false
+    }
+  }, [messages])
+
+  function handleScroll() {
+    const element = scrollRef.current
+    if (!element) return
+
+    const distance =
+      element.scrollHeight - element.scrollTop - element.clientHeight
+
+    shouldStickRef.current = distance < 140
+  }
 
   async function submitContent(payload: {
     content?: string
@@ -223,16 +274,21 @@ export default function GlobalChatPage() {
       const data = await response.json()
 
       if (!response.ok || !data.success) {
-        setError(data.message || 'Pesan gagal dikirim.')
-        return
+        throw new Error(data.message || 'Pesan gagal dikirim.')
       }
 
+      shouldStickRef.current = true
       setContent('')
       setReplyTo(null)
       setShowStickers(false)
+
       await loadMessages(community.id)
-    } catch {
-      setError('Pesan gagal dikirim. Coba lagi.')
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Pesan gagal dikirim. Coba lagi.'
+      )
     } finally {
       setSending(false)
     }
@@ -240,8 +296,10 @@ export default function GlobalChatPage() {
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     const trimmed = content.trim()
     if (!trimmed) return
+
     await submitContent({ content: trimmed })
   }
 
@@ -251,7 +309,7 @@ export default function GlobalChatPage() {
 
   if (status === 'loading' || (loading && status === 'authenticated')) {
     return (
-      <main className="flex min-h-[70vh] items-center justify-center bg-[#081522] px-4 text-white">
+      <main className="fixed inset-0 z-[120] flex items-center justify-center bg-[#081522] text-white">
         <div className="flex items-center gap-3 text-sm text-white/55">
           <Loader2 className="h-5 w-5 animate-spin text-[#8eb8d7]" />
           Membuka Global Chat...
@@ -262,8 +320,8 @@ export default function GlobalChatPage() {
 
   if (status === 'unauthenticated') {
     return (
-      <main className="flex min-h-[70vh] items-center justify-center bg-[#081522] px-4 text-white">
-        <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#102338]/80 p-7 text-center backdrop-blur-xl">
+      <main className="fixed inset-0 z-[120] flex items-center justify-center bg-[#081522] px-4 text-white">
+        <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#102338]/90 p-7 text-center backdrop-blur-xl">
           <MessageCircle className="mx-auto h-9 w-9 text-[#8eb8d7]" />
           <h1 className="mt-4 text-xl font-bold">Global Chat</h1>
           <p className="mt-2 text-sm text-white/50">
@@ -281,166 +339,235 @@ export default function GlobalChatPage() {
   }
 
   return (
-    <main className="min-h-[calc(100vh-5rem)] bg-[#081522] px-2 py-3 text-white sm:px-5 sm:py-5">
-      <div className="mx-auto flex h-[calc(100dvh-7rem)] min-h-[500px] max-w-4xl flex-col overflow-hidden rounded-3xl border border-[#8eb8d7]/15 bg-[#0c1b2b]/90 shadow-[0_20px_80px_rgba(0,0,0,0.28)] backdrop-blur-xl">
-        <header className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-gradient-to-r from-[#8eb8d7]/10 to-transparent px-3 py-3.5 sm:px-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link
-              href="/community"
-              aria-label="Kembali ke Community"
-              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-white/65 transition hover:bg-white/[0.08] hover:text-white"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
+    <main className="fixed inset-0 z-[120] flex h-[100dvh] flex-col overflow-hidden bg-[#081522] text-white">
+      <header className="relative z-10 flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#0c1b2b]/95 px-3 pb-3 pt-[calc(12px+env(safe-area-inset-top))] shadow-lg backdrop-blur-2xl sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href="/community"
+            aria-label="Kembali ke Community"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/70 transition hover:bg-white/[0.08]"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
 
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#8eb8d7]/20 bg-[#8eb8d7]/10 text-[#a9cce5]">
-              <MessageCircle className="h-5 w-5" />
+          <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#8eb8d7]/30 bg-[#8eb8d7]/10 text-[#a9cce5]">
+            <MessageCircle className="h-5 w-5" />
+            <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[#0c1b2b] bg-emerald-400" />
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="truncate text-sm font-bold text-white sm:text-base">
+                Global Chat
+              </h1>
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#8eb8d7]" />
             </div>
+            <p className="text-[11px] text-white/40">
+              {community?._count?.members ?? '—'} anggota · Ruang publik Ellaria
+            </p>
+          </div>
+        </div>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="truncate text-sm font-bold text-white sm:text-base">
-                  Global Chat
-                </h1>
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#8eb8d7]" />
-              </div>
-              <p className="text-[11px] text-white/40">Ruang publik Ellaria</p>
+        <button
+          type="button"
+          onClick={() => community && loadMessages(community.id, true)}
+          aria-label="Muat ulang pesan"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/55 transition hover:bg-white/[0.08] hover:text-[#a9cce5]"
+        >
+          <RefreshCw className="h-4 w-4" />
+        </button>
+      </header>
+
+      <section
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="relative flex-1 overflow-y-auto overscroll-contain bg-[radial-gradient(ellipse_at_top,rgba(77,125,160,0.12),transparent_55%)] px-3 py-5 sm:px-6"
+      >
+        <div className="mx-auto max-w-3xl">
+          <div className="mb-6 flex justify-center">
+            <div className="rounded-full border border-[#8eb8d7]/10 bg-[#8eb8d7]/[0.06] px-3 py-1.5 text-[10px] text-[#a9cce5]/65">
+              Selamat datang di Global Chat Ellaria
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-white/45">
-            <Users className="h-4 w-4 text-[#8eb8d7]" />
-            <span className="hidden sm:inline">{community?._count?.members ?? '—'} anggota</span>
-            <button
-              type="button"
-              onClick={() => community && loadMessages(community.id, true)}
-              className="rounded-lg border border-white/10 p-2 transition hover:bg-white/5"
-              aria-label="Muat ulang pesan"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6">
           {!community ? (
-            <div className="flex h-full flex-col items-center justify-center text-center">
+            <div className="flex min-h-48 flex-col items-center justify-center text-center">
               <MessageCircle className="h-8 w-8 text-[#8eb8d7]/60" />
               <p className="mt-3 max-w-sm text-sm text-white/55">
                 {error || 'Global Chat belum tersedia.'}
               </p>
             </div>
           ) : messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center text-center">
-              <MessageCircle className="h-8 w-8 text-white/20" />
-              <p className="mt-3 text-sm text-white/50">Belum ada pesan di sini.</p>
-              <p className="mt-1 text-xs text-white/30">Mulai percakapan pertama!</p>
+            <div className="flex min-h-64 flex-col items-center justify-center text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#8eb8d7]/15 bg-[#8eb8d7]/[0.07] text-[#8eb8d7]">
+                <MessageCircle className="h-6 w-6" />
+              </div>
+              <p className="mt-4 text-sm font-semibold text-white/75">
+                Belum ada percakapan
+              </p>
+              <p className="mt-1 text-xs text-white/35">
+                Jadilah yang pertama menyapa komunitas.
+              </p>
             </div>
           ) : (
             <div className="space-y-4">
-              {messages.map(message => {
+              {messages.map((message, index) => {
                 const own = message.user.id === session?.user?.id
                 const stickerId = getStickerId(message.content)
+                const previous = messages[index - 1]
+                const showDate =
+                  !previous ||
+                  dateKey(previous.createdAt) !== dateKey(message.createdAt)
+
+                const sameSender =
+                  previous &&
+                  previous.user.id === message.user.id &&
+                  dateKey(previous.createdAt) === dateKey(message.createdAt)
 
                 return (
-                  <article
-                    key={message.id}
-                    className={`flex items-start gap-2.5 ${own ? 'flex-row-reverse' : ''}`}
-                  >
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8eb8d7]/20 bg-[#8eb8d7]/10 text-xs font-bold text-[#c3dced]">
-                      {message.user.avatar ? (
-                        <img
-                          src={message.user.avatar}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        nameOf(message.user).slice(0, 1).toUpperCase()
-                      )}
-                    </div>
-
-                    <div className={`min-w-0 max-w-[85%] sm:max-w-[75%] ${own ? 'text-right' : ''}`}>
-                      <div className={`mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 ${own ? 'justify-end' : ''}`}>
-                        <span className="text-xs font-semibold text-white/85">
-                          {nameOf(message.user)}
-                        </span>
-                        <a
-                          href={`/profile/${encodeURIComponent(message.user.username)}`}
-                          className="text-[10px] text-[#8eb8d7] hover:underline"
-                        >
-                          @{message.user.username}
-                        </a>
-                        <span className="text-[10px] text-white/30">
-                          {timeOf(message.createdAt)}
+                  <div key={message.id}>
+                    {showDate && (
+                      <div className="my-5 flex justify-center">
+                        <span className="rounded-full border border-white/[0.07] bg-[#14283b]/80 px-3 py-1 text-[10px] font-medium text-white/40">
+                          {dateLabel(message.createdAt)}
                         </span>
                       </div>
+                    )}
 
-                      <div className={`rounded-2xl border px-3.5 py-2.5 text-left ${
-                        own
-                          ? 'border-[#8eb8d7]/20 bg-[#8eb8d7]/[0.13]'
-                          : 'border-white/[0.08] bg-[#14283b]/80'
-                      }`}>
-                        {message.replyTo && (
-                          <div className="mb-2 rounded-lg border-l-2 border-[#8eb8d7]/60 bg-black/15 px-2 py-1 text-[10px] text-white/45">
-                            Membalas {message.replyTo.user.displayName?.trim() || message.replyTo.user.username}:{' '}
-                            {messagePreview(message.replyTo.content)}
+                    <article
+                      className={`flex items-end gap-2 ${
+                        own ? 'flex-row-reverse' : 'flex-row'
+                      } ${sameSender ? 'mt-1' : 'mt-3'}`}
+                    >
+                      {!own && (
+                        <Link
+                          href={`/profile/${encodeURIComponent(message.user.username)}`}
+                          aria-label={`Profil ${nameOf(message.user)}`}
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8eb8d7]/20 bg-[#8eb8d7]/10 text-xs font-bold text-[#c3dced] ${
+                            sameSender ? 'invisible' : ''
+                          }`}
+                        >
+                          {message.user.avatar ? (
+                            <img
+                              src={message.user.avatar}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            nameOf(message.user).slice(0, 1).toUpperCase()
+                          )}
+                        </Link>
+                      )}
+
+                      <div className={`min-w-0 max-w-[84%] sm:max-w-[72%] ${
+                        own ? 'items-end' : 'items-start'
+                      } flex flex-col`}>
+                        {!own && !sameSender && (
+                          <div className="mb-1 flex items-center gap-2 px-1">
+                            <Link
+                              href={`/profile/${encodeURIComponent(message.user.username)}`}
+                              className="text-[11px] font-semibold text-[#a9cce5] hover:underline"
+                            >
+                              {nameOf(message.user)}
+                            </Link>
+                            <span className="text-[10px] text-white/25">
+                              @{message.user.username}
+                            </span>
                           </div>
                         )}
 
-                        {stickerId ? (
-                          <StickerMessage stickerId={stickerId} />
-                        ) : (
-                          <p className="whitespace-pre-wrap break-words text-sm leading-5 text-white/85">
-                            {message.content}
-                          </p>
-                        )}
-                      </div>
+                        <div
+                          className={`rounded-[18px] border px-3.5 py-2.5 ${
+                            own
+                              ? 'rounded-br-md border-[#8eb8d7]/20 bg-gradient-to-br from-[#345775]/55 to-[#203b53]/65'
+                              : 'rounded-bl-md border-white/[0.08] bg-[#14283b]/90'
+                          }`}
+                        >
+                          {message.replyTo && (
+                            <div className="mb-2 rounded-lg border-l-2 border-[#8eb8d7]/60 bg-black/15 px-2.5 py-1.5">
+                              <p className="text-[10px] font-semibold text-[#a9cce5]/80">
+                                {message.replyTo.user.displayName?.trim() ||
+                                  message.replyTo.user.username}
+                              </p>
+                              <p className="mt-0.5 line-clamp-2 text-[10px] text-white/45">
+                                {messagePreview(message.replyTo.content)}
+                              </p>
+                            </div>
+                          )}
 
-                      <button
-                        type="button"
-                        onClick={() => setReplyTo(message)}
-                        className="mt-1 text-[10px] text-white/35 transition hover:text-[#a9cce5]"
-                      >
-                        Balas pesan
-                      </button>
-                    </div>
-                  </article>
+                          {stickerId ? (
+                            <StickerMessage stickerId={stickerId} />
+                          ) : (
+                            <p className="whitespace-pre-wrap break-words text-[13px] leading-[1.55] text-white/90">
+                              {message.content}
+                            </p>
+                          )}
+
+                          <div className={`mt-1 flex items-center justify-end gap-1.5 ${
+                            own ? 'text-[#c2d9e9]/45' : 'text-white/30'
+                          }`}>
+                            <span className="text-[9px]">
+                              {timeOf(message.createdAt)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setReplyTo(message)}
+                          className={`mt-1 px-1 text-[10px] text-white/30 transition hover:text-[#a9cce5] ${
+                            own ? 'self-end' : 'self-start'
+                          }`}
+                        >
+                          Balas
+                        </button>
+                      </div>
+                    </article>
+                  </div>
                 )
               })}
-              <div ref={bottomRef} />
             </div>
           )}
+
+          <div ref={bottomRef} />
         </div>
+      </section>
 
-        {error && community && (
-          <p
-            role="status"
-            className="mx-3 mb-2 rounded-xl border border-red-300/15 bg-red-300/[0.06] px-3 py-2 text-xs text-red-200/80 sm:mx-5"
-          >
-            {error}
-          </p>
-        )}
+      {error && (
+        <div className="shrink-0 border-t border-red-300/10 bg-red-300/[0.05] px-4 py-2 text-center text-xs text-red-200/80">
+          {error}
+        </div>
+      )}
 
-        <div className="border-t border-white/[0.08] bg-[#091827]/90 p-3 sm:p-4">
+      <footer className="z-10 shrink-0 border-t border-white/[0.08] bg-[#0c1b2b]/95 px-3 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3 backdrop-blur-2xl sm:px-5">
+        <div className="mx-auto max-w-3xl">
           {replyTo && (
-            <div className="mb-2 flex items-center justify-between rounded-xl border border-[#8eb8d7]/15 bg-[#8eb8d7]/[0.07] px-3 py-2 text-xs text-white/55">
-              <span className="truncate">
-                Membalas {nameOf(replyTo.user)}: {messagePreview(replyTo.content)}
-              </span>
+            <div className="mb-2 flex items-center gap-3 rounded-xl border border-[#8eb8d7]/15 bg-[#8eb8d7]/[0.07] px-3 py-2">
+              <div className="min-w-0 flex-1 border-l-2 border-[#8eb8d7]/60 pl-2">
+                <p className="text-[10px] font-semibold text-[#a9cce5]">
+                  Membalas {nameOf(replyTo.user)}
+                </p>
+                <p className="truncate text-[10px] text-white/40">
+                  {messagePreview(replyTo.content)}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setReplyTo(null)}
-                className="ml-2 text-[#a9cce5]"
+                aria-label="Batalkan balasan"
+                className="rounded-lg p-1.5 text-white/40 hover:bg-white/5 hover:text-white"
               >
-                Batal
+                <X className="h-4 w-4" />
               </button>
             </div>
           )}
 
           {showStickers && (
-            <div className="mb-3">
+            <div className="mb-3 rounded-2xl border border-white/10 bg-[#102338] p-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-semibold text-white/60">Sticker</span>
+                <span className="text-xs font-semibold text-white/65">
+                  Pilih sticker
+                </span>
                 <button
                   type="button"
                   onClick={() => setShowStickers(false)}
@@ -450,7 +577,10 @@ export default function GlobalChatPage() {
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <StickerPicker onSelect={sendSticker} disabled={!community || sending} />
+              <StickerPicker
+                onSelect={sendSticker}
+                disabled={!community || sending}
+              />
             </div>
           )}
 
@@ -464,7 +594,7 @@ export default function GlobalChatPage() {
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition disabled:opacity-40 ${
                 showStickers
                   ? 'border-[#8eb8d7]/40 bg-[#8eb8d7]/20 text-[#a9cce5]'
-                  : 'border-white/10 bg-white/[0.04] text-white/60 hover:bg-white/[0.08]'
+                  : 'border-white/10 bg-white/[0.04] text-white/55 hover:bg-white/[0.08]'
               }`}
             >
               <Sticker className="h-5 w-5" />
@@ -475,7 +605,7 @@ export default function GlobalChatPage() {
               onChange={event => setContent(event.target.value)}
               maxLength={3000}
               rows={1}
-              placeholder={community ? 'Tulis pesan...' : 'Global Chat belum tersedia'}
+              placeholder="Tulis pesan..."
               disabled={!community || sending}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey) {
@@ -483,7 +613,7 @@ export default function GlobalChatPage() {
                   event.currentTarget.form?.requestSubmit()
                 }
               }}
-              className="max-h-32 min-h-11 flex-1 resize-y rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-[#8eb8d7]/40 disabled:opacity-40"
+              className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-white/10 bg-white/[0.045] px-4 py-3 text-[13px] text-white outline-none placeholder:text-white/25 focus:border-[#8eb8d7]/40 disabled:opacity-40"
             />
 
             <button
@@ -492,15 +622,18 @@ export default function GlobalChatPage() {
               aria-label="Kirim pesan"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#8eb8d7] text-[#081522] transition hover:bg-[#b3d2e7] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {sending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
             </button>
           </form>
-
-          <p className="mt-2 text-[10px] text-white/25">
+          <p className="mt-2 text-center text-[9px] text-white/25">
             Enter untuk mengirim · Shift + Enter untuk baris baru
           </p>
         </div>
-      </div>
+      </footer>
     </main>
   )
 }
