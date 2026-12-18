@@ -982,9 +982,10 @@ export default function DirectMessagePage() {
                           )}
                           {message.media && message.media.length > 0 && (
                             <MessageMedia
-                              conversationId={conversationId}
-                              media={message.media}
-                            />
+                    conversationId={conversationId}
+                    media={message.media}
+                     storyReply={message.messageType === 'STORY_REPLY'}
+                        />
                           )}
                         </>
                       )}
