@@ -14,6 +14,8 @@ import {
   Users,
   TrendingUp,
   Gift,
+  Loader2,
+  ChevronDown,
 } from 'lucide-react'
 import ShareButton from './share-button'
 
@@ -41,6 +43,8 @@ type Post = {
   } | null
 }
 
+const PAGE_SIZE = 20
+
 const tabs = [
   { id: 'for-you', label: 'For You', icon: Compass },
   { id: 'following', label: 'Following', icon: Users },
@@ -63,37 +67,68 @@ export default function PostsPage() {
   const [feed, setFeed] = useState('for-you')
   const [posts, setPosts] = useState<Post[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState('')
 
-  const loadPosts = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const loadPosts = useCallback(async (append = false) => {
+    if (append && (loadingMore || !hasMore)) return
+
+    if (append) {
+      setLoadingMore(true)
+    } else {
+      setLoading(true)
+      setError('')
+      setHasMore(false)
+    }
 
     try {
-      const response = await fetch(
-        `/api/posts?feed=${feed}&limit=20`,
-        { cache: 'no-store' }
-      )
+      const skip = append ? posts.length : 0
+      const params = new URLSearchParams({
+        feed,
+        limit: String(PAGE_SIZE),
+        skip: String(skip),
+      })
+
+      const response = await fetch(`/api/posts?${params}`, {
+        cache: 'no-store',
+      })
+
       const data = await response.json()
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Gagal memuat postingan')
       }
 
-      setPosts(data.posts || [])
+      const incoming: Post[] = data.posts || []
+
+      if (append) {
+        setPosts((current) => {
+          const existingIds = new Set(current.map((post) => post.id))
+          const uniqueIncoming = incoming.filter(
+            (post) => !existingIds.has(post.id)
+          )
+          return [...current, ...uniqueIncoming]
+        })
+      } else {
+        setPosts(incoming)
+      }
+
+      setHasMore(Boolean(data.hasMore))
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Terjadi kesalahan'
       )
     } finally {
       setLoading(false)
+      setLoadingMore(false)
     }
-  }, [feed])
+  }, [feed, posts.length, loadingMore, hasMore])
 
   useEffect(() => {
-    loadPosts()
-  }, [loadPosts])
+    void loadPosts(false)
+  }, [feed])
 
   async function toggleLike(postId: string, liked: boolean) {
     if (busyId) return
@@ -201,7 +236,7 @@ export default function PostsPage() {
           </Link>
         </header>
 
-        <section className="mb-5 rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/80 p-1.5">
+        <section className="mb-5 rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/80 p-1.5 backdrop-blur-xl">
           <nav className="grid grid-cols-3 gap-1">
             {tabs.map((tab) => {
               const Icon = tab.icon
@@ -232,7 +267,7 @@ export default function PostsPage() {
             <span>{error}</span>
             <button
               type="button"
-              onClick={loadPosts}
+              onClick={() => loadPosts(false)}
               className="shrink-0 underline underline-offset-2"
             >
               Coba lagi
@@ -266,9 +301,7 @@ export default function PostsPage() {
               <ImageIcon size={25} className="text-[#A8C9EE]/70" />
             </div>
 
-            <h2 className="font-semibold">
-              Belum ada postingan
-            </h2>
+            <h2 className="font-semibold">Belum ada postingan</h2>
 
             <p className="mx-auto mt-2 max-w-xs text-xs leading-5 text-white/50">
               Belum ada aktivitas di bagian ini. Kamu bisa memulai
@@ -446,14 +479,37 @@ export default function PostsPage() {
         )}
 
         {!loading && posts.length > 0 && (
-          <button
-            type="button"
-            onClick={loadPosts}
-            className="mx-auto mt-6 flex items-center gap-2 rounded-xl border border-[#A8C9EE]/10 bg-[#22364B]/80 px-4 py-2.5 text-xs font-medium text-white/60 transition hover:border-[#A8C9EE]/20 hover:text-[#A8C9EE]"
-          >
-            <RefreshCw size={14} />
-            Muat ulang
-          </button>
+          <div className="mt-6 flex flex-col items-center gap-3">
+            {hasMore ? (
+              <button
+                type="button"
+                onClick={() => loadPosts(true)}
+                disabled={loadingMore}
+                className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#A8C9EE]/15 bg-[#22364B]/80 px-6 py-3 text-xs font-semibold text-[#C5DDF0] transition hover:border-[#A8C9EE]/30 hover:bg-[#2a425b] disabled:opacity-50"
+              >
+                {loadingMore ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <ChevronDown size={15} />
+                )}
+                {loadingMore ? 'Memuat postingan...' : 'Muat postingan lainnya'}
+              </button>
+            ) : (
+              <p className="text-[11px] text-white/30">
+                Kamu sudah melihat semua postingan.
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => loadPosts(false)}
+              disabled={loadingMore}
+              className="flex items-center gap-2 rounded-lg px-3 py-2 text-[11px] text-white/40 transition hover:text-[#A8C9EE] disabled:opacity-40"
+            >
+              <RefreshCw size={13} />
+              Muat ulang feed
+            </button>
+          </div>
         )}
       </div>
     </main>
