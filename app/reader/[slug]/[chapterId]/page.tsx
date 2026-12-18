@@ -1,4 +1,3 @@
-
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
 import { getServerSession } from 'next-auth'
@@ -136,7 +135,7 @@ export default async function ReaderPage({ params }: PageProps) {
   })
 
   const currentIndex = chapters.findIndex(
-    item => item.id === chapter.id
+    (item) => item.id === chapter.id
   )
 
   const previousChapter =
@@ -155,7 +154,7 @@ export default async function ReaderPage({ params }: PageProps) {
     type === 'NOVEL'
       ? []
       : await Promise.all(
-          chapter.images.map(async image => ({
+          chapter.images.map(async (image) => ({
             pageNumber: image.pageNumber,
             url: await getStorageProvider().getUrl(image.storageKey),
           }))
@@ -163,14 +162,7 @@ export default async function ReaderPage({ params }: PageProps) {
 
   const orderedImages = images
     .sort((a, b) => a.pageNumber - b.pageNumber)
-    .map(image => image.url)
-
-  const content =
-    'content' in chapter
-      ? String(
-          (chapter as { content?: string | null }).content || ''
-        )
-      : ''
+    .map((image) => image.url)
 
   return (
     <>
@@ -179,7 +171,7 @@ export default async function ReaderPage({ params }: PageProps) {
           seriesId={chapter.seriesId}
           chapterId={chapter.id}
           title={`${chapter.series.title} — Chapter ${chapter.chapterNumber}`}
-          content={content}
+          content={chapter.content ?? ''}
         />
       ) : (
         <MangaReader
@@ -202,14 +194,14 @@ export default async function ReaderPage({ params }: PageProps) {
         </div>
       )}
 
-      <nav className="border-t border-white/10 bg-[#05070a] px-4 py-6">
+      <nav className="border-t border-sky-100/10 bg-[#101d2b] px-4 py-6">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
           {previousChapter ? (
             <Link
               href={`/reader/${slug}/${previousChapter.id}`}
-              className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-center text-sm text-white transition hover:bg-white/10"
+              className="flex-1 rounded-xl border border-sky-100/10 bg-sky-100/[0.05] px-4 py-3 text-center text-sm text-white transition hover:bg-sky-100/[0.10]"
             >
-              <span className="block text-xs text-gray-500">
+              <span className="block text-xs text-white/40">
                 Chapter Sebelumnya
               </span>
               <span className="mt-1 block font-semibold">
@@ -217,7 +209,7 @@ export default async function ReaderPage({ params }: PageProps) {
               </span>
             </Link>
           ) : (
-            <div className="flex-1 rounded-xl border border-white/5 px-4 py-3 text-center text-xs text-gray-600">
+            <div className="flex-1 rounded-xl border border-white/5 px-4 py-3 text-center text-xs text-white/35">
               Chapter pertama
             </div>
           )}
@@ -225,9 +217,9 @@ export default async function ReaderPage({ params }: PageProps) {
           {nextChapter ? (
             <Link
               href={`/reader/${slug}/${nextChapter.id}`}
-              className="flex-1 rounded-xl bg-[#A78BFA] px-4 py-3 text-center text-sm font-semibold text-black transition hover:bg-[#b9a5ff]"
+              className="flex-1 rounded-xl bg-sky-200 px-4 py-3 text-center text-sm font-semibold text-[#101d2b] transition hover:bg-sky-100"
             >
-              <span className="block text-xs opacity-70">
+              <span className="block text-xs opacity-65">
                 Chapter Berikutnya
               </span>
               <span className="mt-1 block">
@@ -235,7 +227,7 @@ export default async function ReaderPage({ params }: PageProps) {
               </span>
             </Link>
           ) : (
-            <div className="flex-1 rounded-xl border border-white/5 px-4 py-3 text-center text-xs text-gray-600">
+            <div className="flex-1 rounded-xl border border-white/5 px-4 py-3 text-center text-xs text-white/35">
               Chapter terbaru
             </div>
           )}
@@ -246,4 +238,3 @@ export default async function ReaderPage({ params }: PageProps) {
     </>
   )
 }
-    
