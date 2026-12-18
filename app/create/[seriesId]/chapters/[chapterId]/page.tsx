@@ -13,6 +13,7 @@ import {
   AlertCircle,
   CheckCircle2,
   FileImage,
+  Pencil,
 } from 'lucide-react'
 
 type Chapter = {
@@ -348,6 +349,14 @@ export default function ChapterEditorPage() {
           <p className="mt-2 text-sm text-white/40">
             {images.length} halaman tersimpan
           </p>
+
+          <Link
+            href={`/create/${seriesId}/chapters/${chapterId}/settings`}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl border border-sky-200/20 bg-sky-200/[0.07] px-4 py-3 text-sm font-semibold text-sky-200 transition hover:bg-sky-200/15"
+          >
+            <Pencil size={16} />
+            Pengaturan Chapter
+          </Link>
         </header>
 
         {error && (
