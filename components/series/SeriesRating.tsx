@@ -1,0 +1,180 @@
+
+'use client'
+
+import { useEffect, useState } from 'react'
+import { Star } from 'lucide-react'
+
+type RatingData = {
+  average: number
+  total: number
+  myRating: number | null
+}
+
+type Props = {
+  seriesId: string
+  initialAverage: number
+}
+
+export default function SeriesRating({
+  seriesId,
+  initialAverage,
+}: Props) {
+  const [data, setData] = useState<RatingData>({
+    average: initialAverage,
+    total: 0,
+    myRating: null,
+  })
+  const [hovered, setHovered] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    async function loadRating() {
+      try {
+        const response = await fetch(
+          `/api/series/rating?seriesId=${encodeURIComponent(seriesId)}`,
+          { cache: 'no-store' }
+        )
+
+        const result = await response.json()
+
+        if (active && response.ok && result.success) {
+          setData(result.data)
+        }
+      } catch {
+        if (active) setMessage('Rating belum dapat dimuat.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    loadRating()
+
+    return () => {
+      active = false
+    }
+  }, [seriesId])
+
+  async function submitRating(value: number) {
+    if (saving) return
+
+    setSaving(true)
+    setMessage('')
+
+    try {
+      const response = await fetch('/api/series/rating', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          seriesId,
+          rating: value,
+        }),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        setMessage(result.message || 'Gagal menyimpan rating.')
+        return
+      }
+
+      setData(result.data)
+      setMessage('Rating berhasil disimpan.')
+    } catch {
+      setMessage('Koneksi bermasalah. Coba lagi.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const displayedRating = hovered || data.myRating || 0
+
+  return (
+    <section className="rounded-2xl border border-[#91b9d8]/15 bg-[#192a3d]/75 p-4 shadow-lg shadow-black/10 backdrop-blur-xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-bold text-[#edf5ff]">
+            Rating Pembaca
+          </h2>
+          <p className="mt-1 text-[11px] text-[#91a9bf]">
+            Bagikan penilaianmu untuk series ini.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-[#d9c28d]/20 bg-[#d9c28d]/10 px-3 py-2 text-right">
+          <div className="flex items-center justify-end gap-1.5">
+            <Star size={15} className="fill-[#d9c28d] text-[#d9c28d]" />
+            <span className="text-lg font-bold text-[#f2dfad]">
+              {data.average.toFixed(1)}
+            </span>
+            <span className="text-[10px] text-[#a9bfd4]">/ 5</span>
+          </div>
+          <p className="text-[10px] text-[#91a9bf]">
+            {data.total} penilai
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-[#91b9d8]/10 bg-[#20364b]/65 p-3">
+        <p className="mb-2 text-[11px] font-medium text-[#c4d8e9]">
+          {data.myRating
+            ? 'Ubah rating kamu'
+            : 'Berikan rating kamu'}
+        </p>
+
+        <div className="flex items-center gap-2">
+          {[1, 2, 3, 4, 5].map((value) => {
+            const active = value <= displayedRating
+
+            return (
+              <button
+                key={value}
+                type="button"
+                disabled={saving || loading}
+                aria-label={`Beri rating ${value} dari 5`}
+                onMouseEnter={() => setHovered(value)}
+                onMouseLeave={() => setHovered(0)}
+                onFocus={() => setHovered(value)}
+                onBlur={() => setHovered(0)}
+                onClick={() => submitRating(value)}
+                className="rounded-lg p-1.5 transition hover:scale-110 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Star
+                  size={27}
+                  className={
+                    active
+                      ? 'fill-[#e6ca8b] text-[#e6ca8b]'
+                      : 'text-[#7890a7]'
+                  }
+                />
+              </button>
+            )
+          })}
+        </div>
+
+        <p className="mt-2 text-[10px] text-[#91a9bf]">
+          {loading
+            ? 'Memuat rating...'
+            : saving
+              ? 'Menyimpan rating...'
+              : data.myRating
+                ? `Rating kamu: ${data.myRating}/5`
+                : 'Pilih bintang untuk memberi penilaian.'}
+        </p>
+      </div>
+
+      {message && (
+        <p
+          aria-live="polite"
+          className="mt-3 text-[11px] text-[#b9d8ef]"
+        >
+          {message}
+        </p>
+      )}
+    </section>
+  )
+}
+    
