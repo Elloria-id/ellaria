@@ -7,9 +7,7 @@ import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
 type RouteContext = {
-  params: {
-    seriesId: string
-  }
+  params: { seriesId: string }
 }
 
 const updateSchema = z.object({
@@ -20,6 +18,8 @@ const updateSchema = z.object({
   artist: z.string().trim().max(120).nullable().optional(),
   type: z.nativeEnum(SeriesType).optional(),
   status: z.nativeEnum(SeriesStatus).optional(),
+  cover: z.string().url().nullable().optional(),
+  genres: z.array(z.string().min(1)).max(30).optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: 'Tidak ada perubahan yang dikirim.',
 })
@@ -30,9 +30,7 @@ async function getAccess(userId: string) {
     select: {
       role: true,
       isBanned: true,
-      userRoles: {
-        select: { role: true },
-      },
+      userRoles: { select: { role: true } },
     },
   })
 
@@ -42,15 +40,14 @@ async function getAccess(userId: string) {
     new Set([user.role, ...user.userRoles.map((item) => item.role)])
   )
 
-  const canManage = roles.some((role) =>
-    ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
-  )
-
-  const canManageAll = roles.some((role) =>
-    ['ADMIN', 'FOUNDER'].includes(role)
-  )
-
-  return { canManage, canManageAll }
+  return {
+    canManage: roles.some((role) =>
+      ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
+    ),
+    canManageAll: roles.some((role) =>
+      ['ADMIN', 'FOUNDER'].includes(role)
+    ),
+  }
 }
 
 export async function GET(
@@ -59,7 +56,6 @@ export async function GET(
 ) {
   try {
     const session = await getServerSession(authOptions)
-
     if (!session?.user?.id) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
@@ -68,7 +64,6 @@ export async function GET(
     }
 
     const access = await getAccess(session.user.id)
-
     if (!access?.canManage) {
       return NextResponse.json(
         { success: false, message: 'Forbidden' },
@@ -79,9 +74,7 @@ export async function GET(
     const series = await prisma.series.findFirst({
       where: {
         id: params.seriesId,
-        ...(access.canManageAll
-          ? {}
-          : { ownerId: session.user.id }),
+        ...(access.canManageAll ? {} : { ownerId: session.user.id }),
       },
       select: {
         id: true,
@@ -93,6 +86,14 @@ export async function GET(
         type: true,
         status: true,
         published: true,
+        cover: true,
+        genres: {
+          select: {
+            genre: {
+              select: { id: true, name: true, slug: true },
+            },
+          },
+        },
       },
     })
 
@@ -105,11 +106,13 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      data: series,
+      data: {
+        ...series,
+        genres: series.genres.map((item) => item.genre),
+      },
     })
   } catch (error) {
     console.error('CREATOR_SERIES_GET_ERROR:', error)
-
     return NextResponse.json(
       { success: false, message: 'Gagal mengambil data series.' },
       { status: 500 }
@@ -123,7 +126,6 @@ export async function PUT(
 ) {
   try {
     const session = await getServerSession(authOptions)
-
     if (!session?.user?.id) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
@@ -132,7 +134,6 @@ export async function PUT(
     }
 
     const access = await getAccess(session.user.id)
-
     if (!access?.canManage) {
       return NextResponse.json(
         { success: false, message: 'Forbidden' },
@@ -143,9 +144,7 @@ export async function PUT(
     const existing = await prisma.series.findFirst({
       where: {
         id: params.seriesId,
-        ...(access.canManageAll
-          ? {}
-          : { ownerId: session.user.id }),
+        ...(access.canManageAll ? {} : { ownerId: session.user.id }),
       },
       select: { id: true },
     })
@@ -157,9 +156,7 @@ export async function PUT(
       )
     }
 
-    const body = await req.json()
-    const parsed = updateSchema.safeParse(body)
-
+    const parsed = updateSchema.safeParse(await req.json())
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -170,9 +167,53 @@ export async function PUT(
       )
     }
 
-    const updated = await prisma.series.update({
+    const { genres, ...fields } = parsed.data
+
+    if (genres) {
+      const uniqueGenreIds = Array.from(new Set(genres))
+      const activeGenres = await prisma.genre.findMany({
+        where: {
+          id: { in: uniqueGenreIds },
+          isActive: true,
+        },
+        select: { id: true },
+      })
+
+      if (activeGenres.length !== uniqueGenreIds.length) {
+        return NextResponse.json(
+          { success: false, message: 'Ada genre yang tidak tersedia.' },
+          { status: 400 }
+        )
+      }
+
+      await prisma.$transaction(async (tx) => {
+        await tx.seriesGenre.deleteMany({
+          where: { seriesId: existing.id },
+        })
+
+        if (uniqueGenreIds.length) {
+          await tx.seriesGenre.createMany({
+            data: uniqueGenreIds.map((genreId) => ({
+              seriesId: existing.id,
+              genreId,
+            })),
+          })
+        }
+
+        await tx.series.update({
+          where: { id: existing.id },
+          data: fields,
+        })
+      })
+    } else {
+      await prisma.series.update({
+        where: { id: existing.id },
+        data: fields,
+      })
+    }
+
+    const updated = await prisma.series.findUnique({
       where: { id: existing.id },
-      data: parsed.data,
       select: {
         id: true,
         title: true,
@@ -183,17 +224,29 @@ export async function PUT(
         type: true,
         status: true,
         published: true,
+        cover: true,
+        genres: {
+          select: {
+            genre: {
+              select: { id: true, name: true, slug: true },
+            },
+          },
+        },
       },
     })
 
     return NextResponse.json({
       success: true,
-      message: 'Informasi series berhasil diperbarui.',
-      data: updated,
+      message: 'Pengaturan series berhasil diperbarui.',
+      data: updated
+        ? {
+            ...updated,
+            genres: updated.genres.map((item) => item.genre),
+          }
+        : null,
     })
   } catch (error) {
     console.error('CREATOR_SERIES_UPDATE_ERROR:', error)
-
     return NextResponse.json(
       { success: false, message: 'Gagal memperbarui series.' },
       { status: 500 }
