@@ -16,10 +16,7 @@ type Context = {
   }
 }
 
-function response(
-  body: Record<string, unknown>,
-  status = 200
-) {
+function response(body: Record<string, unknown>, status = 200) {
   return NextResponse.json(body, {
     status,
     headers: { 'Cache-Control': 'no-store, max-age=0' },
@@ -58,13 +55,14 @@ export async function POST(req: Request, { params }: Context) {
       )
     }
 
+    let rawContent: unknown = ''
+
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      rawContent = (body as Record<string, unknown>).content
+    }
+
     const content =
-      body &&
-      typeof body === 'object' &&
-      !Array.isArray(body) &&
-      typeof (body as Record<string, unknown>).content === 'string'
-        ? (body as Record<string, unknown>).content.trim()
-        : ''
+      typeof rawContent === 'string' ? rawContent.trim() : ''
 
     if (!content || content.length > 1000) {
       return response(
@@ -232,9 +230,8 @@ export async function POST(req: Request, { params }: Context) {
               id: randomUUID(),
               type: story.mediaType,
               url: story.mediaUrl,
-              thumbnailUrl: story.mediaType === 'VIDEO'
-                ? story.mediaUrl
-                : null,
+              thumbnailUrl:
+                story.mediaType === 'VIDEO' ? story.mediaUrl : null,
             },
           },
         },
