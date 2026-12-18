@@ -1,3 +1,4 @@
+
 'use client'
 
 import React, { useCallback, useEffect, useState } from 'react'
@@ -52,20 +53,25 @@ export default function BookmarkButton({ seriesId }: BookmarkButtonProps) {
           return
         }
 
-        if (!response.ok) {
-          return
-        }
+        if (!response.ok) return
 
         const payload: BookmarksResponse | null = await response
           .json()
           .catch(() => null)
+
         if (signal?.aborted) return
 
         const list = Array.isArray(payload?.data) ? payload.data : []
+
         const matched = list.some((entry) => {
           if (!entry || typeof entry !== 'object') return false
+
           const item = entry as BookmarkItem
-          return item.seriesId === seriesId || item.series?.id === seriesId
+
+          return (
+            item.seriesId === seriesId ||
+            item.series?.id === seriesId
+          )
         })
 
         setIsBookmarked(matched)
@@ -82,11 +88,10 @@ export default function BookmarkButton({ seriesId }: BookmarkButtonProps) {
 
   useEffect(() => {
     const controller = new AbortController()
+
     checkBookmarkStatus(controller.signal)
 
-    return () => {
-      controller.abort()
-    }
+    return () => controller.abort()
   }, [checkBookmarkStatus])
 
   async function handleToggleBookmark() {
@@ -114,6 +119,7 @@ export default function BookmarkButton({ seriesId }: BookmarkButtonProps) {
           )
 
       let payload: { message?: string } | null = null
+
       try {
         payload = await response.json()
       } catch {
@@ -143,6 +149,7 @@ export default function BookmarkButton({ seriesId }: BookmarkButtonProps) {
       }
 
       setIsBookmarked(targetBookmarked)
+
       setFeedback({
         type: 'success',
         message:
@@ -171,25 +178,26 @@ export default function BookmarkButton({ seriesId }: BookmarkButtonProps) {
         disabled={isBusy}
         aria-pressed={isBookmarked}
         aria-busy={isBusy}
-        className={`flex h-12 w-full items-center justify-center gap-2 rounded-2xl border px-4 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] disabled:cursor-not-allowed disabled:opacity-60 ${
+        className={`flex h-10 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC8E8] disabled:cursor-not-allowed disabled:opacity-60 ${
           isBookmarked
-            ? 'border-[#A78BFA]/50 bg-[#A78BFA]/15 text-[#A78BFA] hover:bg-[#A78BFA]/20'
-            : 'border-white/10 bg-white/[0.04] text-white/75 hover:border-[#A78BFA]/40 hover:bg-white/[0.08] hover:text-white'
+            ? 'border-[#9CC8E8]/50 bg-[#9CC8E8]/15 text-[#b9dcf5] hover:bg-[#9CC8E8]/20'
+            : 'border-[#9bbbd5]/15 bg-[#20364b]/65 text-[#c1d0df] hover:border-[#9CC8E8]/40 hover:bg-[#29445c]/80 hover:text-white'
         }`}
       >
         {isBusy ? (
           <Loader2
-            className="h-4 w-4 animate-spin text-[#A78BFA]"
+            className="h-4 w-4 animate-spin text-[#9CC8E8]"
             aria-hidden="true"
           />
         ) : (
           <Bookmark
             className={`h-4 w-4 ${
-              isBookmarked ? 'fill-current text-[#A78BFA]' : ''
+              isBookmarked ? 'fill-current text-[#9CC8E8]' : ''
             }`}
             aria-hidden="true"
           />
         )}
+
         <span>
           {isChecking
             ? 'Memeriksa...'
@@ -217,3 +225,4 @@ export default function BookmarkButton({ seriesId }: BookmarkButtonProps) {
     </div>
   )
 }
+    
