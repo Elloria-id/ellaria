@@ -19,6 +19,7 @@ import {
   Users,
   Clock,
 } from 'lucide-react'
+import StoryReply from '@/components/stories/StoryReply'
 
 type Story = {
   id: string
@@ -615,6 +616,10 @@ export default function StoriesPage() {
               <p className="bg-[#172535] px-4 py-3 text-sm leading-6 text-white/85">
                 {active.caption}
               </p>
+            )}
+
+            {!isOwner && (
+              <StoryReply storyId={active.id} />
             )}
 
             <div className="flex items-center justify-between border-t border-white/10 px-4 py-3">
