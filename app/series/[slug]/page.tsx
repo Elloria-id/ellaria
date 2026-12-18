@@ -124,32 +124,36 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
   const newChapterLimit = Date.now() - 7 * 24 * 60 * 60 * 1000
 
   return (
-    <main className="min-h-screen bg-[#171321] px-3 py-6 text-white sm:px-5">
+    <main className="min-h-screen bg-[#101c2b] px-3 py-6 text-[#edf5ff] sm:px-5">
       <div className="mx-auto max-w-5xl">
         <Link
           href="/"
-          className="mb-5 inline-flex items-center gap-1 text-xs text-white/40 transition hover:text-violet-300"
+          className="mb-5 inline-flex items-center gap-2 text-xs text-[#a9bfd4] transition hover:text-[#d7eaff]"
         >
-          Ellaria <ChevronRight size={13} /> Comics
+          Ellaria
+          <ChevronRight size={13} />
+          <span>Comics</span>
         </Link>
 
-        <section className="grid grid-cols-1 gap-5 sm:grid-cols-[190px_1fr] sm:gap-7">
+        <section className="grid grid-cols-1 gap-5 rounded-2xl border border-[#91b9d8]/15 bg-[#192a3d]/75 p-3 shadow-xl shadow-black/10 backdrop-blur-xl sm:grid-cols-[190px_1fr] sm:gap-7 sm:p-5">
           <div>
-            <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-white/10 bg-[#292039]">
+            <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-[#a7cce8]/20 bg-[#20364b] shadow-lg shadow-black/20">
               <img
                 src={series.cover || '/images/placeholder-cover.jpg'}
                 alt={series.title}
                 className="h-full w-full object-cover"
               />
 
+              <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#081321]/70 to-transparent" />
+
               {series.isPremium && (
-                <span className="absolute right-2 top-2 rounded-md bg-[#E8C477] px-2 py-1 text-[10px] font-bold text-[#171321]">
+                <span className="absolute right-2 top-2 rounded-md border border-[#e6d2a0]/30 bg-[#b99b5e] px-2 py-1 text-[10px] font-bold text-[#172334]">
                   Premium
                 </span>
               )}
 
               {series.is18Plus && (
-                <span className="absolute left-2 top-2 rounded-md bg-red-500 px-2 py-1 text-[10px] font-bold text-white">
+                <span className="absolute left-2 top-2 rounded-md border border-red-200/20 bg-red-500/90 px-2 py-1 text-[10px] font-bold text-white">
                   18+
                 </span>
               )}
@@ -159,7 +163,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
               {firstChapter ? (
                 <Link
                   href={`/reader/${series.slug}/${firstChapter.id}`}
-                  className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#B98AFF] text-xs font-bold text-[#171321] transition hover:bg-[#c9a7ff]"
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#c4e2fa]/20 bg-[#8db9d8] text-xs font-bold text-[#102033] shadow-lg shadow-black/10 transition hover:bg-[#b1d5ee]"
                 >
                   <Play size={15} fill="currentColor" />
                   Mulai Membaca
@@ -167,7 +171,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
               ) : (
                 <button
                   disabled
-                  className="h-10 w-full rounded-lg border border-white/10 bg-white/5 text-xs text-white/30"
+                  className="h-10 w-full rounded-xl border border-white/10 bg-white/5 text-xs text-white/35"
                 >
                   Belum Ada Chapter
                 </button>
@@ -184,20 +188,20 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
 
           <div className="min-w-0">
             <div className="mb-3 flex flex-wrap gap-2">
-              <span className="rounded-md bg-[#B98AFF]/15 px-2 py-1 text-[10px] font-semibold text-[#B98AFF]">
+              <span className="rounded-md border border-[#8ebbdc]/20 bg-[#8ebbdc]/15 px-2.5 py-1 text-[10px] font-semibold text-[#b9dcf5]">
                 {getTypeLabel(series.type)}
               </span>
-              <span className="rounded-md bg-white/5 px-2 py-1 text-[10px] text-white/60">
+              <span className="rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] text-[#c1d0df]">
                 {getStatusLabel(series.status)}
               </span>
             </div>
 
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            <h1 className="text-2xl font-bold tracking-tight text-[#f0f7ff] sm:text-3xl">
               {series.title}
             </h1>
 
             {series.alternativeTitle && (
-              <p className="mt-1 text-xs text-white/40">
+              <p className="mt-1 text-xs text-[#91a9bf]">
                 {series.alternativeTitle}
               </p>
             )}
@@ -208,7 +212,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
                   <Link
                     key={genre.id}
                     href={`/search?type=series&genre=${genre.slug}`}
-                    className="rounded-full border border-[#B98AFF]/20 bg-[#B98AFF]/10 px-3 py-1 text-[10px] text-[#c9a7ff] transition hover:bg-[#B98AFF]/20"
+                    className="rounded-full border border-[#8ebbdc]/20 bg-[#8ebbdc]/10 px-3 py-1 text-[10px] text-[#c0e0f8] transition hover:bg-[#8ebbdc]/20"
                   >
                     {genre.name}
                   </Link>
@@ -217,55 +221,59 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
             )}
 
             <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className="rounded-lg border border-white/5 bg-[#292039] p-3">
-                <Eye size={14} className="mb-2 text-[#B98AFF]" />
-                <p className="text-sm font-semibold">
+              <div className="rounded-xl border border-[#9bbbd5]/10 bg-[#20364b]/80 p-3">
+                <Eye size={14} className="mb-2 text-[#a9cce8]" />
+                <p className="text-sm font-semibold text-white">
                   {formatNumber(series.views)}
                 </p>
-                <p className="text-[10px] text-white/40">Views</p>
+                <p className="text-[10px] text-[#91a9bf]">Views</p>
               </div>
 
-              <div className="rounded-lg border border-white/5 bg-[#292039] p-3">
-                <Star size={14} className="mb-2 text-[#E8C477]" />
-                <p className="text-sm font-semibold">
+              <div className="rounded-xl border border-[#9bbbd5]/10 bg-[#20364b]/80 p-3">
+                <Star size={14} className="mb-2 text-[#d9c28d]" />
+                <p className="text-sm font-semibold text-white">
                   {series.rating.toFixed(1)}
                 </p>
-                <p className="text-[10px] text-white/40">Rating</p>
+                <p className="text-[10px] text-[#91a9bf]">Rating</p>
               </div>
 
-              <div className="rounded-lg border border-white/5 bg-[#292039] p-3">
-                <BookOpen size={14} className="mb-2 text-[#B98AFF]" />
-                <p className="text-sm font-semibold">
+              <div className="rounded-xl border border-[#9bbbd5]/10 bg-[#20364b]/80 p-3">
+                <BookOpen size={14} className="mb-2 text-[#a9cce8]" />
+                <p className="text-sm font-semibold text-white">
                   {series._count.chapters}
                 </p>
-                <p className="text-[10px] text-white/40">Chapters</p>
+                <p className="text-[10px] text-[#91a9bf]">Chapters</p>
               </div>
 
-              <div className="rounded-lg border border-white/5 bg-[#292039] p-3">
-                <Bookmark size={14} className="mb-2 text-[#B98AFF]" />
-                <p className="text-sm font-semibold">
+              <div className="rounded-xl border border-[#9bbbd5]/10 bg-[#20364b]/80 p-3">
+                <Bookmark size={14} className="mb-2 text-[#a9cce8]" />
+                <p className="text-sm font-semibold text-white">
                   {series._count.bookmarks}
                 </p>
-                <p className="text-[10px] text-white/40">Bookmarks</p>
+                <p className="text-[10px] text-[#91a9bf]">Bookmarks</p>
               </div>
             </div>
 
-            <div className="mt-6">
-              <h2 className="mb-2 text-sm font-bold">Sinopsis</h2>
-              <p className="whitespace-pre-line text-xs leading-6 text-white/55">
+            <div className="mt-6 rounded-xl border border-[#9bbbd5]/10 bg-[#20364b]/45 p-4">
+              <h2 className="mb-2 text-sm font-bold text-[#e5f2ff]">
+                Sinopsis
+              </h2>
+              <p className="whitespace-pre-line text-xs leading-6 text-[#b2c3d3]">
                 {series.description || 'Belum ada sinopsis.'}
               </p>
 
               {(series.author || series.artist) && (
-                <div className="mt-4 space-y-1 text-xs text-white/45">
+                <div className="mt-4 space-y-1 border-t border-white/10 pt-3 text-xs text-[#91a9bf]">
                   {series.author && (
                     <p>
-                      Author: <span className="text-white/70">{series.author}</span>
+                      Author:{' '}
+                      <span className="text-[#dceafa]">{series.author}</span>
                     </p>
                   )}
                   {series.artist && (
                     <p>
-                      Artist: <span className="text-white/70">{series.artist}</span>
+                      Artist:{' '}
+                      <span className="text-[#dceafa]">{series.artist}</span>
                     </p>
                   )}
                 </div>
@@ -274,11 +282,13 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
           </div>
         </section>
 
-        <section className="mt-9">
+        <section className="mt-7 rounded-2xl border border-[#91b9d8]/15 bg-[#192a3d]/65 p-3 backdrop-blur-xl sm:mt-9 sm:p-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold">Daftar Chapter</h2>
-              <p className="mt-1 text-[10px] text-white/40">
+              <h2 className="text-base font-bold text-[#edf5ff]">
+                Daftar Chapter
+              </h2>
+              <p className="mt-1 text-[10px] text-[#91a9bf]">
                 {series._count.chapters} chapter tersedia
               </p>
             </div>
@@ -294,23 +304,23 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
                   <Link
                     key={chapter.id}
                     href={`/reader/${series.slug}/${chapter.id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-[#292039]/70 p-3 transition hover:border-[#B98AFF]/30 hover:bg-[#302543]"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[#9bbbd5]/10 bg-[#20364b]/65 p-3 transition hover:border-[#9bbbd5]/30 hover:bg-[#29445c]/80"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-xs font-semibold">
+                        <p className="text-xs font-semibold text-[#edf5ff]">
                           Chapter {chapter.chapterNumber}
                         </p>
 
                         {isNew && (
-                          <span className="rounded bg-[#E8C477] px-1.5 py-0.5 text-[8px] font-bold text-[#171321]">
+                          <span className="rounded border border-[#b5d9f2]/20 bg-[#8db9d8]/20 px-1.5 py-0.5 text-[8px] font-bold text-[#c7e6ff]">
                             NEW
                           </span>
                         )}
                       </div>
 
                       {chapter.title && (
-                        <p className="mt-1 truncate text-[10px] text-white/40">
+                        <p className="mt-1 truncate text-[10px] text-[#91a9bf]">
                           {chapter.title}
                         </p>
                       )}
@@ -318,19 +328,19 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
 
                     <div className="flex shrink-0 items-center gap-2">
                       {chapter.isPremium && (
-                        <Lock size={13} className="text-[#E8C477]" />
+                        <Lock size={13} className="text-[#d9c28d]" />
                       )}
-                      <span className="text-[10px] text-white/40">
+                      <span className="text-[10px] text-[#91a9bf]">
                         {formatNumber(chapter.views)} views
                       </span>
-                      <ChevronRight size={15} className="text-white/30" />
+                      <ChevronRight size={15} className="text-[#91a9bf]/60" />
                     </div>
                   </Link>
                 )
               })}
             </div>
           ) : (
-            <div className="rounded-lg border border-white/5 bg-[#292039]/60 px-4 py-10 text-center text-xs text-white/40">
+            <div className="rounded-xl border border-[#9bbbd5]/10 bg-[#20364b]/50 px-4 py-10 text-center text-xs text-[#91a9bf]">
               Belum ada chapter yang dipublikasikan.
             </div>
           )}
@@ -339,3 +349,4 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
     </main>
   )
 }
+    
