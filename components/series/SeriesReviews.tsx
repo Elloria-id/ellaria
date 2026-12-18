@@ -2,7 +2,20 @@
 'use client'
 
 import { FormEvent, useCallback, useEffect, useState } from 'react'
-import { Heart, Loader2, MessageCircle, Send } from 'lucide-react'
+import { useSession } from 'next-auth/react'
+import {
+  AlertTriangle,
+  CornerDownRight,
+  Eye,
+  EyeOff,
+  Flag,
+  Heart,
+  Loader2,
+  MessageCircle,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react'
 
 type ReviewUser = {
   id: string
@@ -13,6 +26,13 @@ type ReviewUser = {
   level?: number
 }
 
+type ReviewReply = {
+  id: string
+  content: string
+  createdAt: string
+  user: ReviewUser
+}
+
 type Review = {
   id: string
   content: string
@@ -20,36 +40,58 @@ type Review = {
   isSpoiler?: boolean
   user: ReviewUser
   likes: { userId: string }[]
-  replies: {
-    id: string
-    content: string
-    createdAt: string
-    user: ReviewUser
-  }[]
+  replies: ReviewReply[]
 }
 
 type Props = {
   seriesId: string
 }
 
+const REPORT_REASONS = [
+  'Spam atau promosi mengganggu',
+  'Pelecehan atau perundungan',
+  'Konten tidak pantas',
+  'Ujaran kebencian',
+  'Informasi menyesatkan',
+  'Lainnya',
+]
+
 function nameOf(user: ReviewUser) {
   return user.displayName?.trim() || user.username
 }
 
 function dateOf(value: string) {
+  const date = new Date(value)
+
+  if (Number.isNaN(date.getTime())) return '-'
+
   return new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'medium',
     timeStyle: 'short',
-  }).format(new Date(value))
+  }).format(date)
 }
 
 export default function SeriesReviews({ seriesId }: Props) {
+  const { data: session, status } = useSession()
+  const currentUserId = session?.user?.id
+  const currentRole = session?.user?.role || ''
+
   const [reviews, setReviews] = useState<Review[]>([])
   const [content, setContent] = useState('')
+  const [isSpoiler, setIsSpoiler] = useState(false)
+  const [revealed, setRevealed] = useState<string[]>([])
+  const [replyContent, setReplyContent] = useState<Record<string, string>>({})
+  const [replyingTo, setReplyingTo] = useState<string | null>(null)
+  const [reportingId, setReportingId] = useState<string | null>(null)
+  const [reportReason, setReportReason] = useState(REPORT_REASONS[0])
+  const [customReason, setCustomReason] = useState('')
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [liking, setLiking] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [reporting, setReporting] = useState(false)
   const [message, setMessage] = useState('')
+  const [noticeType, setNoticeType] = useState<'success' | 'error'>('success')
 
   const loadReviews = useCallback(async () => {
     try {
@@ -57,15 +99,18 @@ export default function SeriesReviews({ seriesId }: Props) {
         `/api/comments?seriesId=${encodeURIComponent(seriesId)}`,
         { cache: 'no-store' }
       )
+
       const result = await response.json()
 
       if (!response.ok || !result.success) {
+        setNoticeType('error')
         setMessage(result.message || 'Ulasan gagal dimuat.')
         return
       }
 
       setReviews(result.comments || [])
     } catch {
+      setNoticeType('error')
       setMessage('Tidak dapat memuat ulasan. Periksa koneksi internet.')
     } finally {
       setLoading(false)
@@ -76,9 +121,20 @@ export default function SeriesReviews({ seriesId }: Props) {
     loadReviews()
   }, [loadReviews])
 
+  function notify(text: string, type: 'success' | 'error' = 'error') {
+    setNoticeType(type)
+    setMessage(text)
+  }
+
   async function submitReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     const trimmed = content.trim()
+
+    if (!currentUserId) {
+      notify('Silakan login terlebih dahulu untuk menulis ulasan.')
+      return
+    }
 
     if (!trimmed || sending) return
 
@@ -92,31 +148,37 @@ export default function SeriesReviews({ seriesId }: Props) {
         body: JSON.stringify({
           seriesId,
           content: trimmed,
+          isSpoiler,
         }),
       })
 
       const result = await response.json()
 
       if (!response.ok || !result.success) {
-        setMessage(result.message || 'Ulasan gagal dikirim.')
+        notify(result.message || 'Ulasan gagal dikirim.')
         return
       }
 
       setContent('')
+      setIsSpoiler(false)
       await loadReviews()
-      setMessage('Ulasan berhasil dikirim.')
+      notify('Ulasan berhasil dikirim.', 'success')
     } catch {
-      setMessage('Gagal mengirim ulasan. Coba lagi.')
+      notify('Gagal mengirim ulasan. Coba lagi.')
     } finally {
       setSending(false)
     }
   }
 
   async function toggleLike(reviewId: string) {
+    if (!currentUserId) {
+      notify('Silakan login untuk menyukai ulasan.')
+      return
+    }
+
     if (liking) return
 
     setLiking(reviewId)
-    setMessage('')
 
     try {
       const response = await fetch('/api/comments/like', {
@@ -128,17 +190,176 @@ export default function SeriesReviews({ seriesId }: Props) {
       const result = await response.json()
 
       if (!response.ok || !result.success) {
-        setMessage(result.message || 'Like gagal diproses.')
+        notify(result.message || 'Like gagal diproses.')
         return
       }
 
-      await loadReviews()
+      setReviews(current =>
+        current.map(review => {
+          if (review.id !== reviewId) return review
+
+          const likes = review.likes.filter(
+            item => item.userId !== currentUserId
+          )
+
+          if (result.liked) {
+            likes.push({ userId: currentUserId })
+          }
+
+          return { ...review, likes }
+        })
+      )
     } catch {
-      setMessage('Like gagal diproses. Coba lagi.')
+      notify('Like gagal diproses. Coba lagi.')
     } finally {
       setLiking(null)
     }
   }
+
+  async function submitReply(
+    event: FormEvent<HTMLFormElement>,
+    reviewId: string
+  ) {
+    event.preventDefault()
+
+    const trimmed = (replyContent[reviewId] || '').trim()
+
+    if (!currentUserId) {
+      notify('Silakan login terlebih dahulu untuk membalas.')
+      return
+    }
+
+    if (!trimmed || sending) return
+
+    setSending(true)
+
+    try {
+      const response = await fetch('/api/comments/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          commentId: reviewId,
+          content: trimmed,
+        }),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        notify(result.message || 'Balasan gagal dikirim.')
+        return
+      }
+
+      setReplyContent(current => ({
+        ...current,
+        [reviewId]: '',
+      }))
+      setReplyingTo(null)
+
+      await loadReviews()
+      notify('Balasan berhasil dikirim.', 'success')
+    } catch {
+      notify('Balasan gagal dikirim. Coba lagi.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function deleteReview(reviewId: string) {
+    if (
+      !window.confirm('Yakin ingin menghapus ulasan ini?')
+    ) {
+      return
+    }
+
+    setDeleting(reviewId)
+
+    try {
+      const response = await fetch(
+        `/api/comments?id=${encodeURIComponent(reviewId)}`,
+        { method: 'DELETE' }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        notify(result.message || 'Ulasan gagal dihapus.')
+        return
+      }
+
+      setReviews(current =>
+        current.filter(review => review.id !== reviewId)
+      )
+
+      notify('Ulasan berhasil dihapus.', 'success')
+    } catch {
+      notify('Gagal menghapus ulasan. Coba lagi.')
+    } finally {
+      setDeleting(null)
+    }
+  }
+
+  async function submitReport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!reportingId || reporting) return
+
+    if (!currentUserId) {
+      notify('Silakan login untuk melaporkan ulasan.')
+      return
+    }
+
+    const reason =
+      reportReason === 'Lainnya'
+        ? customReason.trim()
+        : reportReason
+
+    if (reason.length < 3 || reason.length > 500) {
+      notify('Alasan laporan harus terdiri dari 3–500 karakter.')
+      return
+    }
+
+    setReporting(true)
+
+    try {
+      const response = await fetch('/api/comments/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          commentId: reportingId,
+          reason,
+        }),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        notify(result.message || 'Laporan gagal dikirim.')
+        return
+      }
+
+      setReportingId(null)
+      setCustomReason('')
+      setReportReason(REPORT_REASONS[0])
+      notify('Laporan berhasil dikirim untuk ditinjau.', 'success')
+    } catch {
+      notify('Gagal mengirim laporan. Coba lagi.')
+    } finally {
+      setReporting(false)
+    }
+  }
+
+  function toggleSpoiler(reviewId: string) {
+    setRevealed(current =>
+      current.includes(reviewId)
+        ? current.filter(id => id !== reviewId)
+        : [...current, reviewId]
+    )
+  }
+
+  const canModerate = ['ADMIN', 'FOUNDER', 'MODERATOR'].includes(
+    currentRole
+  )
 
   return (
     <section className="mt-7 rounded-2xl border border-[#91b9d8]/15 bg-[#192a3d]/70 p-4 shadow-xl shadow-black/10 backdrop-blur-xl sm:p-5">
@@ -151,6 +372,7 @@ export default function SeriesReviews({ seriesId }: Props) {
             Bagikan pendapatmu tentang series ini.
           </p>
         </div>
+
         <div className="rounded-xl border border-[#91b9d8]/15 bg-[#20364b]/70 px-3 py-2 text-center">
           <p className="text-lg font-bold text-[#e5f2ff]">
             {reviews.length}
@@ -159,36 +381,79 @@ export default function SeriesReviews({ seriesId }: Props) {
         </div>
       </div>
 
-      <form onSubmit={submitReview} className="mb-5">
-        <textarea
-          value={content}
-          onChange={event => setContent(event.target.value)}
-          maxLength={2000}
-          rows={3}
-          placeholder="Tulis ulasanmu tentang cerita ini..."
-          className="w-full resize-y rounded-xl border border-[#91b9d8]/15 bg-[#101f30]/80 px-4 py-3 text-sm text-[#edf5ff] outline-none transition placeholder:text-[#7890a7] focus:border-[#8db9d8]/50 focus:ring-2 focus:ring-[#8db9d8]/10"
-        />
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <span className="text-[10px] text-[#7890a7]">
-            {content.length}/2000
-          </span>
-          <button
-            type="submit"
-            disabled={!content.trim() || sending}
-            className="inline-flex items-center gap-2 rounded-xl border border-[#c4e2fa]/20 bg-[#8db9d8] px-4 py-2.5 text-xs font-bold text-[#102033] transition hover:bg-[#b1d5ee] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {sending
-              ? <Loader2 size={14} className="animate-spin" />
-              : <Send size={14} />}
-            Kirim Ulasan
-          </button>
+      {status === 'authenticated' ? (
+        <form onSubmit={submitReview} className="mb-5">
+          <textarea
+            value={content}
+            onChange={event => setContent(event.target.value)}
+            maxLength={2000}
+            rows={3}
+            placeholder="Tulis ulasanmu tentang cerita ini..."
+            className="w-full resize-y rounded-xl border border-[#91b9d8]/15 bg-[#101f30]/80 px-4 py-3 text-sm text-[#edf5ff] outline-none transition placeholder:text-[#7890a7] focus:border-[#8db9d8]/50 focus:ring-2 focus:ring-[#8db9d8]/10"
+          />
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[10px] text-[#7890a7]">
+              {content.length}/2000
+            </span>
+
+            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#a9bfd4]">
+              <input
+                type="checkbox"
+                checked={isSpoiler}
+                onChange={event => setIsSpoiler(event.target.checked)}
+                className="accent-[#8db9d8]"
+              />
+              Tandai sebagai spoiler
+            </label>
+          </div>
+
+          <div className="mt-3 flex justify-end">
+            <button
+              type="submit"
+              disabled={!content.trim() || sending}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#c4e2fa]/20 bg-[#8db9d8] px-4 py-2.5 text-xs font-bold text-[#102033] transition hover:bg-[#b1d5ee] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {sending ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Send size={14} />
+              )}
+              Kirim Ulasan
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="mb-5 rounded-xl border border-[#91b9d8]/15 bg-[#101f30]/60 p-4 text-xs text-[#a9bfd4]">
+          Silakan{' '}
+          <a href="/login" className="font-semibold text-[#b9dcf5] hover:underline">
+            login
+          </a>{' '}
+          untuk menulis ulasan dan ikut berdiskusi.
         </div>
-      </form>
+      )}
 
       {message && (
-        <p role="status" className="mb-4 rounded-xl border border-[#91b9d8]/15 bg-[#20364b]/60 px-3 py-2 text-xs text-[#c4d8e9]">
-          {message}
-        </p>
+        <div
+          role="status"
+          className={`mb-4 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+            noticeType === 'success'
+              ? 'border-[#91b9d8]/20 bg-[#20364b]/60 text-[#c4d8e9]'
+              : 'border-red-300/20 bg-red-400/10 text-red-200'
+          }`}
+        >
+          {noticeType === 'error' && (
+            <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          )}
+          <span className="flex-1">{message}</span>
+          <button
+            type="button"
+            onClick={() => setMessage('')}
+            aria-label="Tutup pesan"
+          >
+            <X size={14} />
+          </button>
+        </div>
       )}
 
       {loading ? (
@@ -208,79 +473,301 @@ export default function SeriesReviews({ seriesId }: Props) {
         </div>
       ) : (
         <div className="space-y-3">
-          {reviews.map(review => (
-            <article
-              key={review.id}
-              className="rounded-xl border border-[#91b9d8]/10 bg-[#20364b]/55 p-4"
-            >
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#91b9d8]/20 bg-[#29445c] text-xs font-bold text-[#dceafa]">
-                  {review.user.avatar ? (
-                    <img
-                      src={review.user.avatar}
-                      alt=""
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    nameOf(review.user).slice(0, 1).toUpperCase()
-                  )}
-                </div>
+          {reviews.map(review => {
+            const ownReview = currentUserId === review.user.id
+            const liked = !!currentUserId &&
+              review.likes.some(item => item.userId === currentUserId)
+            const canDelete = ownReview || canModerate
+            const isRevealed = revealed.includes(review.id)
+            const isReportingThis = reportingId === review.id
 
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-xs font-semibold text-[#edf5ff]">
-                      {nameOf(review.user)}
-                    </span>
-                    <span className="text-[10px] text-[#7890a7]">
-                      @{review.user.username}
-                    </span>
-                    {review.user.role && review.user.role !== 'USER' && (
-                      <span className="rounded-full border border-[#8db9d8]/20 bg-[#8db9d8]/10 px-2 py-0.5 text-[9px] text-[#b9dcf5]">
-                        {review.user.role}
-                      </span>
+            return (
+              <article
+                key={review.id}
+                className="rounded-xl border border-[#91b9d8]/10 bg-[#20364b]/55 p-4"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#91b9d8]/20 bg-[#29445c] text-xs font-bold text-[#dceafa]">
+                    {review.user.avatar ? (
+                      <img
+                        src={review.user.avatar}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      nameOf(review.user).slice(0, 1).toUpperCase()
                     )}
                   </div>
 
-                  <p className="mt-1 text-[10px] text-[#7890a7]">
-                    {dateOf(review.createdAt)}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-xs font-semibold text-[#edf5ff]">
+                        {nameOf(review.user)}
+                      </span>
 
-                  <p className="mt-3 whitespace-pre-wrap break-words text-xs leading-6 text-[#c4d3e1]">
-                    {review.content}
-                  </p>
+                      <span className="text-[10px] text-[#7890a7]">
+                        @{review.user.username}
+                      </span>
 
-                  <button
-                    type="button"
-                    disabled={liking === review.id}
-                    onClick={() => toggleLike(review.id)}
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs text-[#91a9bf] transition hover:text-[#e5b9c4] disabled:opacity-50"
-                  >
-                    {liking === review.id ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Heart size={14} />
-                    )}
-                    {review.likes?.length || 0}
-                  </button>
-
-                  {review.replies?.length > 0 && (
-                    <div className="mt-3 space-y-2 border-l border-[#91b9d8]/20 pl-3">
-                      {review.replies.map(reply => (
-                        <div key={reply.id}>
-                          <p className="text-[11px] font-semibold text-[#dceafa]">
-                            {nameOf(reply.user)}
-                          </p>
-                          <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-[#a9bfd4]">
-                            {reply.content}
-                          </p>
-                        </div>
-                      ))}
+                      {review.user.role && review.user.role !== 'USER' && (
+                        <span className="rounded-full border border-[#8db9d8]/20 bg-[#8db9d8]/10 px-2 py-0.5 text-[9px] text-[#b9dcf5]">
+                          {review.user.role}
+                        </span>
+                      )}
                     </div>
-                  )}
+
+                    <p className="mt-1 text-[10px] text-[#7890a7]">
+                      {dateOf(review.createdAt)}
+                    </p>
+
+                    {review.isSpoiler && !isRevealed ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleSpoiler(review.id)}
+                        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-[#91b9d8]/20 bg-[#101f30]/80 px-3 py-4 text-xs text-[#b9cfe2] transition hover:bg-[#14263a]"
+                      >
+                        <Eye size={14} />
+                        Ulasan mengandung spoiler. Tampilkan?
+                      </button>
+                    ) : (
+                      <div className="mt-3">
+                        {review.isSpoiler && (
+                          <button
+                            type="button"
+                            onClick={() => toggleSpoiler(review.id)}
+                            className="mb-2 inline-flex items-center gap-1.5 text-[10px] text-[#91a9bf] hover:text-[#dceafa]"
+                          >
+                            <EyeOff size={12} />
+                            Sembunyikan spoiler
+                          </button>
+                        )}
+
+                        <p className="whitespace-pre-wrap break-words text-xs leading-6 text-[#c4d3e1]">
+                          {review.content}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap items-center gap-4">
+                      <button
+                        type="button"
+                        disabled={liking === review.id}
+                        onClick={() => toggleLike(review.id)}
+                        className={`inline-flex items-center gap-1.5 text-xs transition disabled:opacity-50 ${
+                          liked
+                            ? 'text-[#e5b9c4]'
+                            : 'text-[#91a9bf] hover:text-[#e5b9c4]'
+                        }`}
+                      >
+                        {liking === review.id ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Heart
+                            size={14}
+                            fill={liked ? 'currentColor' : 'none'}
+                          />
+                        )}
+                        {review.likes?.length || 0}
+                      </button>
+
+                      {currentUserId && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReplyingTo(
+                              replyingTo === review.id ? null : review.id
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 text-xs text-[#91a9bf] transition hover:text-[#dceafa]"
+                        >
+                          <CornerDownRight size={14} />
+                          Balas
+                        </button>
+                      )}
+
+                      {currentUserId && !ownReview && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReportingId(isReportingThis ? null : review.id)
+                            setReportReason(REPORT_REASONS[0])
+                            setCustomReason('')
+                          }}
+                          className="inline-flex items-center gap-1.5 text-xs text-[#91a9bf] transition hover:text-[#dceafa]"
+                        >
+                          <Flag size={13} />
+                          Laporkan
+                        </button>
+                      )}
+
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={deleting === review.id}
+                          onClick={() => deleteReview(review.id)}
+                          className="inline-flex items-center gap-1.5 text-xs text-[#91a9bf] transition hover:text-red-300 disabled:opacity-50"
+                        >
+                          {deleting === review.id ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Trash2 size={13} />
+                          )}
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+
+                    {replyingTo === review.id && (
+                      <form
+                        onSubmit={event => submitReply(event, review.id)}
+                        className="mt-4 flex flex-col gap-2 sm:flex-row"
+                      >
+                        <input
+                          value={replyContent[review.id] || ''}
+                          onChange={event =>
+                            setReplyContent(current => ({
+                              ...current,
+                              [review.id]: event.target.value,
+                            }))
+                          }
+                          maxLength={2000}
+                          placeholder="Tulis balasan..."
+                          className="min-w-0 flex-1 rounded-xl border border-[#91b9d8]/15 bg-[#101f30]/80 px-3 py-2.5 text-xs text-[#edf5ff] outline-none placeholder:text-[#7890a7] focus:border-[#8db9d8]/50"
+                        />
+
+                        <button
+                          type="submit"
+                          disabled={
+                            !(replyContent[review.id] || '').trim() || sending
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#8db9d8] px-4 py-2.5 text-xs font-bold text-[#102033] hover:bg-[#b1d5ee] disabled:opacity-40"
+                        >
+                          {sending ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Send size={13} />
+                          )}
+                          Balas
+                        </button>
+                      </form>
+                    )}
+
+                    {isReportingThis && (
+                      <form
+                        onSubmit={submitReport}
+                        className="mt-4 rounded-xl border border-[#91b9d8]/15 bg-[#101f30]/70 p-3"
+                      >
+                        <div className="mb-3 flex items-center justify-between">
+                          <p className="text-xs font-semibold text-[#dceafa]">
+                            Laporkan ulasan
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setReportingId(null)}
+                            className="text-[#91a9bf] hover:text-white"
+                            aria-label="Tutup laporan"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+
+                        <select
+                          value={reportReason}
+                          onChange={event => setReportReason(event.target.value)}
+                          disabled={reporting}
+                          className="w-full rounded-lg border border-[#91b9d8]/15 bg-[#192a3d] px-3 py-2.5 text-xs text-[#dceafa] outline-none"
+                        >
+                          {REPORT_REASONS.map(reason => (
+                            <option key={reason} value={reason}>
+                              {reason}
+                            </option>
+                          ))}
+                        </select>
+
+                        {reportReason === 'Lainnya' && (
+                          <textarea
+                            value={customReason}
+                            onChange={event => setCustomReason(event.target.value)}
+                            maxLength={500}
+                            rows={3}
+                            placeholder="Jelaskan alasan laporan..."
+                            className="mt-2 w-full rounded-lg border border-[#91b9d8]/15 bg-[#192a3d] px-3 py-2.5 text-xs text-[#edf5ff] outline-none placeholder:text-[#7890a7]"
+                          />
+                        )}
+
+                        <div className="mt-3 flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setReportingId(null)}
+                            disabled={reporting}
+                            className="rounded-lg border border-[#91b9d8]/15 px-3 py-2 text-xs text-[#a9bfd4]"
+                          >
+                            Batal
+                          </button>
+
+                          <button
+                            type="submit"
+                            disabled={
+                              reporting ||
+                              (reportReason === 'Lainnya' &&
+                                customReason.trim().length < 3)
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#8db9d8] px-3 py-2 text-xs font-bold text-[#102033] disabled:opacity-40"
+                          >
+                            {reporting && (
+                              <Loader2 size={12} className="animate-spin" />
+                            )}
+                            Kirim Laporan
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {review.replies?.length > 0 && (
+                      <div className="mt-4 space-y-3 border-l border-[#91b9d8]/20 pl-3">
+                        {review.replies.map(reply => (
+                          <div
+                            key={reply.id}
+                            className="flex items-start gap-2.5"
+                          >
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#91b9d8]/15 bg-[#29445c] text-[10px] font-bold text-[#dceafa]">
+                              {reply.user.avatar ? (
+                                <img
+                                  src={reply.user.avatar}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                nameOf(reply.user).slice(0, 1).toUpperCase()
+                              )}
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="text-[11px] font-semibold text-[#dceafa]">
+                                  {nameOf(reply.user)}
+                                </span>
+                                <span className="text-[10px] text-[#7890a7]">
+                                  @{reply.user.username}
+                                </span>
+                                <span className="text-[10px] text-[#7890a7]">
+                                  {dateOf(reply.createdAt)}
+                                </span>
+                              </div>
+
+                              <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-[#a9bfd4]">
+                                {reply.content}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            )
+          })}
         </div>
       )}
     </section>
