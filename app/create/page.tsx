@@ -522,6 +522,15 @@ export default function CreatePage() {
                 Creator Coin merupakan saldo virtual di Ellaria,
                 bukan uang tunai atau bukti bahwa penarikan dana sudah tersedia.
               </p>
+
+              <Link
+                href="/create/earnings"
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-sky-200/20 bg-sky-200/[0.07] px-4 py-3 text-sm font-semibold text-sky-200 transition hover:bg-sky-200/15"
+              >
+                <Coins size={17} />
+                Lihat Riwayat Pendapatan
+                <ArrowUpRight size={16} />
+              </Link>
             </section>
 
             <CreatorRevenueSchemePanel />
