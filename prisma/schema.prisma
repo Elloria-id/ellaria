@@ -253,6 +253,7 @@ model Chapter {
   seriesId      String
   chapterNumber Float
   title         String?
+  content       String?  @db.Text
   contentType   String   @default("IMAGE")
   wordCount     Int      @default(0)
   coinPrice     Int      @default(1)
