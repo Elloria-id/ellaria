@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Sticker,
   X,
+  ShieldCheck,
 } from 'lucide-react'
 import Link from 'next/link'
 import StickerPicker from '@/components/community/StickerPicker'
@@ -146,9 +147,7 @@ export default function GlobalChatPage() {
         if (!globalRoom) {
           if (!cancelled) {
             setCommunity(null)
-            setError(
-              'Ruang Global Chat belum dibuat. Admin perlu menyiapkan komunitas bertipe global.'
-            )
+            setError('Ruang Global Chat belum dibuat. Admin perlu menyiapkan komunitas bertipe global.')
           }
           return
         }
@@ -171,16 +170,10 @@ export default function GlobalChatPage() {
         await loadMessages(globalRoom.id, true)
       } catch (cause) {
         if (!cancelled) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : 'Global Chat gagal dibuka.'
-          )
+          setError(cause instanceof Error ? cause.message : 'Global Chat gagal dibuka.')
         }
       } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
+        if (!cancelled) setLoading(false)
       }
     }
 
@@ -247,10 +240,8 @@ export default function GlobalChatPage() {
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
     const trimmed = content.trim()
     if (!trimmed) return
-
     await submitContent({ content: trimmed })
   }
 
@@ -260,9 +251,9 @@ export default function GlobalChatPage() {
 
   if (status === 'loading' || (loading && status === 'authenticated')) {
     return (
-      <main className="flex min-h-[70vh] items-center justify-center bg-[#070611] px-4 text-white">
-        <div className="flex items-center gap-3 text-sm text-white/50">
-          <Loader2 className="h-5 w-5 animate-spin text-[#A78BFA]" />
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#081522] px-4 text-white">
+        <div className="flex items-center gap-3 text-sm text-white/55">
+          <Loader2 className="h-5 w-5 animate-spin text-[#8eb8d7]" />
           Membuka Global Chat...
         </div>
       </main>
@@ -271,16 +262,16 @@ export default function GlobalChatPage() {
 
   if (status === 'unauthenticated') {
     return (
-      <main className="flex min-h-[70vh] items-center justify-center bg-[#070611] px-4 text-white">
-        <div className="w-full max-w-md rounded-3xl border border-white/10 bg-white/[0.04] p-7 text-center backdrop-blur-xl">
-          <MessageCircle className="mx-auto h-9 w-9 text-[#C4B5FD]" />
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#081522] px-4 text-white">
+        <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#102338]/80 p-7 text-center backdrop-blur-xl">
+          <MessageCircle className="mx-auto h-9 w-9 text-[#8eb8d7]" />
           <h1 className="mt-4 text-xl font-bold">Global Chat</h1>
           <p className="mt-2 text-sm text-white/50">
             Login terlebih dahulu untuk bergabung dalam percakapan Ellaria.
           </p>
           <Link
             href="/login"
-            className="mt-5 inline-flex rounded-xl bg-[#A78BFA] px-5 py-3 text-sm font-semibold text-[#171023]"
+            className="mt-5 inline-flex rounded-xl bg-[#8eb8d7] px-5 py-3 text-sm font-semibold text-[#081522]"
           >
             Login
           </Link>
@@ -290,39 +281,40 @@ export default function GlobalChatPage() {
   }
 
   return (
-    <main className="min-h-[calc(100vh-5rem)] bg-[#070611] px-3 py-4 text-white sm:px-5 sm:py-6">
-      <div className="mx-auto flex h-[calc(100vh-8rem)] min-h-[520px] max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-white/[0.035] shadow-[0_20px_80px_rgba(0,0,0,0.3)] backdrop-blur-xl">
-        <header className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-gradient-to-r from-[#A78BFA]/10 to-transparent px-4 py-4 sm:px-6">
+    <main className="min-h-[calc(100vh-5rem)] bg-[#081522] px-2 py-3 text-white sm:px-5 sm:py-5">
+      <div className="mx-auto flex h-[calc(100dvh-7rem)] min-h-[500px] max-w-4xl flex-col overflow-hidden rounded-3xl border border-[#8eb8d7]/15 bg-[#0c1b2b]/90 shadow-[0_20px_80px_rgba(0,0,0,0.28)] backdrop-blur-xl">
+        <header className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-gradient-to-r from-[#8eb8d7]/10 to-transparent px-3 py-3.5 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <Link
               href="/community"
               aria-label="Kembali ke Community"
-              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-white/60 hover:text-white"
+              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-white/65 transition hover:bg-white/[0.08] hover:text-white"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
 
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#A78BFA]/20 bg-[#A78BFA]/10 text-[#C4B5FD]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#8eb8d7]/20 bg-[#8eb8d7]/10 text-[#a9cce5]">
               <MessageCircle className="h-5 w-5" />
             </div>
 
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-bold text-white sm:text-base">
-                Global Chat
-              </h1>
-              <p className="text-[11px] text-white/40">
-                Ruang publik Ellaria
-              </p>
+              <div className="flex items-center gap-1.5">
+                <h1 className="truncate text-sm font-bold text-white sm:text-base">
+                  Global Chat
+                </h1>
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#8eb8d7]" />
+              </div>
+              <p className="text-[11px] text-white/40">Ruang publik Ellaria</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-white/40">
-            <Users className="h-4 w-4 text-[#A78BFA]" />
-            <span>{community?._count?.members ?? '—'} anggota</span>
+          <div className="flex items-center gap-2 text-xs text-white/45">
+            <Users className="h-4 w-4 text-[#8eb8d7]" />
+            <span className="hidden sm:inline">{community?._count?.members ?? '—'} anggota</span>
             <button
               type="button"
               onClick={() => community && loadMessages(community.id, true)}
-              className="ml-1 rounded-lg border border-white/10 p-2 hover:bg-white/5"
+              className="rounded-lg border border-white/10 p-2 transition hover:bg-white/5"
               aria-label="Muat ulang pesan"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -330,10 +322,10 @@ export default function GlobalChatPage() {
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6">
           {!community ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
-              <MessageCircle className="h-8 w-8 text-[#A78BFA]/60" />
+              <MessageCircle className="h-8 w-8 text-[#8eb8d7]/60" />
               <p className="mt-3 max-w-sm text-sm text-white/55">
                 {error || 'Global Chat belum tersedia.'}
               </p>
@@ -341,12 +333,8 @@ export default function GlobalChatPage() {
           ) : messages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <MessageCircle className="h-8 w-8 text-white/20" />
-              <p className="mt-3 text-sm text-white/50">
-                Belum ada pesan di sini.
-              </p>
-              <p className="mt-1 text-xs text-white/30">
-                Mulai percakapan pertama!
-              </p>
+              <p className="mt-3 text-sm text-white/50">Belum ada pesan di sini.</p>
+              <p className="mt-1 text-xs text-white/30">Mulai percakapan pertama!</p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -357,11 +345,9 @@ export default function GlobalChatPage() {
                 return (
                   <article
                     key={message.id}
-                    className={`flex items-start gap-2.5 ${
-                      own ? 'flex-row-reverse' : ''
-                    }`}
+                    className={`flex items-start gap-2.5 ${own ? 'flex-row-reverse' : ''}`}
                   >
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#A78BFA]/20 bg-[#A78BFA]/10 text-xs font-bold text-[#DDD6FE]">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8eb8d7]/20 bg-[#8eb8d7]/10 text-xs font-bold text-[#c3dced]">
                       {message.user.avatar ? (
                         <img
                           src={message.user.avatar}
@@ -373,52 +359,38 @@ export default function GlobalChatPage() {
                       )}
                     </div>
 
-                    <div
-                      className={`min-w-0 max-w-[85%] sm:max-w-[75%] ${
-                        own ? 'text-right' : ''
-                      }`}
-                    >
-                      <div
-                        className={`mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 ${
-                          own ? 'justify-end' : ''
-                        }`}
-                      >
+                    <div className={`min-w-0 max-w-[85%] sm:max-w-[75%] ${own ? 'text-right' : ''}`}>
+                      <div className={`mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 ${own ? 'justify-end' : ''}`}>
                         <span className="text-xs font-semibold text-white/85">
                           {nameOf(message.user)}
                         </span>
                         <a
-                          href={`/profile/${encodeURIComponent(
-                            message.user.username
-                          )}`}
-                          className="text-[10px] text-[#B9A6F8] hover:underline"
+                          href={`/profile/${encodeURIComponent(message.user.username)}`}
+                          className="text-[10px] text-[#8eb8d7] hover:underline"
                         >
                           @{message.user.username}
                         </a>
-                        <span className="text-[10px] text-white/25">
+                        <span className="text-[10px] text-white/30">
                           {timeOf(message.createdAt)}
                         </span>
                       </div>
 
-                      <div
-                        className={`rounded-2xl border px-3.5 py-2.5 text-left ${
-                          own
-                            ? 'border-[#A78BFA]/20 bg-[#A78BFA]/15'
-                            : 'border-white/[0.08] bg-white/[0.045]'
-                        }`}
-                      >
+                      <div className={`rounded-2xl border px-3.5 py-2.5 text-left ${
+                        own
+                          ? 'border-[#8eb8d7]/20 bg-[#8eb8d7]/[0.13]'
+                          : 'border-white/[0.08] bg-[#14283b]/80'
+                      }`}>
                         {message.replyTo && (
-                          <div className="mb-2 rounded-lg border-l-2 border-[#A78BFA]/50 bg-black/15 px-2 py-1 text-[10px] text-white/45">
-                            Membalas{' '}
-                            {message.replyTo.user.displayName?.trim() ||
-                              message.replyTo.user.username}
-                            : {messagePreview(message.replyTo.content)}
+                          <div className="mb-2 rounded-lg border-l-2 border-[#8eb8d7]/60 bg-black/15 px-2 py-1 text-[10px] text-white/45">
+                            Membalas {message.replyTo.user.displayName?.trim() || message.replyTo.user.username}:{' '}
+                            {messagePreview(message.replyTo.content)}
                           </div>
                         )}
 
                         {stickerId ? (
                           <StickerMessage stickerId={stickerId} />
                         ) : (
-                          <p className="whitespace-pre-wrap break-words text-sm leading-5 text-white/80">
+                          <p className="whitespace-pre-wrap break-words text-sm leading-5 text-white/85">
                             {message.content}
                           </p>
                         )}
@@ -427,7 +399,7 @@ export default function GlobalChatPage() {
                       <button
                         type="button"
                         onClick={() => setReplyTo(message)}
-                        className="mt-1 text-[10px] text-white/30 hover:text-[#C4B5FD]"
+                        className="mt-1 text-[10px] text-white/35 transition hover:text-[#a9cce5]"
                       >
                         Balas pesan
                       </button>
@@ -443,23 +415,22 @@ export default function GlobalChatPage() {
         {error && community && (
           <p
             role="status"
-            className="mx-4 mb-2 rounded-xl border border-red-400/15 bg-red-400/[0.06] px-3 py-2 text-xs text-red-200/80 sm:mx-6"
+            className="mx-3 mb-2 rounded-xl border border-red-300/15 bg-red-300/[0.06] px-3 py-2 text-xs text-red-200/80 sm:mx-5"
           >
             {error}
           </p>
         )}
 
-        <div className="border-t border-white/[0.08] bg-black/15 p-3 sm:p-4">
+        <div className="border-t border-white/[0.08] bg-[#091827]/90 p-3 sm:p-4">
           {replyTo && (
-            <div className="mb-2 flex items-center justify-between rounded-xl border border-[#A78BFA]/15 bg-[#A78BFA]/[0.07] px-3 py-2 text-xs text-white/55">
+            <div className="mb-2 flex items-center justify-between rounded-xl border border-[#8eb8d7]/15 bg-[#8eb8d7]/[0.07] px-3 py-2 text-xs text-white/55">
               <span className="truncate">
-                Membalas {nameOf(replyTo.user)}:{' '}
-                {messagePreview(replyTo.content)}
+                Membalas {nameOf(replyTo.user)}: {messagePreview(replyTo.content)}
               </span>
               <button
                 type="button"
                 onClick={() => setReplyTo(null)}
-                className="ml-2 text-[#C4B5FD]"
+                className="ml-2 text-[#a9cce5]"
               >
                 Batal
               </button>
@@ -469,9 +440,7 @@ export default function GlobalChatPage() {
           {showStickers && (
             <div className="mb-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-semibold text-white/60">
-                  Sticker
-                </span>
+                <span className="text-xs font-semibold text-white/60">Sticker</span>
                 <button
                   type="button"
                   onClick={() => setShowStickers(false)}
@@ -481,11 +450,7 @@ export default function GlobalChatPage() {
                   <X className="h-4 w-4" />
                 </button>
               </div>
-
-              <StickerPicker
-                onSelect={sendSticker}
-                disabled={!community || sending}
-              />
+              <StickerPicker onSelect={sendSticker} disabled={!community || sending} />
             </div>
           )}
 
@@ -498,7 +463,7 @@ export default function GlobalChatPage() {
               aria-expanded={showStickers}
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition disabled:opacity-40 ${
                 showStickers
-                  ? 'border-[#A78BFA]/40 bg-[#A78BFA]/20 text-[#C4B5FD]'
+                  ? 'border-[#8eb8d7]/40 bg-[#8eb8d7]/20 text-[#a9cce5]'
                   : 'border-white/10 bg-white/[0.04] text-white/60 hover:bg-white/[0.08]'
               }`}
             >
@@ -510,9 +475,7 @@ export default function GlobalChatPage() {
               onChange={event => setContent(event.target.value)}
               maxLength={3000}
               rows={1}
-              placeholder={
-                community ? 'Tulis pesan...' : 'Global Chat belum tersedia'
-              }
+              placeholder={community ? 'Tulis pesan...' : 'Global Chat belum tersedia'}
               disabled={!community || sending}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey) {
@@ -520,20 +483,16 @@ export default function GlobalChatPage() {
                   event.currentTarget.form?.requestSubmit()
                 }
               }}
-              className="max-h-32 min-h-11 flex-1 resize-y rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-[#A78BFA]/40 disabled:opacity-40"
+              className="max-h-32 min-h-11 flex-1 resize-y rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-[#8eb8d7]/40 disabled:opacity-40"
             />
 
             <button
               type="submit"
               disabled={!community || !content.trim() || sending}
               aria-label="Kirim pesan"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#A78BFA] text-[#171023] transition hover:bg-[#C4B5FD] disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#8eb8d7] text-[#081522] transition hover:bg-[#b3d2e7] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {sending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
+              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </button>
           </form>
 
@@ -545,3 +504,4 @@ export default function GlobalChatPage() {
     </main>
   )
 }
+    
