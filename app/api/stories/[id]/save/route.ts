@@ -4,11 +4,13 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
+export const dynamic = 'force-dynamic'
+
 type Context = {
   params: { id: string }
 }
 
-async function checkStoryAccess(storyId: string, userId: string) {
+async function getAccessibleStory(storyId: string, viewerId: string) {
   const story = await prisma.story.findUnique({
     where: { id: storyId },
     select: {
@@ -24,82 +26,68 @@ async function checkStoryAccess(storyId: string, userId: string) {
     },
   })
 
-  if (!story || story.isArchived || story.expiresAt <= new Date() || story.user.isBanned) {
-    return { allowed: false, story: null, status: 404 }
+  if (
+    !story ||
+    story.isArchived ||
+    story.expiresAt <= new Date() ||
+    story.user.isBanned
+  ) {
+    return null
   }
 
-  if (story.userId === userId) {
-    return { allowed: true, story, status: 200 }
-  }
+  if (story.userId === viewerId) return story
 
   const block = await prisma.userBlock.findFirst({
     where: {
       OR: [
-        { blockerId: userId, blockedId: story.userId },
-        { blockerId: story.userId, blockedId: userId },
+        { blockerId: viewerId, blockedId: story.userId },
+        { blockerId: story.userId, blockedId: viewerId },
       ],
     },
     select: { id: true },
   })
 
-  if (block) {
-    return { allowed: false, story, status: 403 }
-  }
+  if (block) return null
+  if (story.visibility === 'PRIVATE') return null
+  if (story.visibility === 'PUBLIC') return story
 
-  if (story.visibility === 'PRIVATE') {
-    return { allowed: false, story, status: 403 }
-  }
-
-  if (story.visibility === 'FOLLOWERS') {
-    const follow = await prisma.follow.findUnique({
-      where: {
-        followerId_followingId: {
-          followerId: userId,
-          followingId: story.userId,
-        },
+  const follow = await prisma.follow.findUnique({
+    where: {
+      followerId_followingId: {
+        followerId: viewerId,
+        followingId: story.userId,
       },
-      select: { id: true },
-    })
+    },
+    select: { id: true },
+  })
 
-    if (!follow) {
-      return { allowed: false, story, status: 403 }
-    }
-  }
-
-  return { allowed: true, story, status: 200 }
+  return follow ? story : null
 }
 
-export async function POST(req: Request, { params }: Context) {
+export async function POST(_request: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
+    const viewerId = session?.user?.id
 
-    if (!session?.user?.id) {
+    if (!viewerId) {
       return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
+        { success: false, message: 'Silakan login terlebih dahulu.' },
         { status: 401 }
       )
     }
 
-    const userId = session.user.id
-    const access = await checkStoryAccess(params.id, userId)
+    const story = await getAccessibleStory(params.id, viewerId)
 
-    if (!access.allowed || !access.story) {
+    if (!story) {
       return NextResponse.json(
-        { success: false, message: 'Story tidak tersedia' },
-        { status: access.status }
+        { success: false, message: 'Story tidak tersedia.' },
+        { status: 404 }
       )
     }
 
-    if (access.story.userId === userId) {
+    if (!story.allowSave && story.userId !== viewerId) {
       return NextResponse.json(
-        { success: false, message: 'Tidak perlu menyimpan Story milik sendiri' },
-        { status: 400 }
-      )
-    }
-
-    if (!access.story.allowSave) {
-      return NextResponse.json(
-        { success: false, message: 'Pemilik Story tidak mengizinkan penyimpanan' },
+        { success: false, message: 'Pemilik Story tidak mengizinkan penyimpanan.' },
         { status: 403 }
       )
     }
@@ -108,69 +96,58 @@ export async function POST(req: Request, { params }: Context) {
       where: {
         storyId_userId: {
           storyId: params.id,
-          userId,
+          userId: viewerId,
         },
       },
       create: {
         storyId: params.id,
-        userId,
+        userId: viewerId,
       },
       update: {},
     })
 
     return NextResponse.json({
       success: true,
-      saved: true,
-      message: 'Story berhasil disimpan',
+      message: 'Story berhasil disimpan.',
     })
   } catch (error) {
-    console.error('SAVE STORY ERROR:', error)
+    console.error('STORY SAVE ERROR:', error)
 
     return NextResponse.json(
-      { success: false, message: 'Gagal menyimpan Story' },
+      { success: false, message: 'Gagal menyimpan Story.' },
       { status: 500 }
     )
   }
 }
 
-export async function DELETE(req: Request, { params }: Context) {
+export async function DELETE(_request: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
+    const viewerId = session?.user?.id
 
-    if (!session?.user?.id) {
+    if (!viewerId) {
       return NextResponse.json(
-        { success: false, message: 'Silakan login terlebih dahulu' },
+        { success: false, message: 'Silakan login terlebih dahulu.' },
         { status: 401 }
-      )
-    }
-
-    const userId = session.user.id
-    const access = await checkStoryAccess(params.id, userId)
-
-    if (!access.allowed || !access.story) {
-      return NextResponse.json(
-        { success: false, message: 'Story tidak tersedia' },
-        { status: access.status }
       )
     }
 
     await prisma.storySave.deleteMany({
       where: {
         storyId: params.id,
-        userId,
+        userId: viewerId,
       },
     })
 
     return NextResponse.json({
       success: true,
-      saved: false,
-      message: 'Story dihapus dari simpanan',
+      message: 'Story dihapus dari simpanan.',
     })
   } catch (error) {
-    console.error('UNSAVE STORY ERROR:', error)
+    console.error('STORY UNSAVE ERROR:', error)
 
     return NextResponse.json(
-      { success: false, message: 'Gagal menghapus simpanan Story' },
+      { success: false, message: 'Gagal menghapus Story dari simpanan.' },
       { status: 500 }
     )
   }
