@@ -11,7 +11,9 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const MIN_AGE_MS = 24 * 60 * 60 * 1000
-const keySchema = z.string().min(1).max(500).regex(/^chapters\/[a-zA-Z0-9._/-]+$/)
+const keySchema = z.string().min(1).max(500)
+  .regex(/^chapters\/[a-zA-Z0-9._/-]+$/)
+  .refine(key => !key.split('/').some(part => part === '.' || part === '..'))
 
 async function getAdmin() {
   const session = await getServerSession(authOptions)
@@ -39,6 +41,51 @@ async function getAdmin() {
   return user
 }
 
+async function getReferencedKeys(keys: string[]) {
+  const referenced = new Set<string>()
+  const chunkSize = 40
+
+  for (let i = 0; i < keys.length; i += chunkSize) {
+    const chunk = keys.slice(i, i + chunkSize)
+
+    const conditions = chunk.flatMap(key => {
+      const filename = key.split('/').pop() || key
+
+      return [
+        { url: { contains: key } },
+        { url: { contains: filename } },
+      ]
+    })
+
+    const rows = await prisma.chapterImage.findMany({
+      where: {
+        OR: [
+          { storageKey: { in: chunk } },
+          ...conditions,
+        ],
+      },
+      select: {
+        storageKey: true,
+        url: true,
+      },
+    })
+
+    for (const key of chunk) {
+      const filename = key.split('/').pop() || key
+
+      if (rows.some(row =>
+        row.storageKey === key ||
+        Boolean(row.url?.includes(key)) ||
+        Boolean(row.url?.includes(filename))
+      )) {
+        referenced.add(key)
+      }
+    }
+  }
+
+  return referenced
+}
+
 async function getCandidates() {
   const storage = getStorageProvider()
 
@@ -58,13 +105,7 @@ async function getCandidates() {
   if (!oldFiles.length) return []
 
   const keys = oldFiles.map(file => file.key)
-
-  const references = await prisma.chapterImage.findMany({
-    where: { storageKey: { in: keys } },
-    select: { storageKey: true },
-  })
-
-  const referenced = new Set(references.map(item => item.storageKey))
+  const referenced = await getReferencedKeys(keys)
 
   return oldFiles
     .filter(file => !referenced.has(file.key))
@@ -127,9 +168,6 @@ export async function POST(req: Request) {
     }
 
     const keys = [...new Set(parsed.data.keys)]
-
-    // Ambil ulang daftar objek agar key tidak bisa ditebak untuk
-    // menghapus file yang tidak memenuhi syarat.
     const candidates = await getCandidates()
     const allowed = new Set(candidates.map(file => file.key))
     const eligible = keys.filter(key => allowed.has(key))
@@ -143,17 +181,9 @@ export async function POST(req: Request) {
       })
     }
 
-    // Pemeriksaan referensi kedua tepat sebelum penghapusan.
-    const references = await prisma.chapterImage.findMany({
-      where: { storageKey: { in: eligible } },
-      select: { storageKey: true },
-    })
-
-    const referenced = new Set(references.map(item => item.storageKey))
+    const referenced = await getReferencedKeys(eligible)
     const safeKeys = eligible.filter(key => !referenced.has(key))
-    const skipped = keys.filter(key =>
-      !safeKeys.includes(key)
-    )
+    const skipped = keys.filter(key => !safeKeys.includes(key))
 
     const storage = getStorageProvider()
     const deleted: string[] = []
