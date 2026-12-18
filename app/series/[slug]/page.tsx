@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db/prisma'
 import type { SeriesStatus, SeriesType } from '@prisma/client'
 import BookmarkButton from '@/components/series/BookmarkButton'
 import ReportSeriesButton from '@/components/series/ReportSeriesButton'
+import SeriesRating from '@/components/series/SeriesRating'
 import {
   Bookmark,
   BookOpen,
@@ -252,6 +253,13 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
                 </p>
                 <p className="text-[10px] text-[#91a9bf]">Bookmarks</p>
               </div>
+            </div>
+
+            <div className="mt-5">
+              <SeriesRating
+                seriesId={series.id}
+                initialAverage={series.rating}
+              />
             </div>
 
             <div className="mt-6 rounded-xl border border-[#9bbbd5]/10 bg-[#20364b]/45 p-4">
