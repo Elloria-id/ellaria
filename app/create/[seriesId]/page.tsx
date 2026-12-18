@@ -17,6 +17,7 @@ import {
   Lock,
   X,
   Pencil,
+  Settings2,
 } from 'lucide-react'
 import CreatorRevenueSchemePanel from '../CreatorRevenueSchemePanel'
 
@@ -391,6 +392,14 @@ export default function SeriesManagementPage() {
                       )}
                       {series.published ? 'Jadikan Draft' : 'Publikasikan Series'}
                     </button>
+
+                    <Link
+                      href={`/create/${seriesId}/settings`}
+                      className="inline-flex items-center gap-2 rounded-xl border border-sky-200/20 bg-sky-200/[0.07] px-4 py-3 text-sm font-semibold text-sky-200 transition hover:bg-sky-200/15"
+                    >
+                      <Settings2 size={17} />
+                      Pengaturan Series
+                    </Link>
 
                     <button
                       type="button"
