@@ -1,0 +1,87 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { z } from 'zod'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+const schema = z.object({
+  commentId: z.string().min(1),
+  content: z.string().trim().min(1).max(2000),
+  isSpoiler: z.boolean().default(false),
+})
+
+export async function PATCH(req: Request) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu.' },
+        { status: 401 }
+      )
+    }
+
+    const parsed = schema.safeParse(await req.json())
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: 'Data ulasan tidak valid.' },
+        { status: 400 }
+      )
+    }
+
+    const { commentId, content, isSpoiler } = parsed.data
+
+    const comment = await prisma.comment.findUnique({
+      where: { id: commentId },
+      select: {
+        id: true,
+        userId: true,
+        isHidden: true,
+      },
+    })
+
+    if (!comment || comment.isHidden) {
+      return NextResponse.json(
+        { success: false, message: 'Ulasan tidak ditemukan.' },
+        { status: 404 }
+      )
+    }
+
+    if (comment.userId !== session.user.id) {
+      return NextResponse.json(
+        { success: false, message: 'Kamu hanya dapat mengedit ulasan sendiri.' },
+        { status: 403 }
+      )
+    }
+
+    const updated = await prisma.comment.update({
+      where: { id: commentId },
+      data: {
+        content,
+        isSpoiler,
+      },
+      select: {
+        id: true,
+        content: true,
+        isSpoiler: true,
+        updatedAt: true,
+      },
+    })
+
+    return NextResponse.json({
+      success: true,
+      message: 'Ulasan berhasil diperbarui.',
+      data: updated,
+    })
+  } catch (error) {
+    console.error('EDIT_SERIES_REVIEW_ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal memperbarui ulasan.' },
+      { status: 500 }
+    )
+  }
+}
+    
