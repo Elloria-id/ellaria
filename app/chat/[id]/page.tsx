@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -113,8 +112,13 @@ export default function DirectMessagePage() {
   const [error, setError] = useState('')
   const [streakRefreshKey, setStreakRefreshKey] = useState(0)
   const [otherReadAt, setOtherReadAt] = useState<string | null>(null)
+  const [hasMoreMessages, setHasMoreMessages] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [nextMessageCursor, setNextMessageCursor] = useState<string | null>(null)
 
   const bottomRef = useRef<HTMLDivElement>(null)
+  const scrollContainerRef = useRef<HTMLElement | null>(null)
+  const skipNextAutoScrollRef = useRef(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -136,6 +140,8 @@ export default function DirectMessagePage() {
       }
 
       setMessages(result.data || [])
+      setHasMoreMessages(Boolean(result.pagination?.hasMore))
+      setNextMessageCursor(result.pagination?.nextCursor ?? null)
       setError('')
     } catch (cause) {
       setError(
@@ -145,6 +151,73 @@ export default function DirectMessagePage() {
       setLoading(false)
     }
   }, [conversationId])
+
+  const loadOlderMessages = useCallback(async () => {
+    if (
+      !conversationId ||
+      !hasMoreMessages ||
+      !nextMessageCursor ||
+      loadingOlder
+    ) return
+
+    const container = scrollContainerRef.current
+    const previousHeight = container?.scrollHeight ?? 0
+    const previousTop = container?.scrollTop ?? 0
+
+    setLoadingOlder(true)
+
+    try {
+      const response = await fetch(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages?limit=50&cursor=${encodeURIComponent(nextMessageCursor)}`,
+        { cache: 'no-store' }
+      )
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Riwayat pesan gagal dimuat.')
+      }
+
+      const olderMessages = (result.data || []) as Message[]
+
+      if (olderMessages.length > 0) {
+        skipNextAutoScrollRef.current = true
+
+        setMessages((current) => {
+          const existingIds = new Set(current.map((item) => item.id))
+          const uniqueOlder = olderMessages.filter(
+            (item) => !existingIds.has(item.id)
+          )
+
+          return [...uniqueOlder, ...current]
+        })
+
+        requestAnimationFrame(() => {
+          const element = scrollContainerRef.current
+
+          if (element) {
+            element.scrollTop =
+              element.scrollHeight - previousHeight + previousTop
+          }
+        })
+      }
+
+      setHasMoreMessages(Boolean(result.pagination?.hasMore))
+      setNextMessageCursor(result.pagination?.nextCursor ?? null)
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Riwayat pesan gagal dimuat.'
+      )
+    } finally {
+      setLoadingOlder(false)
+    }
+  }, [
+    conversationId,
+    hasMoreMessages,
+    nextMessageCursor,
+    loadingOlder,
+  ])
 
   const loadConversation = useCallback(async () => {
     const response = await fetch('/api/messages/conversations?limit=50', {
@@ -244,8 +317,7 @@ export default function DirectMessagePage() {
     loadReadStatus,
     markRead,
   ])
-
-  useEffect(() => {
+    useEffect(() => {
     if (!conversationId || !ownId || status !== 'authenticated') return
 
     let cancelled = false
@@ -463,6 +535,11 @@ export default function DirectMessagePage() {
   }, [conversationId, ownId, status, markRead])
 
   useEffect(() => {
+    if (skipNextAutoScrollRef.current) {
+      skipNextAutoScrollRef.current = false
+      return
+    }
+
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length])
 
@@ -663,9 +740,8 @@ export default function DirectMessagePage() {
     } finally {
       setSending(false)
     }
-  }
-
-  async function reactToMessage(messageId: string, reaction: string) {
+      }
+    async function reactToMessage(messageId: string, reaction: string) {
     const message = messages.find((item) => item.id === messageId)
     if (!message) return
 
@@ -909,7 +985,10 @@ export default function DirectMessagePage() {
         </button>
       </header>
 
-      <section className="flex-1 overflow-y-auto px-3 py-4 sm:px-5">
+      <section
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto px-3 py-4 sm:px-5"
+      >
         {activeStreak ? (
           <div className="mx-auto mb-4 flex max-w-md items-center justify-center gap-2 rounded-lg border border-orange-300/10 bg-orange-300/[0.05] px-3 py-2 text-[11px] text-orange-200/80">
             <Flame size={13} />
@@ -942,6 +1021,24 @@ export default function DirectMessagePage() {
           </div>
         ) : (
           <div className="mx-auto max-w-2xl space-y-3">
+            {hasMoreMessages && (
+              <div className="flex justify-center pb-2">
+                <button
+                  type="button"
+                  onClick={() => void loadOlderMessages()}
+                  disabled={loadingOlder}
+                  className="inline-flex items-center gap-2 rounded-full border border-sky-200/10 bg-sky-200/[0.06] px-4 py-2 text-[11px] font-medium text-sky-100/75 transition hover:bg-sky-200/[0.12] disabled:opacity-50"
+                >
+                  {loadingOlder && (
+                    <Loader2 size={13} className="animate-spin" />
+                  )}
+                  {loadingOlder
+                    ? 'Memuat pesan...'
+                    : 'Muat pesan sebelumnya'}
+                </button>
+              </div>
+            )}
+
             {messages.map((message) => {
               const own = message.senderId === ownId
               const isLastReadMessage =
@@ -982,10 +1079,10 @@ export default function DirectMessagePage() {
                           )}
                           {message.media && message.media.length > 0 && (
                             <MessageMedia
-                    conversationId={conversationId}
-                    media={message.media}
-                     storyReply={message.messageType === 'STORY_REPLY'}
-                        />
+                              conversationId={conversationId}
+                              media={message.media}
+                              storyReply={message.messageType === 'STORY_REPLY'}
+                            />
                           )}
                         </>
                       )}
@@ -1034,8 +1131,7 @@ export default function DirectMessagePage() {
                         ))}
                       </div>
                     )}
-
-                    {!message.isDeleted && (
+                                        {!message.isDeleted && (
                       <div
                         className={`mt-1 flex flex-wrap items-center gap-2 text-[10px] text-white/35 ${
                           own ? 'justify-end' : ''
@@ -1179,5 +1275,4 @@ export default function DirectMessagePage() {
       </footer>
     </main>
   )
-}
-    
+                              }
