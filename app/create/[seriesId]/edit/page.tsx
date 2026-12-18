@@ -1,0 +1,348 @@
+
+'use client'
+
+import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { useParams } from 'next/navigation'
+import Link from 'next/link'
+import { useSession } from 'next-auth/react'
+import {
+  ArrowLeft,
+  Save,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  Pencil,
+} from 'lucide-react'
+
+type SeriesForm = {
+  title: string
+  alternativeTitle: string
+  description: string
+  author: string
+  artist: string
+  type: string
+  status: string
+}
+
+const initialForm: SeriesForm = {
+  title: '',
+  alternativeTitle: '',
+  description: '',
+  author: '',
+  artist: '',
+  type: 'MANHWA',
+  status: 'ONGOING',
+}
+
+const allowedRoles = ['CREATOR', 'ADMIN', 'FOUNDER']
+
+export default function EditSeriesPage() {
+  const params = useParams()
+  const seriesId = String(params.seriesId ?? '')
+  const { data: session, status: sessionStatus } = useSession()
+
+  const roles = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          session?.user?.role,
+          ...(session?.user?.roles ?? []),
+        ].filter(Boolean))
+      ) as string[],
+    [session?.user?.role, session?.user?.roles]
+  )
+
+  const canManage = roles.some((role) => allowedRoles.includes(role))
+
+  const [form, setForm] = useState<SeriesForm>(initialForm)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  useEffect(() => {
+    if (sessionStatus !== 'authenticated' || !canManage || !seriesId) {
+      if (sessionStatus !== 'loading') setLoading(false)
+      return
+    }
+
+    let active = true
+
+    async function loadSeries() {
+      setLoading(true)
+      setError('')
+
+      try {
+        const response = await fetch(
+          `/api/creator/series/${encodeURIComponent(seriesId)}`,
+          { cache: 'no-store' }
+        )
+        const result = await response.json()
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || 'Gagal memuat series.')
+        }
+
+        if (active) {
+          setForm({
+            title: result.data.title ?? '',
+            alternativeTitle: result.data.alternativeTitle ?? '',
+            description: result.data.description ?? '',
+            author: result.data.author ?? '',
+            artist: result.data.artist ?? '',
+            type: result.data.type ?? 'MANHWA',
+            status: result.data.status ?? 'ONGOING',
+          })
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Gagal memuat series.'
+          )
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    loadSeries()
+
+    return () => {
+      active = false
+    }
+  }, [sessionStatus, canManage, seriesId])
+
+  function updateField(field: keyof SeriesForm, value: string) {
+    setForm((current) => ({
+      ...current,
+      [field]: value,
+    }))
+  }
+
+  async function saveChanges(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setSuccess('')
+
+    if (!form.title.trim()) {
+      setError('Judul series wajib diisi.')
+      return
+    }
+
+    setSaving(true)
+
+    try {
+      const response = await fetch(
+        `/api/creator/series/${encodeURIComponent(seriesId)}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: form.title.trim(),
+            alternativeTitle: form.alternativeTitle.trim() || null,
+            description: form.description.trim() || null,
+            author: form.author.trim() || null,
+            artist: form.artist.trim() || null,
+            type: form.type,
+            status: form.status,
+          }),
+        }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Gagal menyimpan perubahan.')
+      }
+
+      setSuccess('Informasi series berhasil diperbarui.')
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal menyimpan perubahan.'
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (sessionStatus === 'loading' || loading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#192838] text-white">
+        <Loader2 size={28} className="animate-spin text-sky-200" />
+      </main>
+    )
+  }
+
+  if (sessionStatus === 'unauthenticated' || !canManage) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#192838] px-4 text-white">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#101d2b] p-7 text-center">
+          <AlertCircle size={30} className="mx-auto mb-3 text-sky-200" />
+          <h1 className="text-xl font-bold">Akses tidak tersedia</h1>
+          <p className="mt-2 text-sm text-white/50">
+            Masuk dengan akun Creator, Admin, atau Founder untuk mengedit series.
+          </p>
+          <Link
+            href="/login"
+            className="mt-5 inline-flex rounded-xl bg-sky-200 px-4 py-3 text-sm font-semibold text-[#102033]"
+          >
+            Masuk
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="min-h-screen bg-[#192838] px-4 pb-28 pt-6 text-white md:pb-12">
+      <div className="mx-auto max-w-3xl">
+        <Link
+          href={`/create/${seriesId}`}
+          className="mb-6 inline-flex items-center gap-2 text-sm text-white/55 transition hover:text-sky-200"
+        >
+          <ArrowLeft size={17} />
+          Kembali ke Pengelolaan Series
+        </Link>
+
+        <section className="rounded-3xl border border-white/10 bg-[#101d2b]/90 p-5 shadow-xl shadow-black/10 sm:p-7">
+          <div className="mb-7 flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-200/15 bg-sky-200/10 text-sky-200">
+              <Pencil size={22} />
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-200/60">
+                ELLARIA CREATOR STUDIO
+              </p>
+              <h1 className="mt-1 text-2xl font-bold">Edit Informasi Series</h1>
+            </div>
+          </div>
+
+          {error && (
+            <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-300/20 bg-red-400/10 p-4 text-sm text-red-100">
+              <AlertCircle size={18} className="mt-0.5 shrink-0" />
+              {error}
+            </div>
+          )}
+
+          {success && (
+            <div className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-300/20 bg-emerald-400/10 p-4 text-sm text-emerald-100">
+              <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+              {success}
+            </div>
+          )}
+
+          <form onSubmit={saveChanges} className="space-y-5">
+            <label className="block text-sm text-white/65">
+              Judul Series *
+              <input
+                required
+                maxLength={160}
+                value={form.title}
+                onChange={(event) => updateField('title', event.target.value)}
+                className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none transition focus:border-sky-200/50"
+              />
+            </label>
+
+            <label className="block text-sm text-white/65">
+              Judul Alternatif
+              <input
+                maxLength={200}
+                value={form.alternativeTitle}
+                onChange={(event) =>
+                  updateField('alternativeTitle', event.target.value)
+                }
+                className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+              />
+            </label>
+
+            <label className="block text-sm text-white/65">
+              Deskripsi
+              <textarea
+                rows={5}
+                maxLength={10000}
+                value={form.description}
+                onChange={(event) =>
+                  updateField('description', event.target.value)
+                }
+                className="mt-2 w-full resize-y rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+              />
+              <span className="mt-1 block text-right text-[11px] text-white/30">
+                {form.description.length}/10000
+              </span>
+            </label>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="block text-sm text-white/65">
+                Penulis
+                <input
+                  maxLength={120}
+                  value={form.author}
+                  onChange={(event) => updateField('author', event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+                />
+              </label>
+
+              <label className="block text-sm text-white/65">
+                Artist
+                <input
+                  maxLength={120}
+                  value={form.artist}
+                  onChange={(event) => updateField('artist', event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="block text-sm text-white/65">
+                Jenis Series
+                <select
+                  value={form.type}
+                  onChange={(event) => updateField('type', event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+                >
+                  <option value="MANHWA">Manhwa</option>
+                  <option value="MANGA">Manga</option>
+                  <option value="MANHUA">Manhua</option>
+                  <option value="NOVEL">Novel</option>
+                  <option value="ONE_SHOT">One Shot</option>
+                </select>
+              </label>
+
+              <label className="block text-sm text-white/65">
+                Status Cerita
+                <select
+                  value={form.status}
+                  onChange={(event) => updateField('status', event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+                >
+                  <option value="ONGOING">Ongoing</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="HIATUS">Hiatus</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="rounded-xl border border-sky-200/10 bg-sky-200/[0.05] p-4 text-xs leading-5 text-white/45">
+              Perubahan ini memperbarui informasi series. Slug/alamat series dan status publikasi tidak diubah dari formulir ini.
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-200 px-5 py-3.5 text-sm font-bold text-[#102033] transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 size={17} className="animate-spin" />
+              ) : (
+                <Save size={17} />
+              )}
+              {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+            </button>
+          </form>
+        </section>
+      </div>
+    </main>
+  )
+}
+    
