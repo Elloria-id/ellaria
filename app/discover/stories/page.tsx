@@ -16,6 +16,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  Users,
+  Clock,
 } from 'lucide-react'
 
 type Story = {
@@ -38,8 +40,19 @@ type Story = {
   _count: { views: number; saves: number }
 }
 
+type StoryViewer = {
+  id: string
+  createdAt: string
+  user: {
+    id: string
+    username: string
+    displayName: string | null
+    avatar: string | null
+  }
+}
+
 export default function StoriesPage() {
-  const { status } = useSession()
+  const { data: session, status } = useSession()
   const router = useRouter()
 
   const [stories, setStories] = useState<Story[]>([])
@@ -49,10 +62,14 @@ export default function StoriesPage() {
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
 
-  const orderedStories = useMemo(
-    () => stories,
-    [stories]
-  )
+  const [showViewers, setShowViewers] = useState(false)
+  const [viewers, setViewers] = useState<StoryViewer[]>([])
+  const [viewersLoading, setViewersLoading] = useState(false)
+  const [viewersError, setViewersError] = useState('')
+  const [viewerTotal, setViewerTotal] = useState(0)
+  const [viewerHasMore, setViewerHasMore] = useState(false)
+
+  const orderedStories = useMemo(() => stories, [stories])
 
   const activeIndex = orderedStories.findIndex(
     story => story.id === activeId
@@ -61,6 +78,10 @@ export default function StoriesPage() {
   const active = activeIndex >= 0
     ? orderedStories[activeIndex]
     : null
+
+  const isOwner = Boolean(
+    active && session?.user?.id === active.user.id
+  )
 
   const groups = useMemo(() => {
     const map = new Map<string, Story[]>()
@@ -144,16 +165,26 @@ export default function StoriesPage() {
     }
   }, [])
 
+  const resetViewers = useCallback(() => {
+    setShowViewers(false)
+    setViewers([])
+    setViewerTotal(0)
+    setViewerHasMore(false)
+    setViewersError('')
+  }, [])
+
   const openStory = useCallback((story: Story) => {
     setActiveId(story.id)
     setNotice('')
+    resetViewers()
     void markViewed(story)
-  }, [markViewed])
+  }, [markViewed, resetViewers])
 
   const closeStory = useCallback(() => {
     setActiveId(null)
     setNotice('')
-  }, [])
+    resetViewers()
+  }, [resetViewers])
 
   const goToStory = useCallback((nextIndex: number) => {
     if (
@@ -165,10 +196,12 @@ export default function StoriesPage() {
     }
 
     const nextStory = orderedStories[nextIndex]
+
     setActiveId(nextStory.id)
     setNotice('')
+    resetViewers()
     void markViewed(nextStory)
-  }, [orderedStories, closeStory, markViewed])
+  }, [orderedStories, closeStory, resetViewers, markViewed])
 
   const nextStory = useCallback(() => {
     if (activeIndex >= 0) {
@@ -197,6 +230,37 @@ export default function StoriesPage() {
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [active, closeStory, nextStory, previousStory])
+
+  const loadViewers = useCallback(async () => {
+    if (!active || !isOwner) return
+
+    setViewersLoading(true)
+    setViewersError('')
+    setShowViewers(true)
+
+    try {
+      const response = await fetch(
+        `/api/stories/${encodeURIComponent(active.id)}/viewers`,
+        { cache: 'no-store' }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Gagal memuat penonton.')
+      }
+
+      setViewers(data.viewers || [])
+      setViewerTotal(data.total || 0)
+      setViewerHasMore(Boolean(data.hasMore))
+    } catch (e) {
+      setViewersError(
+        e instanceof Error ? e.message : 'Terjadi kesalahan.'
+      )
+    } finally {
+      setViewersLoading(false)
+    }
+  }, [active, isOwner])
 
   async function toggleSave() {
     if (!active || saving) return
@@ -241,9 +305,7 @@ export default function StoriesPage() {
       )
 
       setNotice(
-        isSaved
-          ? 'Story disimpan.'
-          : 'Story dihapus dari simpanan.'
+        isSaved ? 'Story disimpan.' : 'Story dihapus dari simpanan.'
       )
     } catch (e) {
       setNotice(
@@ -257,6 +319,15 @@ export default function StoriesPage() {
   }
 
   function formatDate(value: string) {
+    return new Date(value).toLocaleString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
+
+  function formatTime(value: string) {
     return new Date(value).toLocaleString('id-ID', {
       day: 'numeric',
       month: 'short',
@@ -294,12 +365,10 @@ export default function StoriesPage() {
           </Link>
         </header>
 
-        <section className="mb-5 rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/80 p-4 backdrop-blur-xl">
+        <section className="mb-5 rounded-2xl border border-[#A8C9EE]/10 bg-gradient-to-br from-[#29435C]/90 to-[#203247]/90 p-4 shadow-lg shadow-black/10 backdrop-blur-xl">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold">
-                Story terbaru
-              </h2>
+              <h2 className="text-sm font-semibold">Story terbaru</h2>
               <p className="mt-1 text-xs text-white/40">
                 Story akan hilang dari feed setelah 24 jam.
               </p>
@@ -309,14 +378,14 @@ export default function StoriesPage() {
               type="button"
               onClick={() => void loadStories()}
               disabled={loading}
-              className="rounded-lg p-2 text-[#A8C9EE] disabled:opacity-40"
+              className="rounded-xl border border-white/10 bg-white/5 p-2.5 text-[#A8C9EE] transition hover:bg-white/10 disabled:opacity-40"
               aria-label="Muat ulang"
             >
               <RefreshCw size={17} />
             </button>
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-3">
+          <div className="mt-3 flex flex-wrap gap-4">
             <Link
               href="/settings/story-privacy"
               className="text-xs text-[#A8C9EE] hover:text-white"
@@ -345,14 +414,10 @@ export default function StoriesPage() {
           </div>
         ) : groups.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[#A8C9EE]/20 bg-[#22364B]/50 px-5 py-16 text-center">
-            <div className="text-sm font-semibold">
-              Belum ada Story
-            </div>
-
+            <div className="text-sm font-semibold">Belum ada Story</div>
             <p className="mt-2 text-xs text-white/45">
               Jadilah yang pertama membagikan cerita.
             </p>
-
             <Link
               href="/discover/stories/create"
               className="mt-5 inline-flex rounded-xl bg-[#A8C9EE] px-4 py-2.5 text-xs font-semibold text-[#192838]"
@@ -369,7 +434,7 @@ export default function StoriesPage() {
               return (
                 <section
                   key={userId}
-                  className="rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/80 p-3"
+                  className="rounded-2xl border border-[#A8C9EE]/10 bg-gradient-to-br from-[#29435C]/80 to-[#203247]/80 p-3 shadow-lg shadow-black/10 backdrop-blur-xl"
                 >
                   <button
                     type="button"
@@ -378,9 +443,7 @@ export default function StoriesPage() {
                   >
                     <div
                       className={`mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full border-2 p-1 ${
-                        allViewed
-                          ? 'border-white/20'
-                          : 'border-[#A8C9EE]'
+                        allViewed ? 'border-white/20' : 'border-[#A8C9EE]'
                       }`}
                     >
                       {first.user.avatar ? (
@@ -392,8 +455,7 @@ export default function StoriesPage() {
                       ) : (
                         <span className="flex h-full w-full items-center justify-center rounded-full bg-[#304963] text-lg font-semibold">
                           {(first.user.displayName || first.user.username)
-                            .charAt(0)
-                            .toUpperCase()}
+                            .charAt(0).toUpperCase()}
                         </span>
                       )}
                     </div>
@@ -450,14 +512,14 @@ export default function StoriesPage() {
 
       {active && (
         <div
-          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/95 p-2 sm:p-4"
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/95 p-2 backdrop-blur-sm sm:p-4"
           onClick={closeStory}
         >
           <section
-            className="relative flex h-[min(94dvh,850px)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#172535] shadow-2xl shadow-black/40"
+            className="relative flex h-[min(94dvh,850px)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#A8C9EE]/15 bg-[#172535] shadow-2xl shadow-black/50"
             onClick={event => event.stopPropagation()}
           >
-            <div className="absolute left-0 right-0 top-0 z-20 p-3">
+            <div className="absolute left-0 right-0 top-0 z-20 bg-gradient-to-b from-black/75 to-transparent p-3">
               <div className="mb-3 flex gap-1">
                 {orderedStories.map((story, index) => (
                   <div
@@ -466,9 +528,7 @@ export default function StoriesPage() {
                   >
                     <div
                       className={`h-full rounded-full transition-all ${
-                        index <= activeIndex
-                          ? 'w-full bg-white'
-                          : 'w-0'
+                        index <= activeIndex ? 'w-full bg-white' : 'w-0'
                       }`}
                     />
                   </div>
@@ -486,8 +546,7 @@ export default function StoriesPage() {
                   ) : (
                     <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#304963] text-sm font-semibold">
                       {(active.user.displayName || active.user.username)
-                        .charAt(0)
-                        .toUpperCase()}
+                        .charAt(0).toUpperCase()}
                     </div>
                   )}
 
@@ -564,29 +623,129 @@ export default function StoriesPage() {
                 {active._count.views} tayangan
               </span>
 
-              {active.allowSave && (
-                <button
-                  type="button"
-                  onClick={() => void toggleSave()}
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-[#C5DDF0] transition hover:bg-white/5 disabled:opacity-40"
-                >
-                  {saving ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : active.isSaved ? (
-                    <Check size={14} />
-                  ) : (
-                    <Bookmark size={14} />
-                  )}
+              <div className="flex items-center gap-2">
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => void loadViewers()}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#A8C9EE]/20 bg-[#A8C9EE]/10 px-3 py-2 text-xs text-[#C5DDF0] transition hover:bg-[#A8C9EE]/20"
+                  >
+                    <Users size={14} />
+                    Penonton
+                  </button>
+                )}
 
-                  {active.isSaved ? 'Tersimpan' : 'Simpan'}
-                </button>
-              )}
+                {active.allowSave && !isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleSave()}
+                    disabled={saving}
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-[#C5DDF0] transition hover:bg-white/5 disabled:opacity-40"
+                  >
+                    {saving ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : active.isSaved ? (
+                      <Check size={14} />
+                    ) : (
+                      <Bookmark size={14} />
+                    )}
+                    {active.isSaved ? 'Tersimpan' : 'Simpan'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {notice && (
               <div className="border-t border-white/10 bg-[#22364B] px-4 py-2 text-center text-xs text-[#C5DDF0]">
                 {notice}
+              </div>
+            )}
+
+            {showViewers && isOwner && (
+              <div className="max-h-[42%] min-h-0 border-t border-[#A8C9EE]/15 bg-gradient-to-b from-[#20364B] to-[#172535]">
+                <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+                  <div>
+                    <h3 className="text-sm font-semibold">Penonton Story</h3>
+                    <p className="mt-0.5 text-[10px] text-white/45">
+                      {viewerTotal} akun telah melihat
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={resetViewers}
+                    aria-label="Tutup daftar penonton"
+                    className="rounded-lg p-2 text-white/60 hover:bg-white/10 hover:text-white"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <div className="max-h-48 overflow-y-auto px-4 py-2">
+                  {viewersLoading ? (
+                    <div className="flex justify-center py-6 text-[#A8C9EE]">
+                      <Loader2 size={19} className="animate-spin" />
+                    </div>
+                  ) : viewersError ? (
+                    <div className="py-5 text-center text-xs text-red-200">
+                      {viewersError}
+                      <button
+                        type="button"
+                        onClick={() => void loadViewers()}
+                        className="ml-2 text-[#A8C9EE] underline"
+                      >
+                        Coba lagi
+                      </button>
+                    </div>
+                  ) : viewers.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-white/45">
+                      Belum ada yang melihat Story ini.
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {viewers.map(viewer => (
+                        <Link
+                          key={viewer.id}
+                          href={`/profile/${encodeURIComponent(viewer.user.username)}`}
+                          className="flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-white/5"
+                        >
+                          {viewer.user.avatar ? (
+                            <img
+                              src={viewer.user.avatar}
+                              alt=""
+                              className="h-9 w-9 rounded-full border border-white/10 object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#304963] text-xs font-semibold">
+                              {(viewer.user.displayName || viewer.user.username)
+                                .charAt(0).toUpperCase()}
+                            </div>
+                          )}
+
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-white">
+                              {viewer.user.displayName || viewer.user.username}
+                            </p>
+                            <p className="truncate text-[10px] text-white/40">
+                              @{viewer.user.username}
+                            </p>
+                          </div>
+
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-white/40">
+                            <Clock size={11} />
+                            {formatTime(viewer.createdAt)}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+
+                  {viewerHasMore && (
+                    <p className="py-2 text-center text-[10px] text-white/35">
+                      Menampilkan 100 penonton terbaru.
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 
