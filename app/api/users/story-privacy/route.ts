@@ -1,0 +1,113 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { z } from 'zod'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+export const dynamic = 'force-dynamic'
+
+const updateSchema = z.object({
+  storyId: z.string().min(1),
+  visibility: z.enum(['PUBLIC', 'FOLLOWERS', 'PRIVATE']),
+})
+
+export async function GET() {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu.' },
+        { status: 401 }
+      )
+    }
+
+    const stories = await prisma.story.findMany({
+      where: {
+        userId: session.user.id,
+        isArchived: false,
+        expiresAt: { gt: new Date() },
+      },
+      select: {
+        id: true,
+        mediaUrl: true,
+        mediaType: true,
+        caption: true,
+        visibility: true,
+        createdAt: true,
+        expiresAt: true,
+        _count: {
+          select: { views: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 60,
+    })
+
+    return NextResponse.json({
+      success: true,
+      stories,
+    })
+  } catch (error) {
+    console.error('GET STORY PRIVACY ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal mengambil pengaturan privasi Story.' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu.' },
+        { status: 401 }
+      )
+    }
+
+    const body = updateSchema.parse(await req.json())
+
+    const result = await prisma.story.updateMany({
+      where: {
+        id: body.storyId,
+        userId: session.user.id,
+        isArchived: false,
+        expiresAt: { gt: new Date() },
+      },
+      data: {
+        visibility: body.visibility,
+      },
+    })
+
+    if (result.count === 0) {
+      return NextResponse.json(
+        { success: false, message: 'Story tidak ditemukan atau sudah kedaluwarsa.' },
+        { status: 404 }
+      )
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: 'Privasi Story berhasil diperbarui.',
+      visibility: body.visibility,
+    })
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json(
+        { success: false, message: 'Data privasi tidak valid.' },
+        { status: 400 }
+      )
+    }
+
+    console.error('UPDATE STORY PRIVACY ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal memperbarui privasi Story.' },
+      { status: 500 }
+    )
+  }
+}
+    
