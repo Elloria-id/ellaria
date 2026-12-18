@@ -74,7 +74,7 @@ export async function GET(req: Request, { params }: Params) {
       100
     )
 
-    const messages = await prisma.chatMessage.findMany({
+    const latestMessages = await prisma.chatMessage.findMany({
       where: { communityId: params.id },
       include: {
         user: { select: messageUserSelect },
@@ -90,9 +90,11 @@ export async function GET(req: Request, { params }: Params) {
           },
         },
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: limit,
     })
+
+    const messages = latestMessages.reverse()
 
     return NextResponse.json({ success: true, messages })
   } catch (error) {
@@ -229,3 +231,4 @@ export async function POST(req: Request, { params }: Params) {
     )
   }
 }
+    
