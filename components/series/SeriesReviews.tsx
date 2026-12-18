@@ -3,6 +3,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { useSession } from 'next-auth/react'
+import SeriesReviewReactions from './SeriesReviewReactions'
 import {
   AlertTriangle,
   CornerDownRight,
@@ -662,6 +663,8 @@ export default function SeriesReviews({ seriesId }: Props) {
                         </button>
                       )}
                     </div>
+
+                    <SeriesReviewReactions commentId={review.id} />
 
                     {replyingTo === review.id && (
                       <form
