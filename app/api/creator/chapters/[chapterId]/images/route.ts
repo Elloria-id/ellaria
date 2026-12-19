@@ -216,14 +216,6 @@ export async function POST(
     }
 
     const data = validated.data
-    const expectedPrefix = `chapters/${session.user.id}-`
-
-    if (!data.storageKey.startsWith(expectedPrefix)) {
-      return NextResponse.json(
-        { success: false, message: 'Storage key tidak valid.' },
-        { status: 400 }
-      )
-    }
 
     const existing = await prisma.chapterImage.findUnique({
       where: {
@@ -237,6 +229,21 @@ export async function POST(
         storageKey: true,
       },
     })
+
+    const scopedPrefix =
+      `chapters/${session.user.id}/${params.chapterId}/`
+    const legacyPrefix = `chapters/${session.user.id}-`
+    const isNewScopedKey = data.storageKey.startsWith(scopedPrefix)
+    const isExistingLegacyKey =
+      data.storageKey.startsWith(legacyPrefix) &&
+      existing?.storageKey === data.storageKey
+
+    if (!isNewScopedKey && !isExistingLegacyKey) {
+      return NextResponse.json(
+        { success: false, message: 'Storage key tidak valid untuk chapter ini.' },
+        { status: 400 }
+      )
+    }
 
     const duplicate = await prisma.chapterImage.findFirst({
       where: {
@@ -298,6 +305,21 @@ export async function POST(
       data: image,
     })
   } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'P2002'
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'File ini sudah terhubung ke halaman lain.',
+        },
+        { status: 409 }
+      )
+    }
+
     console.error('CHAPTER_IMAGES_POST_ERROR:', error)
 
     return NextResponse.json(
