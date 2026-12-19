@@ -13,6 +13,9 @@ import {
   Type,
   Pencil,
   AlertCircle,
+  Languages,
+  UserRound,
+  Send,
 } from 'lucide-react'
 
 type Props = {
@@ -21,6 +24,17 @@ type Props = {
   chapterNumber: number
   title?: string | null
   isPublished: boolean
+}
+
+type Translator = {
+  id: string
+  username: string
+  displayName: string | null
+  avatar: string | null
+  translatorProfile: {
+    displayName: string | null
+    languages: string[]
+  } | null
 }
 
 export default function NovelChapterEditor({
@@ -37,6 +51,15 @@ export default function NovelChapterEditor({
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [savedContent, setSavedContent] = useState('')
+
+  const [translators, setTranslators] = useState<Translator[]>([])
+  const [loadingTranslators, setLoadingTranslators] = useState(false)
+  const [translatorId, setTranslatorId] = useState('')
+  const [sourceLanguage, setSourceLanguage] = useState('Indonesian')
+  const [targetLanguage, setTargetLanguage] = useState('English')
+  const [assigning, setAssigning] = useState(false)
+  const [assignmentMessage, setAssignmentMessage] = useState('')
+  const [assignmentError, setAssignmentError] = useState('')
 
   const wordCount = useMemo(() => {
     const trimmed = content.trim()
@@ -65,9 +88,7 @@ export default function NovelChapterEditor({
         const result = await response.json()
 
         if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || 'Gagal memuat isi Novel.'
-          )
+          throw new Error(result.message || 'Gagal memuat isi Novel.')
         }
 
         const saved = String(result.data?.content ?? '')
@@ -77,9 +98,7 @@ export default function NovelChapterEditor({
         if (
           cause instanceof Error &&
           cause.name === 'AbortError'
-        ) {
-          return
-        }
+        ) return
 
         setError(
           cause instanceof Error
@@ -87,9 +106,7 @@ export default function NovelChapterEditor({
             : 'Gagal memuat isi Novel.'
         )
       } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
+        if (!controller.signal.aborted) setLoading(false)
       }
     }
 
@@ -97,6 +114,33 @@ export default function NovelChapterEditor({
 
     return () => controller.abort()
   }, [chapterId])
+
+  async function loadTranslators() {
+    setLoadingTranslators(true)
+    setAssignmentError('')
+
+    try {
+      const response = await fetch('/api/creator/translators', {
+        cache: 'no-store',
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Gagal memuat Translator.')
+      }
+
+      setTranslators(result.data ?? [])
+    } catch (cause) {
+      setAssignmentError(
+        cause instanceof Error
+          ? cause.message
+          : 'Gagal memuat Translator.'
+      )
+    } finally {
+      setLoadingTranslators(false)
+    }
+  }
 
   async function saveContent() {
     if (saving || !isDirty) return
@@ -110,9 +154,7 @@ export default function NovelChapterEditor({
         `/api/creator/chapters/${encodeURIComponent(chapterId)}/content`,
         {
           method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ content }),
         }
       )
@@ -120,9 +162,7 @@ export default function NovelChapterEditor({
       const result = await response.json()
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || 'Gagal menyimpan isi Novel.'
-        )
+        throw new Error(result.message || 'Gagal menyimpan isi Novel.')
       }
 
       setSavedContent(content)
@@ -138,47 +178,91 @@ export default function NovelChapterEditor({
     }
   }
 
+  async function assignTranslator() {
+    if (!savedContent.trim() || isDirty) {
+      setAssignmentError(
+        'Simpan naskah terlebih dahulu sebelum memberikan tugas.'
+      )
+      return
+    }
+
+    if (!translatorId) {
+      setAssignmentError('Pilih Translator terlebih dahulu.')
+      return
+    }
+
+    setAssigning(true)
+    setAssignmentError('')
+    setAssignmentMessage('')
+
+    try {
+      const response = await fetch(
+        `/api/creator/chapters/${encodeURIComponent(chapterId)}/translations`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            translatorId,
+            sourceLanguage,
+            targetLanguage,
+          }),
+        }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Gagal memberikan tugas.')
+      }
+
+      setAssignmentMessage(result.message)
+    } catch (cause) {
+      setAssignmentError(
+        cause instanceof Error
+          ? cause.message
+          : 'Gagal memberikan tugas.'
+      )
+    } finally {
+      setAssigning(false)
+    }
+  }
+
   if (loading) {
     return (
-      <main className="flex min-h-[70vh] items-center justify-center bg-[#101d2b] text-white">
-        <Loader2
-          size={26}
-          className="animate-spin text-sky-200"
-        />
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#172838] text-white">
+        <Loader2 size={26} className="animate-spin text-sky-200" />
       </main>
     )
   }
 
   return (
-    <main className="min-h-screen bg-[#101d2b] px-3 pb-28 pt-5 text-white sm:px-5 md:pb-12">
+    <main className="min-h-screen bg-[#172838] px-3 pb-28 pt-5 text-white sm:px-5 md:pb-12">
       <div className="mx-auto max-w-5xl">
         <Link
           href={`/create/${seriesId}`}
-          className="mb-5 inline-flex items-center gap-2 text-sm text-white/55 transition hover:text-sky-200"
+          className="mb-5 inline-flex items-center gap-2 text-sm text-white/55 transition hover:text-sky-100"
         >
           <ArrowLeft size={17} />
           Kembali ke Series
         </Link>
 
-        <header className="mb-6 overflow-hidden rounded-3xl border border-sky-100/10 bg-[#192838] p-5 sm:p-7">
+        <header className="mb-6 overflow-hidden rounded-3xl border border-sky-100/10 bg-gradient-to-br from-[#2a465e]/90 via-[#20384d]/95 to-[#142638] p-5 shadow-xl sm:p-7">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/20 bg-sky-200/10 px-3 py-1 text-xs font-medium text-sky-100">
               <BookOpen size={13} />
               Novel Studio
             </span>
 
-            <span
-              className={`rounded-full px-3 py-1 text-xs ${
-                isPublished
-                  ? 'bg-emerald-300/10 text-emerald-200'
-                  : 'bg-amber-300/10 text-amber-200'
-              }`}
-            >
+            <span className={`rounded-full px-3 py-1 text-xs ${
+              isPublished
+                ? 'bg-emerald-300/10 text-emerald-200'
+                : 'bg-amber-300/10 text-amber-200'
+            }`}>
               {isPublished ? 'Published' : 'Draft'}
             </span>
           </div>
 
-          <h1 className="mt-4 text-2xl font-bold sm:text-3xl">
+          <h1 className="mt-4 text-2xl font-semibold sm:text-3xl">
             Chapter {chapterNumber}
           </h1>
 
@@ -186,34 +270,32 @@ export default function NovelChapterEditor({
             {title || 'Tanpa judul'}
           </p>
 
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-white/45">
-            Tulis isi cerita di sini. Perubahan hanya tersimpan
-            setelah kamu menekan tombol Simpan.
+          <p className="mt-4 max-w-2xl text-sm leading-6 text-white/55">
+            Kelola naskah Novel dan berikan pekerjaan penerjemahan kepada
+            Translator tanpa mengubah naskah asli.
           </p>
         </header>
 
         {error && (
-          <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-300/20 bg-red-300/[0.07] p-3 text-sm text-red-100">
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200/15 bg-red-300/[0.07] p-3 text-sm text-red-100">
             <AlertCircle size={17} className="mt-0.5 shrink-0" />
-            <span>{error}</span>
+            {error}
           </div>
         )}
 
         {success && (
-          <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.07] p-3 text-sm text-emerald-100">
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200/15 bg-emerald-300/[0.07] p-3 text-sm text-emerald-100">
             <CheckCircle2 size={17} className="mt-0.5 shrink-0" />
-            <span>{success}</span>
+            {success}
           </div>
         )}
 
-        <section className="overflow-hidden rounded-3xl border border-sky-100/10 bg-[#192838]/90 shadow-xl shadow-black/10">
+        <section className="overflow-hidden rounded-3xl border border-sky-100/10 bg-[#20384d]/70 shadow-xl backdrop-blur-xl">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3 sm:px-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-white/80">
-              {preview ? (
-                <Eye size={17} className="text-sky-200" />
-              ) : (
-                <Pencil size={17} className="text-sky-200" />
-              )}
+              {preview
+                ? <Eye size={17} className="text-sky-100" />
+                : <Pencil size={17} className="text-sky-100" />}
               {preview ? 'Pratinjau cerita' : 'Editor cerita'}
             </div>
 
@@ -222,11 +304,7 @@ export default function NovelChapterEditor({
               onClick={() => setPreview((value) => !value)}
               className="inline-flex items-center gap-2 rounded-lg border border-sky-100/15 bg-sky-100/[0.06] px-3 py-2 text-xs font-medium text-sky-100 transition hover:bg-sky-100/[0.12]"
             >
-              {preview ? (
-                <Pencil size={14} />
-              ) : (
-                <Eye size={14} />
-              )}
+              {preview ? <Pencil size={14} /> : <Eye size={14} />}
               {preview ? 'Kembali Edit' : 'Pratinjau'}
             </button>
           </div>
@@ -234,11 +312,11 @@ export default function NovelChapterEditor({
           {preview ? (
             <article className="min-h-[420px] px-5 py-8 sm:px-10 sm:py-10">
               <div className="mx-auto max-w-2xl">
-                <p className="mb-6 text-center text-xs font-semibold uppercase tracking-[0.2em] text-sky-200/50">
+                <p className="mb-6 text-center text-xs font-semibold uppercase tracking-[0.2em] text-sky-100/50">
                   ELLARIA
                 </p>
 
-                <h2 className="mb-8 text-center font-serif text-2xl font-semibold text-white">
+                <h2 className="mb-8 text-center font-serif text-2xl font-semibold">
                   {title || `Chapter ${chapterNumber}`}
                 </h2>
 
@@ -260,12 +338,12 @@ export default function NovelChapterEditor({
             </article>
           ) : (
             <div className="p-3 sm:p-5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-[#101d2b]/70 px-3 py-2">
-                <span className="inline-flex items-center gap-2 text-xs text-white/45">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-[#142638]/70 px-3 py-2">
+                <span className="inline-flex items-center gap-2 text-xs text-white/50">
                   <Type size={15} />
                   Editor teks
                 </span>
-                <span className="text-[11px] tabular-nums text-white/40">
+                <span className="text-xs text-white/45">
                   {wordCount.toLocaleString('id-ID')} kata
                 </span>
               </div>
@@ -279,7 +357,7 @@ export default function NovelChapterEditor({
                 maxLength={300000}
                 spellCheck
                 placeholder="Mulai tulis cerita Novel di sini..."
-                className="min-h-[420px] w-full resize-y rounded-2xl border border-sky-100/10 bg-[#101d2b] px-4 py-5 font-serif text-base leading-8 text-white/90 outline-none transition placeholder:font-sans placeholder:text-sm placeholder:text-white/25 focus:border-sky-200/35 sm:min-h-[560px] sm:px-6"
+                className="min-h-[420px] w-full resize-y rounded-2xl border border-sky-100/10 bg-[#142638] px-4 py-5 font-serif text-base leading-8 text-white/90 outline-none transition placeholder:font-sans placeholder:text-sm placeholder:text-white/25 focus:border-sky-100/30 sm:min-h-[560px] sm:px-6"
               />
             </div>
           )}
@@ -290,14 +368,8 @@ export default function NovelChapterEditor({
                 <FileText size={13} />
                 {wordCount.toLocaleString('id-ID')} kata
               </span>
-              <span>
-                {characterCount.toLocaleString('id-ID')} karakter
-              </span>
-              <span
-                className={
-                  isDirty ? 'text-amber-200/80' : 'text-emerald-200/70'
-                }
-              >
+              <span>{characterCount.toLocaleString('id-ID')} karakter</span>
+              <span className={isDirty ? 'text-amber-100' : 'text-emerald-100/70'}>
                 {isDirty ? 'Belum disimpan' : 'Tersimpan'}
               </span>
             </div>
@@ -306,21 +378,156 @@ export default function NovelChapterEditor({
               type="button"
               onClick={saveContent}
               disabled={saving || !isDirty}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-200 px-5 py-3 text-sm font-bold text-[#101d2b] transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-100 px-5 py-3 text-sm font-semibold text-[#142638] transition hover:bg-white disabled:opacity-40"
             >
-              {saving ? (
-                <Loader2 size={17} className="animate-spin" />
-              ) : (
-                <Save size={17} />
-              )}
+              {saving
+                ? <Loader2 size={17} className="animate-spin" />
+                : <Save size={17} />}
               {saving ? 'Menyimpan...' : 'Simpan Novel'}
             </button>
           </div>
         </section>
 
+        <section className="mt-6 overflow-hidden rounded-3xl border border-sky-100/10 bg-gradient-to-br from-[#20394e]/85 to-[#142638]/90 shadow-xl backdrop-blur-xl">
+          <div className="border-b border-white/[0.08] px-5 py-5">
+            <div className="flex items-center gap-2">
+              <Languages size={19} className="text-sky-100" />
+              <h2 className="font-semibold">Penugasan Translator</h2>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-white/45">
+              Berikan salinan naskah tersimpan kepada Translator. Naskah
+              asli Creator tidak akan ditimpa.
+            </p>
+          </div>
+
+          <div className="grid gap-4 p-5 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-2 block text-xs font-medium text-white/55">
+                Pilih Translator
+              </label>
+
+              <select
+                value={translatorId}
+                onChange={(event) => setTranslatorId(event.target.value)}
+                onFocus={() => {
+                  if (translators.length === 0 && !loadingTranslators) {
+                    void loadTranslators()
+                  }
+                }}
+                className="h-12 w-full rounded-xl border border-white/10 bg-[#142638] px-3 text-sm text-white outline-none focus:border-sky-100/30"
+              >
+                <option value="">
+                  {loadingTranslators
+                    ? 'Memuat Translator...'
+                    : 'Pilih akun Translator'}
+                </option>
+
+                {translators.map((translator) => (
+                  <option key={translator.id} value={translator.id}>
+                    {translator.translatorProfile?.displayName ||
+                      translator.displayName ||
+                      translator.username}
+                    {' · @'}
+                    {translator.username}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => void loadTranslators()}
+                disabled={loadingTranslators}
+                className="mt-2 text-xs text-sky-100/65 transition hover:text-sky-100 disabled:opacity-40"
+              >
+                {loadingTranslators ? 'Memuat...' : 'Muat ulang daftar Translator'}
+              </button>
+
+              {translators.length === 0 && !loadingTranslators && (
+                <p className="mt-2 text-xs text-white/35">
+                  Daftar akan dimuat ketika kamu membuka pilihan Translator.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-2 block text-xs font-medium text-white/55">
+                Bahasa sumber
+              </label>
+              <select
+                value={sourceLanguage}
+                onChange={(event) => setSourceLanguage(event.target.value)}
+                className="h-12 w-full rounded-xl border border-white/10 bg-[#142638] px-3 text-sm text-white outline-none focus:border-sky-100/30"
+              >
+                <option>Indonesian</option>
+                <option>English</option>
+                <option>Japanese</option>
+                <option>Korean</option>
+                <option>Chinese</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-2 block text-xs font-medium text-white/55">
+                Bahasa target
+              </label>
+              <select
+                value={targetLanguage}
+                onChange={(event) => setTargetLanguage(event.target.value)}
+                className="h-12 w-full rounded-xl border border-white/10 bg-[#142638] px-3 text-sm text-white outline-none focus:border-sky-100/30"
+              >
+                <option>English</option>
+                <option>Indonesian</option>
+                <option>Japanese</option>
+                <option>Korean</option>
+                <option>Chinese</option>
+              </select>
+            </div>
+
+            {assignmentError && (
+              <div className="flex items-start gap-2 rounded-xl border border-red-200/15 bg-red-300/[0.07] p-3 text-xs text-red-100 sm:col-span-2">
+                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                {assignmentError}
+              </div>
+            )}
+
+            {assignmentMessage && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200/15 bg-emerald-300/[0.07] p-3 text-xs text-emerald-100 sm:col-span-2">
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+                {assignmentMessage}
+              </div>
+            )}
+
+            <div className="sm:col-span-2">
+              <button
+                type="button"
+                onClick={assignTranslator}
+                disabled={
+                  assigning ||
+                  !translatorId ||
+                  !savedContent.trim() ||
+                  isDirty
+                }
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-sky-100/20 bg-sky-100/15 px-5 py-3 text-sm font-semibold text-sky-50 transition hover:bg-sky-100/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {assigning
+                  ? <Loader2 size={17} className="animate-spin" />
+                  : <Send size={17} />}
+                {assigning ? 'Memberikan tugas...' : 'Berikan tugas terjemahan'}
+              </button>
+
+              <p className="mt-3 text-center text-[11px] leading-5 text-white/35">
+                {isDirty
+                  ? 'Simpan perubahan naskah sebelum memberikan tugas.'
+                  : !savedContent.trim()
+                    ? 'Isi naskah Novel terlebih dahulu.'
+                    : 'Translator akan menerima salinan naskah yang terakhir disimpan.'}
+              </p>
+            </div>
+          </div>
+        </section>
+
         <p className="mt-4 text-center text-[11px] leading-5 text-white/30">
-          Simpan secara berkala agar perubahan tulisan tidak hilang.
-          Batas isi chapter adalah 300.000 karakter.
+          Naskah asli dan hasil terjemahan disimpan secara terpisah.
         </p>
       </div>
     </main>
