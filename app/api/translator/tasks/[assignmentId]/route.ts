@@ -1,3 +1,4 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { z } from 'zod'
@@ -19,10 +20,7 @@ const updateSchema = z.object({
   submit: z.boolean().optional().default(false),
 })
 
-async function getAssignment(
-  assignmentId: string,
-  userId: string
-) {
+async function getAssignment(assignmentId: string, userId: string) {
   return prisma.translationAssignment.findFirst({
     where: {
       id: assignmentId,
@@ -53,10 +51,7 @@ async function getAssignment(
   })
 }
 
-export async function GET(
-  _request: Request,
-  { params }: Context
-) {
+export async function GET(_request: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
 
@@ -93,10 +88,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
-  request: Request,
-  { params }: Context
-) {
+export async function PUT(request: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
 
@@ -119,9 +111,27 @@ export async function PUT(
       )
     }
 
-    const parsed = updateSchema.safeParse(
-      await request.json()
-    )
+    if (assignment.status === 'APPROVED') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Terjemahan sudah disetujui dan tidak dapat diedit.',
+        },
+        { status: 409 }
+      )
+    }
+
+    if (assignment.status === 'SUBMITTED') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Terjemahan sedang diperiksa Creator. Tunggu hasil pemeriksaan.',
+        },
+        { status: 409 }
+      )
+    }
+
+    const parsed = updateSchema.safeParse(await request.json())
 
     if (!parsed.success) {
       return NextResponse.json(
@@ -138,37 +148,62 @@ export async function PUT(
     const content = parsed.data.translatedContent
     const isSubmitted = parsed.data.submit
 
-    const updated =
-      await prisma.translationAssignment.update({
-        where: {
-          id: assignment.id,
+    if (isSubmitted && !content.trim()) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Isi terjemahan sebelum mengirim tugas.',
         },
-        data: {
-          translatedContent: content,
-          status: isSubmitted
-            ? 'SUBMITTED'
-            : content.trim()
-              ? 'IN_PROGRESS'
-              : 'ASSIGNED',
-          submittedAt: isSubmitted
-            ? new Date()
-            : null,
+        { status: 400 }
+      )
+    }
+
+    const updated = await prisma.translationAssignment.updateMany({
+      where: {
+        id: assignment.id,
+        translatorId: session.user.id,
+        status: {
+          in: ['ASSIGNED', 'IN_PROGRESS', 'REVISION_REQUESTED'],
         },
-        select: {
-          id: true,
-          status: true,
-          translatedContent: true,
-          updatedAt: true,
-          submittedAt: true,
+      },
+      data: {
+        translatedContent: content,
+        status: isSubmitted
+          ? 'SUBMITTED'
+          : content.trim()
+            ? 'IN_PROGRESS'
+            : 'ASSIGNED',
+        submittedAt: isSubmitted ? new Date() : null,
+      },
+    })
+
+    if (updated.count === 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Status tugas berubah. Muat ulang sebelum melanjutkan.',
         },
-      })
+        { status: 409 }
+      )
+    }
+
+    const result = await prisma.translationAssignment.findUnique({
+      where: { id: assignment.id },
+      select: {
+        id: true,
+        status: true,
+        translatedContent: true,
+        updatedAt: true,
+        submittedAt: true,
+      },
+    })
 
     return NextResponse.json({
       success: true,
       message: isSubmitted
         ? 'Terjemahan berhasil dikirim.'
         : 'Draft terjemahan berhasil disimpan.',
-      data: updated,
+      data: result,
     })
   } catch (error) {
     console.error('TRANSLATION_TASK_UPDATE_ERROR:', error)
