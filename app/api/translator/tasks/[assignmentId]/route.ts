@@ -19,6 +19,25 @@ const updateSchema = z.object({
   submit: z.boolean().optional().default(false),
 })
 
+async function hasTranslatorAccess(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      role: true,
+      isBanned: true,
+      userRoles: {
+        select: { role: true },
+      },
+    },
+  })
+
+  if (!user || user.isBanned) return false
+
+  return [user.role, ...user.userRoles.map((item) => item.role)].includes(
+    'TRANSLATOR'
+  )
+}
+
 async function getAssignment(assignmentId: string, userId: string) {
   return prisma.translationAssignment.findFirst({
     where: {
@@ -59,6 +78,16 @@ export async function GET(_request: Request, { params }: Context) {
       return NextResponse.json(
         { success: false, message: 'Silakan login.' },
         { status: 401 }
+      )
+    }
+
+    if (!(await hasTranslatorAccess(session.user.id))) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Akses Translator diperlukan atau akun tidak tersedia.',
+        },
+        { status: 403 }
       )
     }
 
