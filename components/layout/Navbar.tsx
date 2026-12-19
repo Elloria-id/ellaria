@@ -123,6 +123,12 @@ export function Navbar() {
     setProfileOpen(false)
   }
 
+  const isConversationRoom =
+    (pathname.startsWith('/chat/') && pathname !== '/chat/') ||
+    pathname === '/community/chat'
+
+  if (isConversationRoom) return null
+
   const glassButton =
     'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-100/15 bg-sky-100/[0.05] text-white/75 transition hover:bg-sky-100/[0.12] hover:text-white'
 
