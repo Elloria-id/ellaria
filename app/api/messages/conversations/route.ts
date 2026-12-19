@@ -31,6 +31,13 @@ export async function GET(req: Request) {
       )
     }
 
+    if (session.user.isBanned) {
+      return jsonResponse(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        403
+      )
+    }
+
     const userId = session.user.id
     const { searchParams } = new URL(req.url)
 

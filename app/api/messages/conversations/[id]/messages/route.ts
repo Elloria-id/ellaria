@@ -86,6 +86,13 @@ export async function GET(req: Request, { params }: Context) {
       )
     }
 
+    if (session.user.isBanned) {
+      return jsonResponse(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        403
+      )
+    }
+
     const conversationId = params.id
     const userId = session.user.id
 
@@ -207,6 +214,13 @@ export async function POST(req: Request, { params }: Context) {
       return jsonResponse(
         { success: false, message: 'Silakan login terlebih dahulu' },
         401
+      )
+    }
+
+    if (session.user.isBanned) {
+      return jsonResponse(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        403
       )
     }
 
