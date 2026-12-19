@@ -22,6 +22,13 @@ export async function POST(_req: Request, { params }: Context) {
       )
     }
 
+    if (session.user.isBanned) {
+      return NextResponse.json(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        { status: 403 }
+      )
+    }
+
     const currentUserId = session.user.id
     const targetUserId = params.userId
 
