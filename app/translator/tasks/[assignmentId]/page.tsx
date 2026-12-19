@@ -19,6 +19,7 @@ import {
   RotateCcw,
   LockKeyhole,
   RefreshCw,
+  MessageSquareText,
 } from 'lucide-react'
 
 type Assignment = {
@@ -28,6 +29,7 @@ type Assignment = {
   sourceSnapshot: string
   translatedContent: string
   status: string
+  reviewNote: string | null
   submittedAt?: string | null
   chapter: {
     id: string
@@ -97,20 +99,15 @@ export default function TranslationEditorPage() {
     setError('')
     setMessage('')
 
-    if (submit) {
-      setSubmitting(true)
-    } else {
-      setSaving(true)
-    }
+    if (submit) setSubmitting(true)
+    else setSaving(true)
 
     try {
       const response = await fetch(
         `/api/translator/tasks/${encodeURIComponent(assignmentId)}`,
         {
           method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             translatedContent: content,
             submit,
@@ -131,6 +128,7 @@ export default function TranslationEditorPage() {
               translatedContent: content,
               status: result.data.status,
               submittedAt: result.data.submittedAt ?? null,
+              reviewNote: result.data.reviewNote ?? current.reviewNote,
             }
           : current
       )
@@ -151,7 +149,9 @@ export default function TranslationEditorPage() {
       <main className="flex min-h-screen items-center justify-center bg-[#142638] text-white">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="animate-spin text-sky-100" size={28} />
-          <p className="text-xs text-white/40">Memuat ruang penerjemahan...</p>
+          <p className="text-xs text-white/40">
+            Memuat ruang penerjemahan...
+          </p>
         </div>
       </main>
     )
@@ -278,23 +278,34 @@ export default function TranslationEditorPage() {
         </header>
 
         {isRevisionRequested && (
-          <div className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-200/20 bg-amber-200/[0.07] p-4 text-amber-50">
-            <RotateCcw size={19} className="mt-0.5 shrink-0 text-amber-100" />
-            <div>
-              <p className="text-sm font-semibold">Creator meminta revisi</p>
-              <p className="mt-1 text-xs leading-6 text-amber-50/65">
-                Periksa kembali hasil terjemahan, lakukan perbaikan,
-                lalu kirim ulang agar dapat diperiksa kembali.
-              </p>
+          <section className="mt-4 rounded-2xl border border-amber-200/20 bg-amber-200/[0.07] p-4 sm:p-5">
+            <div className="flex items-start gap-3">
+              <MessageSquareText
+                size={20}
+                className="mt-0.5 shrink-0 text-amber-100"
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-amber-50">
+                  Catatan revisi dari Creator
+                </p>
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-amber-50/80">
+                  {task.reviewNote || 'Creator belum memberikan catatan.'}
+                </p>
+                <p className="mt-3 text-xs text-amber-50/45">
+                  Perbaiki terjemahan sesuai arahan, simpan draft, lalu kirim ulang.
+                </p>
+              </div>
             </div>
-          </div>
+          </section>
         )}
 
         {isSubmitted && (
           <div className="mt-4 flex items-start gap-3 rounded-2xl border border-sky-200/20 bg-sky-200/[0.07] p-4 text-sky-50">
             <Clock3 size={19} className="mt-0.5 shrink-0 text-sky-100" />
             <div>
-              <p className="text-sm font-semibold">Terjemahan sedang diperiksa</p>
+              <p className="text-sm font-semibold">
+                Terjemahan sedang diperiksa
+              </p>
               <p className="mt-1 text-xs leading-6 text-sky-50/65">
                 Hasil sudah dikirim kepada Creator. Editor dikunci sementara
                 sampai Creator menyetujui atau meminta revisi.
@@ -307,7 +318,9 @@ export default function TranslationEditorPage() {
           <div className="mt-4 flex items-start gap-3 rounded-2xl border border-emerald-200/20 bg-emerald-200/[0.07] p-4 text-emerald-50">
             <LockKeyhole size={19} className="mt-0.5 shrink-0 text-emerald-100" />
             <div>
-              <p className="text-sm font-semibold">Terjemahan disetujui dan terkunci</p>
+              <p className="text-sm font-semibold">
+                Terjemahan disetujui dan terkunci
+              </p>
               <p className="mt-1 text-xs leading-6 text-emerald-50/65">
                 Creator telah menyetujui hasil terjemahan ini.
                 Konten hanya dapat dilihat dan tidak bisa diubah lagi.
@@ -444,7 +457,9 @@ export default function TranslationEditorPage() {
               ) : (
                 <span className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs text-white/45">
                   <LockKeyhole size={14} />
-                  {isApproved ? 'Terjemahan telah disetujui' : 'Menunggu pemeriksaan'}
+                  {isApproved
+                    ? 'Terjemahan telah disetujui'
+                    : 'Menunggu pemeriksaan'}
                 </span>
               )}
             </div>
