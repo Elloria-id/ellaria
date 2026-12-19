@@ -14,8 +14,8 @@ import {
   Pencil,
   AlertCircle,
   Languages,
-  UserRound,
   Send,
+
 } from 'lucide-react'
 
 type Props = {
