@@ -73,9 +73,10 @@ export async function GET(req: Request) {
 
     const conversations = await prisma.conversation.findMany({
       where: {
-        participants: {
-          some: { userId },
-        },
+        AND: [
+          { participants: { some: { userId } } },
+          { OR: [{ requestStatus: { not: 'PENDING' } }, { requesterId: userId }] },
+        ],
       },
       orderBy: [
         { lastMessageAt: { sort: 'desc', nulls: 'last' } },
@@ -187,6 +188,8 @@ export async function GET(req: Request) {
 
         return {
           id: conversation.id,
+          requestStatus: conversation.requestStatus,
+          requesterId: conversation.requesterId,
           createdAt: conversation.createdAt,
           updatedAt: conversation.updatedAt,
           lastMessageAt: conversation.lastMessageAt,
