@@ -22,8 +22,8 @@ type Assignment = {
   id: string
   sourceLanguage: string
   targetLanguage: string
-  sourceSnapshot: string
-  translatedContent: string
+  sourceSnapshot?: string
+  translatedContent?: string
   status: string
   reviewNote: string | null
   assignedAt: string
@@ -61,6 +61,7 @@ export default function CreatorTranslationsPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [loading, setLoading] = useState(true)
   const [reviewing, setReviewing] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
@@ -87,11 +88,11 @@ export default function CreatorTranslationsPage() {
         : []
 
       setAssignments(data)
-      setSelected((current) =>
-        current
-          ? data.find((item) => item.id === current.id) ?? null
-          : null
-      )
+      setSelected((current) => {
+        if (!current) return null
+        const refreshed = data.find((item) => item.id === current.id)
+        return refreshed ? { ...current, ...refreshed } : null
+      })
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -215,11 +216,38 @@ export default function CreatorTranslationsPage() {
     }
   }
 
-  function openAssignment(item: Assignment) {
+  async function openAssignment(item: Assignment) {
     setSelected(item)
     setReviewNote(item.reviewNote || '')
     setError('')
     setMessage('')
+    setDetailLoading(true)
+
+    try {
+      const response = await fetch(
+        `/api/creator/translations/${encodeURIComponent(item.id)}`,
+        { cache: 'no-store' }
+      )
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Gagal memuat isi terjemahan.')
+      }
+
+      setSelected((current) =>
+        current?.id === item.id
+          ? { ...current, ...result.data }
+          : current
+      )
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Gagal memuat isi terjemahan.'
+      )
+    } finally {
+      setDetailLoading(false)
+    }
   }
 
   return (
@@ -434,7 +462,9 @@ export default function CreatorTranslationsPage() {
                     Naskah asli
                   </div>
                   <div className="whitespace-pre-wrap break-words text-sm leading-7 text-white/70">
-                    {selected.sourceSnapshot || 'Naskah sumber kosong.'}
+                    {detailLoading
+                      ? 'Memuat naskah sumber...'
+                      : selected.sourceSnapshot || 'Naskah sumber kosong.'}
                   </div>
                 </article>
 
@@ -444,7 +474,9 @@ export default function CreatorTranslationsPage() {
                     Hasil terjemahan
                   </div>
                   <div className="whitespace-pre-wrap break-words text-sm leading-7 text-white/85">
-                    {selected.translatedContent || 'Translator belum mengisi terjemahan.'}
+                    {detailLoading
+                      ? 'Memuat hasil terjemahan...'
+                      : selected.translatedContent || 'Translator belum mengisi terjemahan.'}
                   </div>
                 </article>
               </div>
@@ -483,7 +515,7 @@ export default function CreatorTranslationsPage() {
                       <button
                         type="button"
                         onClick={() => void reviewTranslation('REVISION_REQUESTED')}
-                        disabled={reviewing || !reviewNote.trim()}
+                        disabled={reviewing || detailLoading || !reviewNote.trim()}
                         className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200/20 bg-amber-200/10 px-4 py-3 text-sm font-semibold text-amber-100 transition hover:bg-amber-200/15 disabled:opacity-40"
                       >
                         {reviewing ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />}
@@ -492,7 +524,7 @@ export default function CreatorTranslationsPage() {
                       <button
                         type="button"
                         onClick={() => void reviewTranslation('APPROVED')}
-                        disabled={reviewing}
+                        disabled={reviewing || detailLoading}
                         className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200/20 bg-emerald-200/10 px-4 py-3 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-200/15 disabled:opacity-40"
                       >
                         {reviewing ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}

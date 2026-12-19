@@ -50,7 +50,12 @@ export async function GET() {
         where: {
           translatorId: session.user.id,
         },
-        include: {
+        select: {
+          id: true,
+          sourceLanguage: true,
+          targetLanguage: true,
+          status: true,
+          updatedAt: true,
           chapter: {
             select: {
               id: true,
@@ -67,6 +72,7 @@ export async function GET() {
             },
           },
         },
+        take: 100,
         orderBy: {
           updatedAt: 'desc',
         },
