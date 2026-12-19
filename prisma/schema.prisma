@@ -1422,6 +1422,7 @@ model TranslationAssignment {
   sourceSnapshot    String   @db.Text
   translatedContent String   @default("") @db.Text
   status            String   @default("ASSIGNED")
+  reviewNote        String?  @db.Text
   assignedAt        DateTime @default(now())
   updatedAt         DateTime @updatedAt
   submittedAt       DateTime?
