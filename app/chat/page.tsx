@@ -44,6 +44,10 @@ type MessageRequest = {
 
 type Conversation = {
   id: string
+  isGroup?: boolean
+  groupName?: string | null
+  memberCount?: number
+  members?: ChatUser[]
   otherUser: ChatUser | null
   lastMessage: LastMessage | null
   unreadCount: number
@@ -139,19 +143,46 @@ export default function ChatPage() {
     }
   }
 
+  const createGroup = async () => {
+    const name = window.prompt('Nama grup:')
+    if (!name?.trim()) return
+    const usernamesInput = window.prompt('Username anggota (pisahkan dengan koma, minimal 2):')
+    if (!usernamesInput?.trim()) return
+
+    try {
+      const response = await fetch('/api/messages/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          usernames: usernamesInput.split(',').map((value) => value.trim()),
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Grup gagal dibuat.')
+      }
+      window.location.href = `/chat/${encodeURIComponent(result.data.id)}`
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Grup gagal dibuat.')
+    }
+  }
+
   const filteredConversations = conversations.filter((conversation) => {
     const user = conversation.otherUser
-    if (!user) return false
+    if (activeTab === 'groups' && !conversation.isGroup) return false
+    if (activeTab !== 'groups' && conversation.isGroup) return false
     if (activeTab === 'unread' && conversation.unreadCount <= 0) return false
-    if (activeTab === 'groups') return false
 
     const keyword = search.trim().toLowerCase()
     if (!keyword) return true
-
-    return (
-      displayName(user).toLowerCase().includes(keyword) ||
+    if (conversation.isGroup) {
+      return (conversation.groupName || '').toLowerCase().includes(keyword) ||
+        (conversation.members || []).some((member) => member.username.toLowerCase().includes(keyword))
+    }
+    if (!user) return false
+    return displayName(user).toLowerCase().includes(keyword) ||
       user.username.toLowerCase().includes(keyword)
-    )
   })
 
   if (status === 'loading' || loading) {
@@ -193,6 +224,8 @@ export default function ChatPage() {
               Pesan pribadi dan komunitas
             </p>
           </div>
+          <div className="flex items-center gap-2">
+          <button type="button" onClick={() => void createGroup()} aria-label="Buat grup" className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-100/15 bg-sky-100/[0.05] text-sky-100"><Users size={17} /></button>
           <Link
             href="/search"
             aria-label="Cari pengguna"
@@ -200,6 +233,7 @@ export default function ChatPage() {
           >
             <Search size={17} />
           </Link>
+          </div>
         </header>
 
         <div className="mb-3 grid grid-cols-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-1">
@@ -305,7 +339,8 @@ export default function ChatPage() {
                 <div className="px-5 py-12 text-center">
                   <Users className="mx-auto h-7 w-7 text-white/20" />
                   <p className="mt-3 text-sm text-white/60">Belum ada percakapan grup.</p>
-                  <p className="mt-1 text-xs text-white/35">Percakapan grup akan muncul di sini.</p>
+                  <p className="mt-1 text-xs text-white/35">Buat grup dan tambahkan minimal dua anggota.</p>
+                  <button type="button" onClick={() => void createGroup()} className="mt-4 rounded-xl bg-sky-200 px-4 py-2 text-xs font-semibold text-[#0c1421]">Buat Grup</button>
                 </div>
               ) : filteredConversations.length === 0 ? (
                 <div className="px-5 py-12 text-center">
@@ -322,9 +357,10 @@ export default function ChatPage() {
               ) : (
                 filteredConversations.map((conversation) => {
                   const user = conversation.otherUser
-                  if (!user) return null
+                  if (!user && !conversation.isGroup) return null
 
-                  const online = isOnline(user.lastActiveAt)
+                  const title = conversation.isGroup ? (conversation.groupName || 'Grup Ellaria') : (user ? displayName(user) : 'Pengguna')
+                  const online = !conversation.isGroup && isOnline(user?.lastActiveAt)
                   const streak = conversation.streak
                   const activeStreak =
                     streak?.isActive && streak.currentStreak > 0
@@ -336,15 +372,9 @@ export default function ChatPage() {
                       className="flex min-w-0 items-center gap-3 border-b border-white/[0.06] px-3 py-3 transition last:border-b-0 hover:bg-white/[0.04]"
                     >
                       <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-sky-100/15 bg-sky-100/10 text-sm font-semibold text-sky-100">
-                        {user.avatar ? (
-                          <img
-                            src={user.avatar}
-                            alt=""
-                            className="h-full w-full rounded-full object-cover"
-                          />
-                        ) : (
-                          displayName(user).slice(0, 1).toUpperCase()
-                        )}
+                        {conversation.isGroup ? <Users size={18} /> : user?.avatar ? (
+                          <img src={user.avatar} alt="" className="h-full w-full rounded-full object-cover" />
+                        ) : title.slice(0, 1).toUpperCase()}
                         {online && (
                           <span className="absolute bottom-0 left-[58%] h-3 w-3 rounded-full border-2 border-[#111d2d] bg-emerald-400" />
                         )}
@@ -353,7 +383,7 @@ export default function ChatPage() {
                       <span className="min-w-0 flex-1">
                         <span className="flex min-w-0 items-center gap-1.5">
                           <span className="truncate text-sm font-semibold text-white/90">
-                            {displayName(user)}
+                            {title}
                           </span>
                           {activeStreak && (
                             <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-orange-300">
@@ -363,7 +393,9 @@ export default function ChatPage() {
                           )}
                         </span>
                         <span className="mt-1 block truncate text-xs text-white/40">
-                          {conversation.isBlocked
+                          {conversation.isGroup
+                            ? `${conversation.memberCount || conversation.members?.length || 0} anggota · ${previewMessage(conversation.lastMessage, session?.user?.id)}`
+                            : conversation.isBlocked
                             ? 'Percakapan dibatasi'
                             : previewMessage(
                                 conversation.lastMessage,
