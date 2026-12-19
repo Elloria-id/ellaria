@@ -103,6 +103,13 @@ export async function PATCH(req: Request, { params }: Context) {
       )
     }
 
+    if (session.user.isBanned) {
+      return jsonResponse(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        403
+      )
+    }
+
     const userId = session.user.id
     const message = await getAccess(params.messageId, userId)
 
@@ -192,6 +199,13 @@ export async function DELETE(_req: Request, { params }: Context) {
       return jsonResponse(
         { success: false, message: 'Silakan login terlebih dahulu' },
         401
+      )
+    }
+
+    if (session.user.isBanned) {
+      return jsonResponse(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        403
       )
     }
 
