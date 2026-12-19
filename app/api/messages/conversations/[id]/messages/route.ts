@@ -256,7 +256,7 @@ export async function POST(req: Request, { params }: Context) {
 
     const requestState = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      select: { requestStatus: true, requesterId: true, _count: { select: { messages: true } } },
+      select: { requestStatus: true, requesterId: true, isGroup: true, _count: { select: { messages: true } } },
     })
 
     if (!requestState || requestState.requestStatus === 'DECLINED') {
