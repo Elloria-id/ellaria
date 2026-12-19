@@ -1,0 +1,89 @@
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+type Context = {
+  params: {
+    assignmentId: string
+  }
+}
+
+export async function GET(_request: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login.' },
+        { status: 401 }
+      )
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        role: true,
+        isBanned: true,
+        userRoles: { select: { role: true } },
+      },
+    })
+
+    if (!user || user.isBanned) {
+      return NextResponse.json(
+        { success: false, message: 'Akun tidak tersedia.' },
+        { status: 403 }
+      )
+    }
+
+    const roles = [user.role, ...user.userRoles.map((item) => item.role)]
+    const isAdmin = roles.some((role) => ['ADMIN', 'FOUNDER'].includes(role))
+
+    if (!isAdmin && !roles.includes('CREATOR')) {
+      return NextResponse.json(
+        { success: false, message: 'Akses Creator diperlukan.' },
+        { status: 403 }
+      )
+    }
+
+    const assignment = await prisma.translationAssignment.findFirst({
+      where: {
+        id: params.assignmentId,
+        ...(isAdmin
+          ? {}
+          : {
+              chapter: {
+                series: {
+                  ownerId: session.user.id,
+                },
+              },
+            }),
+      },
+      select: {
+        id: true,
+        sourceSnapshot: true,
+        translatedContent: true,
+      },
+    })
+
+    if (!assignment) {
+      return NextResponse.json(
+        { success: false, message: 'Tugas tidak ditemukan atau bukan milikmu.' },
+        { status: 404 }
+      )
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: assignment,
+    })
+  } catch (error) {
+    console.error('CREATOR_TRANSLATION_DETAIL_ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal memuat isi terjemahan.' },
+      { status: 500 }
+    )
+  }
+}
