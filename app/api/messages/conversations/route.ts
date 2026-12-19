@@ -194,12 +194,16 @@ export async function GET(req: Request) {
           updatedAt: conversation.updatedAt,
           lastMessageAt: conversation.lastMessageAt,
           otherUser: otherParticipant?.user ?? null,
+          isGroup: conversation.isGroup,
+          groupName: conversation.groupName,
+          memberCount: conversation.participants.length,
+          members: conversation.participants.map((participant) => participant.user),
           lastMessage: conversation.messages[0] ?? null,
           unreadCount,
-          isBlocked: otherParticipant
+          isBlocked: conversation.isGroup ? false : otherParticipant
             ? blockedUserIds.has(otherParticipant.userId)
             : false,
-          streak: conversation.streak,
+          streak: conversation.isGroup ? null : conversation.streak,
         }
       })
     )
