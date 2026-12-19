@@ -1,0 +1,90 @@
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+export async function GET() {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login.' },
+        { status: 401 }
+      )
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        role: true,
+        isBanned: true,
+        userRoles: {
+          select: { role: true },
+        },
+      },
+    })
+
+    if (!user || user.isBanned) {
+      return NextResponse.json(
+        { success: false, message: 'Akun tidak tersedia.' },
+        { status: 403 }
+      )
+    }
+
+    const roles = [
+      user.role,
+      ...user.userRoles.map((item) => item.role),
+    ]
+
+    if (!roles.includes('TRANSLATOR')) {
+      return NextResponse.json(
+        { success: false, message: 'Akses Translator diperlukan.' },
+        { status: 403 }
+      )
+    }
+
+    const tasks =
+      await prisma.translationAssignment.findMany({
+        where: {
+          translatorId: session.user.id,
+        },
+        include: {
+          chapter: {
+            select: {
+              id: true,
+              chapterNumber: true,
+              title: true,
+              series: {
+                select: {
+                  id: true,
+                  title: true,
+                  cover: true,
+                  slug: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: {
+          updatedAt: 'desc',
+        },
+      })
+
+    return NextResponse.json({
+      success: true,
+      data: tasks,
+    })
+  } catch (error) {
+    console.error('TRANSLATOR_TASKS_ERROR:', error)
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: 'Gagal memuat daftar tugas.',
+      },
+      { status: 500 }
+    )
+  }
+}
