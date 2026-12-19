@@ -293,6 +293,7 @@ model ChapterImage {
   chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, pageNumber])
+  @@unique([storageKey])
 }
 
 model ChapterWait {
