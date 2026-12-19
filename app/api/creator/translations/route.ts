@@ -102,6 +102,10 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       data: assignments,
+    }, {
+      headers: {
+        'Cache-Control': 'private, no-store, max-age=0',
+      },
     })
   } catch (error) {
     console.error('CREATOR_TRANSLATIONS_INBOX_ERROR:', error)

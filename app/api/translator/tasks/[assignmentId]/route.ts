@@ -106,6 +106,10 @@ export async function GET(_request: Request, { params }: Context) {
     return NextResponse.json({
       success: true,
       data: assignment,
+    }, {
+      headers: {
+        'Cache-Control': 'private, no-store, max-age=0',
+      },
     })
   } catch (error) {
     console.error('TRANSLATION_TASK_GET_ERROR:', error)
