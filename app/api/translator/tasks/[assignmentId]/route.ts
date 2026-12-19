@@ -213,9 +213,11 @@ export async function PUT(request: Request, { params }: Context) {
         translatedContent: content,
         status: isSubmitted
           ? 'SUBMITTED'
-          : content.trim()
-            ? 'IN_PROGRESS'
-            : 'ASSIGNED',
+          : assignment.status === 'REVISION_REQUESTED'
+            ? 'REVISION_REQUESTED'
+            : content.trim()
+              ? 'IN_PROGRESS'
+              : 'ASSIGNED',
         submittedAt: isSubmitted ? new Date() : null,
       },
     })
