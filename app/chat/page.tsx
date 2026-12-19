@@ -36,6 +36,12 @@ type Streak = {
   isActive: boolean
 }
 
+type MessageRequest = {
+  id: string
+  requester: ChatUser | null
+  firstMessage: LastMessage | null
+}
+
 type Conversation = {
   id: string
   otherUser: ChatUser | null
@@ -76,6 +82,7 @@ function isOnline(lastActiveAt?: string | null) {
 export default function ChatPage() {
   const { data: session, status } = useSession()
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [requests, setRequests] = useState<MessageRequest[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -93,6 +100,9 @@ export default function ChatPage() {
       }
 
       setConversations(result.data || [])
+      const requestResponse = await fetch('/api/messages/requests', { cache: 'no-store' })
+      const requestResult = await requestResponse.json()
+      if (requestResponse.ok && requestResult.success) setRequests(requestResult.data || [])
       setError('')
     } catch (cause) {
       setError(
@@ -112,6 +122,22 @@ export default function ChatPage() {
       setLoading(false)
     }
   }, [status, loadConversations])
+
+  const updateRequest = async (conversationId: string, action: 'accept' | 'decline') => {
+    try {
+      const response = await fetch('/api/messages/requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId, action }),
+      })
+      const result = await response.json()
+      if (!response.ok || !result.success) throw new Error(result.message || 'Permintaan gagal diperbarui.')
+      setRequests((current) => current.filter((item) => item.id !== conversationId))
+      if (action === 'accept') void loadConversations()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Permintaan gagal diperbarui.')
+    }
+  }
 
   const filteredConversations = conversations.filter((conversation) => {
     const user = conversation.otherUser
@@ -212,6 +238,40 @@ export default function ChatPage() {
           </span>
           <span className="text-xs text-sky-100">Buka</span>
         </Link>
+
+        {requests.length > 0 && activeTab !== 'groups' && (
+          <section className="mb-4 overflow-hidden rounded-xl border border-sky-100/15 bg-sky-100/[0.035]">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-3 py-3">
+              <div>
+                <h2 className="text-sm font-semibold text-sky-100">Permintaan Pesan</h2>
+                <p className="mt-0.5 text-[11px] text-white/40">Pesan pertama dari pengguna yang belum pernah kamu ajak chat.</p>
+              </div>
+              <span className="rounded-full bg-sky-100/10 px-2 py-1 text-[10px] font-semibold text-sky-100">{requests.length}</span>
+            </div>
+            {requests.map((request) => {
+              const sender = request.requester
+              if (!sender) return null
+              return (
+                <div key={request.id} className="border-b border-white/[0.06] px-3 py-3 last:border-b-0">
+                  <Link href={`/chat/${encodeURIComponent(request.id)}`} className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-sky-100/15 bg-sky-100/10 text-sm font-semibold text-sky-100">
+                      {sender.avatar ? <img src={sender.avatar} alt="" className="h-full w-full object-cover" /> : displayName(sender).slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-white/85">{displayName(sender)}</span>
+                      <span className="mt-1 block truncate text-xs text-white/45">{request.firstMessage?.content || (request.firstMessage?.media?.length ? 'Mengirim media' : 'Meminta untuk mengobrol')}</span>
+                    </span>
+                    <span className="text-[11px] text-sky-100/70">Lihat</span>
+                  </Link>
+                  <div className="mt-3 flex gap-2 pl-[52px]">
+                    <button type="button" onClick={() => void updateRequest(request.id, 'accept')} className="rounded-lg bg-sky-100 px-3 py-1.5 text-[11px] font-semibold text-[#0c1421]">Terima</button>
+                    <button type="button" onClick={() => void updateRequest(request.id, 'decline')} className="rounded-lg border border-white/10 px-3 py-1.5 text-[11px] text-white/55 hover:bg-white/[0.05]">Tolak</button>
+                  </div>
+                </div>
+              )
+            })}
+          </section>
+        )}
 
         <>
             <label className="mb-3 flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3">
