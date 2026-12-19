@@ -104,6 +104,7 @@ model User {
   transfersSent          InventoryTransfer[] @relation("InventoryTransferSender")
   transfersReceived      InventoryTransfer[] @relation("InventoryTransferRecipient")
 
+  translationAssignments TranslationAssignment[]
   conversationParticipants ConversationParticipant[]
   directMessagesSent       DirectMessage[] @relation("DirectMessageSender")
   directMessageReactions   DirectMessageReaction[]
@@ -267,6 +268,7 @@ model Chapter {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  translations TranslationAssignment[]
   series       Series               @relation(fields: [seriesId], references: [id], onDelete: Cascade)
   images       ChapterImage[]
   progress     ReadingProgress[]
@@ -1410,3 +1412,24 @@ model ConversationStreakDay {
   @@index([conversationId, localDate])
 }
     
+model TranslationAssignment {
+  id                String   @id @default(cuid())
+  chapterId         String
+  translatorId      String
+  assignedById      String
+  sourceLanguage    String   @default("Indonesian")
+  targetLanguage    String
+  sourceSnapshot    String   @db.Text
+  translatedContent String   @default("") @db.Text
+  status            String   @default("ASSIGNED")
+  assignedAt        DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  submittedAt       DateTime?
+
+  chapter    Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  translator User    @relation(fields: [translatorId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, translatorId])
+  @@index([translatorId, status])
+  @@index([chapterId])
+}
