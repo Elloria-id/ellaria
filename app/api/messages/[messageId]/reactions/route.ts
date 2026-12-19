@@ -82,18 +82,6 @@ async function getMessageAccess(messageId: string, userId: string) {
     if (blocked) return null
   }
 
-  const blocked = await prisma.userBlock.findFirst({
-    where: {
-      OR: [
-        { blockerId: userId, blockedId: others[0].userId },
-        { blockerId: others[0].userId, blockedId: userId },
-      ],
-    },
-    select: { id: true },
-  })
-
-  if (blocked) return null
-
   return message
 }
 
