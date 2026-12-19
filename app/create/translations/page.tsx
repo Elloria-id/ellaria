@@ -15,7 +15,7 @@ import {
   Search,
   X,
   RotateCcw,
-  MessageSquareText,
+  MessageSquare,
 } from 'lucide-react'
 
 type Assignment = {
@@ -464,7 +464,7 @@ export default function CreatorTranslationsPage() {
                 {selected.status === 'SUBMITTED' ? (
                   <>
                     <label className="mt-4 flex items-center gap-2 text-xs font-semibold text-white/70">
-                      <MessageSquareText size={15} />
+                      <MessageSquare size={15} />
                       Catatan revisi untuk Translator
                     </label>
                     <textarea
