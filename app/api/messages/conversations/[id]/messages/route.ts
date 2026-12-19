@@ -42,6 +42,12 @@ async function getAccess(conversationId: string, userId: string) {
 
   if (!participant) return null
 
+  const conversationState = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    select: { requestStatus: true },
+  })
+  if (!conversationState || conversationState.requestStatus === 'DECLINED') return null
+
   const otherParticipants =
     await prisma.conversationParticipant.findMany({
       where: {
