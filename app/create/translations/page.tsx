@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -16,6 +15,7 @@ import {
   Search,
   X,
   RotateCcw,
+  MessageSquareText,
 } from 'lucide-react'
 
 type Assignment = {
@@ -25,6 +25,7 @@ type Assignment = {
   sourceSnapshot: string
   translatedContent: string
   status: string
+  reviewNote: string | null
   assignedAt: string
   updatedAt: string
   submittedAt: string | null
@@ -65,6 +66,7 @@ export default function CreatorTranslationsPage() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<FilterType>('ALL')
   const [selected, setSelected] = useState<Assignment | null>(null)
+  const [reviewNote, setReviewNote] = useState('')
 
   const loadAssignments = useCallback(async () => {
     setLoading(true)
@@ -141,18 +143,10 @@ export default function CreatorTranslationsPage() {
   }
 
   function statusClass(status: string) {
-    if (status === 'SUBMITTED') {
-      return 'border-emerald-200/20 bg-emerald-200/10 text-emerald-100'
-    }
-    if (status === 'IN_PROGRESS') {
-      return 'border-sky-200/20 bg-sky-200/10 text-sky-100'
-    }
-    if (status === 'APPROVED') {
-      return 'border-green-200/20 bg-green-200/10 text-green-100'
-    }
-    if (status === 'REVISION_REQUESTED') {
-      return 'border-amber-200/20 bg-amber-200/10 text-amber-100'
-    }
+    if (status === 'SUBMITTED') return 'border-sky-200/20 bg-sky-200/10 text-sky-100'
+    if (status === 'IN_PROGRESS') return 'border-blue-200/20 bg-blue-200/10 text-blue-100'
+    if (status === 'APPROVED') return 'border-emerald-200/20 bg-emerald-200/10 text-emerald-100'
+    if (status === 'REVISION_REQUESTED') return 'border-amber-200/20 bg-amber-200/10 text-amber-100'
     return 'border-white/10 bg-white/[0.05] text-white/55'
   }
 
@@ -169,10 +163,15 @@ export default function CreatorTranslationsPage() {
   async function reviewTranslation(status: 'APPROVED' | 'REVISION_REQUESTED') {
     if (!selected || reviewing || selected.status !== 'SUBMITTED') return
 
+    if (status === 'REVISION_REQUESTED' && !reviewNote.trim()) {
+      setError('Tulis catatan revisi terlebih dahulu.')
+      return
+    }
+
     const confirmed = window.confirm(
       status === 'APPROVED'
-        ? 'Setujui hasil terjemahan ini? Setelah disetujui, Translator tidak dapat mengeditnya lagi.'
-        : 'Minta revisi? Translator akan dapat mengedit dan mengirim ulang hasil terjemahan.'
+        ? 'Setujui hasil terjemahan ini? Translator tidak dapat mengeditnya lagi.'
+        : 'Kirim catatan revisi kepada Translator?'
     )
 
     if (!confirmed) return
@@ -186,10 +185,13 @@ export default function CreatorTranslationsPage() {
         `/api/creator/translations/${encodeURIComponent(selected.id)}/review`,
         {
           method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ status }),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            status,
+            reviewNote: status === 'REVISION_REQUESTED'
+              ? reviewNote.trim()
+              : '',
+          }),
         }
       )
 
@@ -200,6 +202,7 @@ export default function CreatorTranslationsPage() {
       }
 
       setMessage(result.message)
+      setReviewNote('')
       await loadAssignments()
     } catch (cause) {
       setError(
@@ -212,8 +215,15 @@ export default function CreatorTranslationsPage() {
     }
   }
 
+  function openAssignment(item: Assignment) {
+    setSelected(item)
+    setReviewNote(item.reviewNote || '')
+    setError('')
+    setMessage('')
+  }
+
   return (
-    <main className="min-h-screen bg-[#172838] px-3 pb-28 pt-5 text-white sm:px-6">
+    <main className="min-h-screen bg-[#142638] px-3 pb-28 pt-5 text-white sm:px-6">
       <div className="mx-auto max-w-7xl">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <Link
@@ -251,8 +261,8 @@ export default function CreatorTranslationsPage() {
           </div>
 
           <p className="mt-4 max-w-2xl text-sm leading-6 text-white/55">
-            Pantau pekerjaan Translator dan periksa hasil terjemahan
-            tanpa mengubah naskah asli Novel.
+            Periksa hasil terjemahan, berikan arahan revisi, dan setujui
+            hasil tanpa mengubah naskah asli Novel.
           </p>
 
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -344,12 +354,8 @@ export default function CreatorTranslationsPage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setSelected(item)}
-                  className={`rounded-2xl border p-4 text-left transition ${
-                    selected?.id === item.id
-                      ? 'border-sky-100/30 bg-sky-100/[0.08]'
-                      : 'border-white/[0.08] bg-[#142638]/65 hover:border-sky-100/20 hover:bg-[#142638]'
-                  }`}
+                  onClick={() => openAssignment(item)}
+                  className="rounded-2xl border border-white/[0.08] bg-[#142638]/65 p-4 text-left transition hover:border-sky-100/20 hover:bg-[#142638]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -371,6 +377,12 @@ export default function CreatorTranslationsPage() {
                     <span>{item.sourceLanguage} → {item.targetLanguage}</span>
                   </div>
 
+                  {item.reviewNote && (
+                    <p className="mt-3 line-clamp-2 rounded-xl border border-amber-100/10 bg-amber-100/[0.05] px-3 py-2 text-xs leading-5 text-amber-100/75">
+                      Catatan: {item.reviewNote}
+                    </p>
+                  )}
+
                   <div className="mt-3 flex items-center justify-between border-t border-white/[0.07] pt-3 text-[11px] text-white/35">
                     <span>
                       {item.submittedAt
@@ -390,7 +402,7 @@ export default function CreatorTranslationsPage() {
 
         {selected && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-5">
-            <section className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl border border-sky-100/15 bg-[#172b3d] shadow-2xl sm:rounded-3xl">
+            <section className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl border border-sky-100/15 bg-[#172b3d] shadow-2xl sm:rounded-3xl">
               <header className="flex items-start justify-between gap-3 border-b border-white/10 p-4 sm:p-5">
                 <div className="min-w-0">
                   <p className="text-[10px] uppercase tracking-[0.2em] text-sky-100/50">
@@ -450,34 +462,60 @@ export default function CreatorTranslationsPage() {
                 </div>
 
                 {selected.status === 'SUBMITTED' ? (
-                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => void reviewTranslation('REVISION_REQUESTED')}
-                      disabled={reviewing}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200/20 bg-amber-200/10 px-4 py-3 text-sm font-semibold text-amber-100 transition hover:bg-amber-200/15 disabled:opacity-40"
-                    >
-                      {reviewing ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />}
-                      Minta revisi
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void reviewTranslation('APPROVED')}
-                      disabled={reviewing}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200/20 bg-emerald-200/10 px-4 py-3 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-200/15 disabled:opacity-40"
-                    >
-                      {reviewing ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-                      Setujui terjemahan
-                    </button>
-                  </div>
+                  <>
+                    <label className="mt-4 flex items-center gap-2 text-xs font-semibold text-white/70">
+                      <MessageSquareText size={15} />
+                      Catatan revisi untuk Translator
+                    </label>
+                    <textarea
+                      value={reviewNote}
+                      onChange={(event) => setReviewNote(event.target.value)}
+                      maxLength={5000}
+                      rows={3}
+                      placeholder="Jelaskan bagian yang perlu diperbaiki..."
+                      className="mt-2 w-full resize-y rounded-xl border border-white/10 bg-[#102235] p-3 text-sm leading-6 text-white outline-none placeholder:text-white/30 focus:border-sky-100/30"
+                    />
+                    <div className="mt-1 text-right text-[10px] text-white/30">
+                      {reviewNote.length}/5000
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => void reviewTranslation('REVISION_REQUESTED')}
+                        disabled={reviewing || !reviewNote.trim()}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200/20 bg-amber-200/10 px-4 py-3 text-sm font-semibold text-amber-100 transition hover:bg-amber-200/15 disabled:opacity-40"
+                      >
+                        {reviewing ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />}
+                        Minta revisi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void reviewTranslation('APPROVED')}
+                        disabled={reviewing}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200/20 bg-emerald-200/10 px-4 py-3 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-200/15 disabled:opacity-40"
+                      >
+                        {reviewing ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+                        Setujui terjemahan
+                      </button>
+                    </div>
+                  </>
                 ) : (
-                  <p className="mt-3 text-xs leading-5 text-white/35">
-                    {selected.status === 'APPROVED'
-                      ? 'Terjemahan telah disetujui dan terkunci.'
-                      : selected.status === 'REVISION_REQUESTED'
-                        ? 'Translator dapat memperbaiki dan mengirim ulang terjemahan.'
-                        : 'Tindakan pemeriksaan tersedia setelah Translator mengirim hasil.'}
-                  </p>
+                  <div className="mt-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                    <p className="text-xs font-semibold text-white/65">
+                      Catatan pemeriksaan
+                    </p>
+                    <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-white/55">
+                      {selected.reviewNote || 'Tidak ada catatan pemeriksaan.'}
+                    </p>
+                    <p className="mt-3 text-xs text-white/35">
+                      {selected.status === 'APPROVED'
+                        ? 'Terjemahan telah disetujui dan terkunci.'
+                        : selected.status === 'REVISION_REQUESTED'
+                          ? 'Catatan revisi sudah dikirim kepada Translator.'
+                          : 'Tindakan pemeriksaan tersedia setelah Translator mengirim hasil.'}
+                    </p>
+                  </div>
                 )}
               </footer>
             </section>
