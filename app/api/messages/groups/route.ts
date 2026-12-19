@@ -37,7 +37,10 @@ export async function POST(req: Request) {
     }
 
     const users = await prisma.user.findMany({
-      where: { username: { in: usernames }, isBanned: false },
+      where: {
+        OR: usernames.map((username) => ({ username: { equals: username, mode: 'insensitive' as const } })),
+        isBanned: false,
+      },
       select: { id: true, username: true, displayName: true, avatar: true },
     })
 
