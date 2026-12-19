@@ -246,6 +246,20 @@ export async function POST(req: Request, { params }: Context) {
       )
     }
 
+    const requestState = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { requestStatus: true, requesterId: true, _count: { select: { messages: true } } },
+    })
+
+    if (!requestState || requestState.requestStatus === 'DECLINED') {
+      return jsonResponse({ success: false, message: 'Permintaan pesan ini tidak tersedia.' }, 403)
+    }
+
+    if (requestState.requestStatus === 'PENDING' &&
+      (requestState.requesterId !== userId || requestState._count.messages > 0)) {
+      return jsonResponse({ success: false, message: 'Tunggu sampai penerima menerima permintaan pesan sebelum mengirim pesan lagi.' }, 403)
+    }
+
     let body: unknown
 
     try {
