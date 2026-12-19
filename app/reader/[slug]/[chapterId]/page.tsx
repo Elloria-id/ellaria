@@ -168,6 +168,7 @@ export default async function ReaderPage({ params }: PageProps) {
     <>
       {type === 'NOVEL' ? (
         <NovelReader
+          key={chapter.id}
           seriesId={chapter.seriesId}
           chapterId={chapter.id}
           title={`${chapter.series.title} — Chapter ${chapter.chapterNumber}`}
