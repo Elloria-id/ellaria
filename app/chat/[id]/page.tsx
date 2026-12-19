@@ -17,6 +17,7 @@ import {
   Plus,
   Send,
   Video,
+  Users,
   X,
 } from 'lucide-react'
 
@@ -67,6 +68,10 @@ type Message = {
 
 type Conversation = {
   id: string
+  isGroup?: boolean
+  groupName?: string | null
+  memberCount?: number
+  members?: ChatUser[]
   otherUser: ChatUser | null
   requestStatus?: string
   requesterId?: string | null
@@ -874,6 +879,7 @@ export default function DirectMessagePage() {
   }
 
   const user = conversation?.otherUser
+  const conversationTitle = conversation?.isGroup ? (conversation.groupName || 'Grup Ellaria') : nameOf(user)
   const isIncomingPending = conversation?.requestStatus === 'PENDING' && conversation.requesterId !== ownId
   const isOutgoingPending = conversation?.requestStatus === 'PENDING' && conversation.requesterId === ownId
   const streak = conversation?.streak
@@ -911,7 +917,7 @@ export default function DirectMessagePage() {
     )
   }
 
-  if (!conversation || !user) {
+  if (!conversation || (!user && !conversation.isGroup)) {
     return (
       <main className="flex min-h-[70vh] flex-col items-center justify-center bg-[#0c1421] px-5 text-center text-white">
         <p className="text-sm text-white/60">
@@ -941,7 +947,7 @@ export default function DirectMessagePage() {
         </button>
 
         <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-sky-100/15 bg-sky-100/10 text-sm font-semibold text-sky-100">
-          {user.avatar ? (
+          {conversation.isGroup ? <Users size={18} /> : user?.avatar ? (
             <img
               src={user.avatar}
               alt=""
@@ -958,7 +964,7 @@ export default function DirectMessagePage() {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <h1 className="truncate text-sm font-semibold">
-              {nameOf(user)}
+              {conversationTitle}
             </h1>
             {activeStreak && (
               <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-orange-300">
@@ -968,36 +974,35 @@ export default function DirectMessagePage() {
             )}
           </div>
           <p className="text-[11px] text-white/40">
-            {typing
-              ? 'Sedang mengetik...'
-              : online
-                ? 'Sedang aktif'
-                : 'Tidak aktif'}
+            {conversation.isGroup
+              ? `${conversation.memberCount || conversation.members?.length || 0} anggota`
+              : typing ? 'Sedang mengetik...' : online ? 'Sedang aktif' : 'Tidak aktif'}
           </p>
         </div>
 
-        <button
+        {!conversation.isGroup && <button
           type="button"
           aria-label="Panggilan suara"
           className="rounded-lg p-2 text-white/45 hover:bg-white/[0.06]"
           title="Panggilan suara belum tersedia"
         >
           <Phone size={17} />
-        </button>
-        <button
+        </button>}
+        {!conversation.isGroup && <button
           type="button"
           aria-label="Panggilan video"
           className="rounded-lg p-2 text-white/45 hover:bg-white/[0.06]"
           title="Panggilan video belum tersedia"
         >
           <Video size={18} />
-        </button>
+        </button>}
         <button
           type="button"
           aria-label="Info percakapan"
-          onClick={() =>
-            router.push(`/profile/${encodeURIComponent(user.username)}`)
-          }
+          onClick={() => {
+            if (conversation.isGroup) return
+            if (user?.username) router.push(`/profile/${encodeURIComponent(user.username)}`)
+          }}
           className="rounded-lg p-2 text-white/45 hover:bg-white/[0.06]"
         >
           <MoreVertical size={18} />
@@ -1017,17 +1022,14 @@ export default function DirectMessagePage() {
                 : 'Kirim satu pesan pembuka. Kamu bisa mengirim pesan lain setelah permintaan diterima.'}
           </div>
         )}
-        {activeStreak ? (
+        {!conversation.isGroup && activeStreak ? (
           <div className="mx-auto mb-4 flex max-w-md items-center justify-center gap-2 rounded-lg border border-orange-300/10 bg-orange-300/[0.05] px-3 py-2 text-[11px] text-orange-200/80">
             <Flame size={13} />
             Streak kalian {streak.currentStreak} hari
           </div>
-        ) : (
-          <StreakPrompt
-            conversationId={conversationId}
-            refreshKey={streakRefreshKey}
-          />
-        )}
+        ) : !conversation.isGroup ? (
+          <StreakPrompt conversationId={conversationId} refreshKey={streakRefreshKey} />
+        ) : null}
 
         {error && (
           <div className="mx-auto mb-3 max-w-lg rounded-lg border border-red-300/15 bg-red-300/[0.06] px-3 py-2 text-xs text-red-200/80">
@@ -1041,7 +1043,7 @@ export default function DirectMessagePage() {
               <Send size={20} />
             </div>
             <p className="mt-3 text-sm text-white/65">
-              Mulai percakapan dengan {nameOf(user)}
+              Mulai percakapan di {conversationTitle}
             </p>
             <p className="mt-1 text-xs text-white/35">
               Kirim pesan pertama kalian.
@@ -1078,6 +1080,7 @@ export default function DirectMessagePage() {
                   className={`flex ${own ? 'justify-end' : 'justify-start'}`}
                 >
                   <div className="group relative max-w-[84%] sm:max-w-[72%]">
+                    {conversation.isGroup && !own && <p className="mb-1 px-1 text-[10px] font-medium text-sky-100/65">{nameOf(message.sender)}</p>}
                     {message.replyTo && (
                       <div className="mb-1 rounded-lg border-l-2 border-sky-200/50 bg-white/[0.04] px-2.5 py-1.5 text-[10px] text-white/45">
                         Membalas:{' '}
@@ -1126,7 +1129,7 @@ export default function DirectMessagePage() {
                       </div>
                     </div>
 
-                    {isLastReadMessage && (
+                    {isLastReadMessage && !conversation.isGroup && (
                       <p className="mt-1 text-right text-[10px] font-medium text-sky-200/65">
                         Dilihat
                       </p>

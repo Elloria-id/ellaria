@@ -44,9 +44,11 @@ async function getAccess(conversationId: string, userId: string) {
 
   const conversationState = await prisma.conversation.findUnique({
     where: { id: conversationId },
-    select: { requestStatus: true },
+    select: { requestStatus: true, isGroup: true },
   })
   if (!conversationState || conversationState.requestStatus === 'DECLINED') return null
+
+  if (conversationState.isGroup) return participant
 
   const otherParticipants =
     await prisma.conversationParticipant.findMany({
@@ -254,14 +256,14 @@ export async function POST(req: Request, { params }: Context) {
 
     const requestState = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      select: { requestStatus: true, requesterId: true, _count: { select: { messages: true } } },
+      select: { requestStatus: true, requesterId: true, isGroup: true, _count: { select: { messages: true } } },
     })
 
     if (!requestState || requestState.requestStatus === 'DECLINED') {
       return jsonResponse({ success: false, message: 'Permintaan pesan ini tidak tersedia.' }, 403)
     }
 
-    if (requestState.requestStatus === 'PENDING' &&
+    if (!requestState.isGroup && requestState.requestStatus === 'PENDING' &&
       (requestState.requesterId !== userId || requestState._count.messages > 0)) {
       return jsonResponse({ success: false, message: 'Tunggu sampai penerima menerima permintaan pesan sebelum mengirim pesan lagi.' }, 403)
     }
@@ -334,14 +336,14 @@ export async function POST(req: Request, { params }: Context) {
     const message = await prisma.$transaction(async (tx) => {
       const currentConversation = await tx.conversation.findUnique({
         where: { id: conversationId },
-        select: { requestStatus: true, requesterId: true, _count: { select: { messages: true } } },
+        select: { requestStatus: true, requesterId: true, isGroup: true, _count: { select: { messages: true } } },
       })
 
       if (!currentConversation || currentConversation.requestStatus === 'DECLINED') {
         throw new Error('DM_REQUEST_UNAVAILABLE')
       }
 
-      if (currentConversation.requestStatus === 'PENDING' &&
+      if (!currentConversation.isGroup && currentConversation.requestStatus === 'PENDING' &&
         (currentConversation.requesterId !== userId || currentConversation._count.messages > 0)) {
         throw new Error('DM_REQUEST_ALREADY_SENT')
       }
@@ -390,7 +392,7 @@ export async function POST(req: Request, { params }: Context) {
     }
 
     try {
-      streak = await updateConversationStreak({
+      if (!requestState.isGroup) streak = await updateConversationStreak({
         conversationId,
         senderId: userId,
         messageId: message.id,

@@ -50,28 +50,37 @@ async function getAccess(messageId: string, userId: string) {
 
   if (!participant) return null
 
-  const others = await prisma.conversationParticipant.findMany({
-    where: {
-      conversationId: message.conversationId,
-      userId: { not: userId },
-    },
-    select: { userId: true },
-    take: 2,
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: message.conversationId },
+    select: { isGroup: true },
   })
 
-  if (others.length !== 1) return null
+  if (!conversation) return null
 
-  const blocked = await prisma.userBlock.findFirst({
-    where: {
-      OR: [
-        { blockerId: userId, blockedId: others[0].userId },
-        { blockerId: others[0].userId, blockedId: userId },
-      ],
-    },
-    select: { id: true },
-  })
+  if (!conversation.isGroup) {
+    const others = await prisma.conversationParticipant.findMany({
+      where: {
+        conversationId: message.conversationId,
+        userId: { not: userId },
+      },
+      select: { userId: true },
+      take: 2,
+    })
 
-  if (blocked) return null
+    if (others.length !== 1) return null
+
+    const blocked = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: others[0].userId },
+          { blockerId: others[0].userId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (blocked) return null
+  }
 
   return message
 }

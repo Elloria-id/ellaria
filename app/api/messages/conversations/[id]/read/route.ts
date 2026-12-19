@@ -31,50 +31,41 @@ async function getConversationAccess(
   conversationId: string,
   userId: string
 ) {
-  const participants = await prisma.conversationParticipant.findMany({
-    where: { conversationId },
-    select: {
-      id: true,
-      userId: true,
-      lastReadAt: true,
-    },
-    take: 3,
+  const [conversation, ownParticipant] = await Promise.all([
+    prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { isGroup: true },
+    }),
+    prisma.conversationParticipant.findFirst({
+      where: { conversationId, userId },
+      select: { id: true, userId: true, lastReadAt: true },
+    }),
+  ])
+
+  if (!conversation || !ownParticipant) return null
+  if (conversation.isGroup) {
+    return { ownParticipant, otherParticipant: null }
+  }
+
+  const otherParticipant = await prisma.conversationParticipant.findFirst({
+    where: { conversationId, userId: { not: userId } },
+    select: { id: true, userId: true, lastReadAt: true },
   })
 
-  if (participants.length !== 2) return null
-
-  const ownParticipant = participants.find(
-    (participant) => participant.userId === userId
-  )
-
-  const otherParticipant = participants.find(
-    (participant) => participant.userId !== userId
-  )
-
-  if (!ownParticipant || !otherParticipant) return null
+  if (!otherParticipant) return null
 
   const blocked = await prisma.userBlock.findFirst({
     where: {
       OR: [
-        {
-          blockerId: userId,
-          blockedId: otherParticipant.userId,
-        },
-        {
-          blockerId: otherParticipant.userId,
-          blockedId: userId,
-        },
+        { blockerId: userId, blockedId: otherParticipant.userId },
+        { blockerId: otherParticipant.userId, blockedId: userId },
       ],
     },
     select: { id: true },
   })
 
   if (blocked) return null
-
-  return {
-    ownParticipant,
-    otherParticipant,
-  }
+  return { ownParticipant, otherParticipant }
 }
 
 export async function GET(_req: Request, { params }: Context) {
@@ -121,7 +112,7 @@ export async function GET(_req: Request, { params }: Context) {
       data: {
         conversationId,
         otherReadAt:
-          access.otherParticipant.lastReadAt?.toISOString() ?? null,
+          access.otherParticipant?.lastReadAt?.toISOString() ?? null,
       },
     })
   } catch (error) {

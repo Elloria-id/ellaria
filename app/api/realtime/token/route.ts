@@ -46,6 +46,11 @@ export async function POST(req: Request) {
       )
     }
 
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { isGroup: true },
+    })
+
     const otherParticipants =
       await prisma.conversationParticipant.findMany({
         where: {
@@ -58,24 +63,24 @@ export async function POST(req: Request) {
         take: 2,
       })
 
-    if (otherParticipants.length !== 1) {
+    if (!conversation || (!conversation.isGroup && otherParticipants.length !== 1)) {
       return NextResponse.json(
         { success: false, message: 'Percakapan tidak valid' },
         { status: 403 }
       )
     }
 
-    const otherUserId = otherParticipants[0].userId
+    const otherUserId = otherParticipants[0]?.userId
 
-    const blocked = await prisma.userBlock.findFirst({
+    const blocked = conversation.isGroup ? null : await prisma.userBlock.findFirst({
       where: {
         OR: [
           {
             blockerId: session.user.id,
-            blockedId: otherUserId,
+            blockedId: otherUserId!,
           },
           {
-            blockerId: otherUserId,
+            blockerId: otherUserId!,
             blockedId: session.user.id,
           },
         ],

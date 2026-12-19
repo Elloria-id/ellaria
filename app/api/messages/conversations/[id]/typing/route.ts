@@ -77,14 +77,19 @@ export async function POST(req: Request, { params }: Context) {
         take: 2,
       })
 
-    if (otherParticipants.length !== 1) {
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { isGroup: true },
+    })
+
+    if (!conversation || (!conversation.isGroup && otherParticipants.length !== 1)) {
       return jsonResponse(
         { success: false, message: 'Percakapan tidak valid' },
         403
       )
     }
 
-    const blocked = await prisma.userBlock.findFirst({
+    const blocked = conversation.isGroup ? null : await prisma.userBlock.findFirst({
       where: {
         OR: [
           { blockerId: userId, blockedId: otherParticipants[0].userId },
