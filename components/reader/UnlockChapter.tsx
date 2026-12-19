@@ -60,9 +60,9 @@ export default function UnlockChapter({
   }
 
   return (
-    <main className="flex min-h-[75vh] items-center justify-center bg-[#05070a] px-5 py-12 text-white">
-      <section className="w-full max-w-md rounded-3xl border border-white/10 bg-[#10101a] p-7 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#A78BFA]/10 text-[#A78BFA]">
+    <main className="flex min-h-[75vh] items-center justify-center bg-[#101d2b] px-5 py-12 text-white">
+      <section className="w-full max-w-md rounded-3xl border border-sky-100/10 bg-white/[0.04] p-7 backdrop-blur-xl text-center">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-sky-100/10 bg-sky-200/10 text-sky-200">
           <Lock size={30} />
         </div>
 
@@ -74,9 +74,9 @@ export default function UnlockChapter({
           Buka chapter ini menggunakan Coin untuk melanjutkan membaca.
         </p>
 
-        <div className="my-6 flex items-center justify-center gap-2 rounded-xl border border-[#A78BFA]/20 bg-[#A78BFA]/10 px-4 py-4">
-          <Coins className="text-[#A78BFA]" size={21} />
-          <span className="text-lg font-bold text-[#A78BFA]">
+        <div className="my-6 flex items-center justify-center gap-2 rounded-xl border border-sky-100/15 bg-sky-100/[0.06] px-4 py-4">
+          <Coins className="text-[#BAE6FD]" size={21} />
+          <span className="text-lg font-bold text-[#BAE6FD]">
             {coinPrice} Coin
           </span>
         </div>
@@ -98,7 +98,7 @@ export default function UnlockChapter({
         {needsLogin ? (
           <Link
             href="/login"
-            className="block w-full rounded-xl bg-[#A78BFA] px-4 py-3 font-semibold text-black"
+            className="block w-full rounded-xl bg-[#BAE6FD] px-4 py-3 font-semibold text-black"
           >
             Masuk ke Ellaria
           </Link>
@@ -107,7 +107,7 @@ export default function UnlockChapter({
             type="button"
             onClick={unlock}
             disabled={loading || success}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#A78BFA] px-4 py-3 font-semibold text-black transition hover:bg-[#b9a5ff] disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#BAE6FD] px-4 py-3 font-semibold text-black transition hover:bg-sky-100 disabled:opacity-50"
           >
             {loading && <Loader2 size={17} className="animate-spin" />}
             {loading ? 'Memproses...' : 'Buka dengan Coin'}
@@ -116,7 +116,7 @@ export default function UnlockChapter({
 
         <Link
           href="/coins"
-          className="mt-4 block text-sm text-white/45 transition hover:text-[#A78BFA]"
+          className="mt-4 block text-sm text-white/45 transition hover:text-[#BAE6FD]"
         >
           Lihat saldo dan isi Coin
         </Link>

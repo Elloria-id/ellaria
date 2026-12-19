@@ -4,6 +4,12 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
+function privateJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers)
+  headers.set('Cache-Control', 'private, no-store, max-age=0')
+  return NextResponse.json(body, { ...init, headers })
+}
+
 async function getReaderAccess(
   userId: string,
   roles: string[],
@@ -109,7 +115,7 @@ export async function POST(req: Request) {
     const reader = await getAuthenticatedReader()
 
     if ('error' in reader) {
-      return NextResponse.json(
+      return privateJson(
         { success: false, message: reader.error },
         { status: reader.status }
       )
@@ -123,7 +129,7 @@ export async function POST(req: Request) {
       !body.seriesId ||
       !body.chapterId
     ) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           message: 'seriesId dan chapterId diperlukan',
@@ -140,7 +146,7 @@ export async function POST(req: Request) {
     )
 
     if (!access.allowed) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           message:
@@ -159,7 +165,7 @@ export async function POST(req: Request) {
       !Number.isFinite(rawLastPage) ||
       !Number.isFinite(rawProgress)
     ) {
-      return NextResponse.json(
+      return privateJson(
         { success: false, message: 'Progress tidak valid' },
         { status: 400 }
       )
@@ -209,14 +215,14 @@ export async function POST(req: Request) {
       },
     })
 
-    return NextResponse.json({
+    return privateJson({
       success: true,
       data: result,
     })
   } catch (error) {
     console.error('READING_PROGRESS_ERROR:', error)
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         message: 'Gagal menyimpan progress',
@@ -231,7 +237,7 @@ export async function GET(req: Request) {
     const reader = await getAuthenticatedReader()
 
     if ('error' in reader) {
-      return NextResponse.json(
+      return privateJson(
         { success: false, message: reader.error },
         { status: reader.status }
       )
@@ -242,7 +248,7 @@ export async function GET(req: Request) {
     const seriesId = searchParams.get('seriesId')
 
     if (!chapterId || !seriesId) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           message: 'chapterId dan seriesId diperlukan',
@@ -259,7 +265,7 @@ export async function GET(req: Request) {
     )
 
     if (!access.allowed) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           message:
@@ -281,14 +287,14 @@ export async function GET(req: Request) {
       },
     })
 
-    return NextResponse.json({
+    return privateJson({
       success: true,
       data: progress,
     })
   } catch (error) {
     console.error('READING_PROGRESS_GET_ERROR:', error)
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         message: 'Gagal mengambil progress',

@@ -271,24 +271,24 @@ export default function HistoryPage() {
 
   if (loading) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="min-h-screen bg-[#101d2b] px-4 py-8 text-white sm:px-6">
         <div className="flex justify-center py-12">
-          <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent" />
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-sky-200/20 border-t-sky-200" />
         </div>
       </div>
     )
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">Riwayat Membaca</h1>
+    <div className="min-h-screen bg-[#101d2b] px-4 py-8 text-white sm:px-6">
+      <div className="mx-auto mb-6 flex max-w-5xl items-center justify-between gap-3">
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Riwayat Membaca</h1>
         {history.length > 0 && (
           <button
             type="button"
             onClick={clearHistory}
             disabled={isAnyDeleting}
-            className="btn-secondary text-red-400 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            className="rounded-xl border border-red-300/20 bg-red-400/10 px-3 py-2 text-xs font-semibold text-red-200 transition hover:bg-red-400/15 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {clearingAll ? 'Menghapus...' : 'Hapus Semua'}
           </button>
@@ -299,7 +299,7 @@ export default function HistoryPage() {
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
           aria-live="polite"
-          className={`mb-4 rounded-xl border px-4 py-3 text-sm ${
+          className={`mx-auto mb-4 max-w-5xl rounded-xl border px-4 py-3 text-sm ${
             feedback.type === 'success'
               ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
               : 'border-red-400/30 bg-red-500/10 text-red-200'
@@ -310,22 +310,22 @@ export default function HistoryPage() {
       )}
 
       {errorMessage ? (
-        <div className="glass-card p-8 text-center">
+        <div className="mx-auto max-w-5xl rounded-2xl border border-sky-100/10 bg-white/[0.04] p-8 text-center backdrop-blur-xl">
           <p className="text-red-300 text-sm mb-4">{errorMessage}</p>
           <button
             type="button"
             onClick={() => loadHistory()}
-            className="btn-secondary text-sm"
+            className="rounded-xl border border-sky-100/15 bg-white/[0.06] px-4 py-2 text-sm text-sky-100 transition hover:bg-white/10"
           >
             Coba Lagi
           </button>
         </div>
       ) : history.length === 0 ? (
-        <div className="text-center py-12">
+        <div className="mx-auto max-w-5xl rounded-2xl border border-sky-100/10 bg-white/[0.03] py-12 text-center">
           <p className="text-gray-400">Belum ada riwayat membaca</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="mx-auto max-w-5xl space-y-3">
           {history.map((item) => {
             const isDeletingThis = deletingId === item.id
             const hasProgress =
@@ -337,7 +337,7 @@ export default function HistoryPage() {
             return (
               <div
                 key={item.id}
-                className="flex items-center justify-between glass-card p-4"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-sky-100/10 bg-white/[0.04] p-3 shadow-lg shadow-black/10 backdrop-blur-xl sm:p-4"
               >
                 <Link
                   href={`/reader/${item.series.slug}/${item.chapterId}`}
@@ -361,7 +361,7 @@ export default function HistoryPage() {
                         {new Date(item.lastReadAt).toLocaleDateString()}
                       </p>
                       {displayProgress !== null && (
-                        <span className="text-xs text-[#A78BFA] font-medium">
+                        <span className="text-xs font-medium text-sky-200">
                           Progres {displayProgress}%
                         </span>
                       )}
@@ -373,7 +373,7 @@ export default function HistoryPage() {
                   onClick={() => removeItem(item.id)}
                   disabled={isAnyDeleting}
                   aria-label={`Hapus riwayat ${item.series.title}`}
-                  className="p-2 rounded hover:bg-white/10 transition-colors text-gray-400 hover:text-red-400 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ml-2"
+                  className="ml-2 shrink-0 rounded-xl p-2 text-white/45 transition-colors hover:bg-red-400/10 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

@@ -29,6 +29,7 @@ export default function ContinueReading() {
     async function loadHistory() {
       try {
         const res = await fetch('/api/history?limit=10', {
+          cache: 'no-store',
           signal: controller.signal,
         })
 
