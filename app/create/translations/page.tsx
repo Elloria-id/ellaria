@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowLeft,
@@ -68,6 +68,8 @@ export default function CreatorTranslationsPage() {
   const [filter, setFilter] = useState<FilterType>('ALL')
   const [selected, setSelected] = useState<Assignment | null>(null)
   const [reviewNote, setReviewNote] = useState('')
+  const [detailLoadedId, setDetailLoadedId] = useState<string | null>(null)
+  const detailRequestId = useRef(0)
 
   const loadAssignments = useCallback(async () => {
     setLoading(true)
@@ -217,10 +219,12 @@ export default function CreatorTranslationsPage() {
   }
 
   async function openAssignment(item: Assignment) {
+    const requestId = ++detailRequestId.current
     setSelected(item)
     setReviewNote(item.reviewNote || '')
     setError('')
     setMessage('')
+    setDetailLoadedId(null)
     setDetailLoading(true)
 
     try {
@@ -234,19 +238,26 @@ export default function CreatorTranslationsPage() {
         throw new Error(result.message || 'Gagal memuat isi terjemahan.')
       }
 
-      setSelected((current) =>
-        current?.id === item.id
-          ? { ...current, ...result.data }
-          : current
-      )
+      if (detailRequestId.current === requestId) {
+        setSelected((current) =>
+          current?.id === item.id
+            ? { ...current, ...result.data }
+            : current
+        )
+        setDetailLoadedId(item.id)
+      }
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Gagal memuat isi terjemahan.'
-      )
+      if (detailRequestId.current === requestId) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'Gagal memuat isi terjemahan.'
+        )
+      }
     } finally {
-      setDetailLoading(false)
+      if (detailRequestId.current === requestId) {
+        setDetailLoading(false)
+      }
     }
   }
 
@@ -447,7 +458,12 @@ export default function CreatorTranslationsPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelected(null)}
+                  onClick={() => {
+                    detailRequestId.current += 1
+                    setDetailLoading(false)
+                    setDetailLoadedId(null)
+                    setSelected(null)
+                  }}
                   aria-label="Tutup pemeriksaan"
                   className="rounded-xl border border-white/10 p-2 text-white/55 hover:bg-white/[0.07]"
                 >
@@ -515,7 +531,7 @@ export default function CreatorTranslationsPage() {
                       <button
                         type="button"
                         onClick={() => void reviewTranslation('REVISION_REQUESTED')}
-                        disabled={reviewing || detailLoading || !reviewNote.trim()}
+                        disabled={reviewing || detailLoading || detailLoadedId !== selected.id || !reviewNote.trim()}
                         className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200/20 bg-amber-200/10 px-4 py-3 text-sm font-semibold text-amber-100 transition hover:bg-amber-200/15 disabled:opacity-40"
                       >
                         {reviewing ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />}
@@ -524,7 +540,7 @@ export default function CreatorTranslationsPage() {
                       <button
                         type="button"
                         onClick={() => void reviewTranslation('APPROVED')}
-                        disabled={reviewing || detailLoading}
+                        disabled={reviewing || detailLoading || detailLoadedId !== selected.id}
                         className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200/20 bg-emerald-200/10 px-4 py-3 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-200/15 disabled:opacity-40"
                       >
                         {reviewing ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
