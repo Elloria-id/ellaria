@@ -14,6 +14,8 @@ import {
   Search,
   Filter,
   X,
+  RotateCcw,
+  LockKeyhole,
 } from 'lucide-react'
 
 type Task = {
@@ -35,7 +37,13 @@ type Task = {
   }
 }
 
-type FilterType = 'ALL' | 'ASSIGNED' | 'IN_PROGRESS' | 'SUBMITTED'
+type FilterType =
+  | 'ALL'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'SUBMITTED'
+  | 'REVISION_REQUESTED'
+  | 'APPROVED'
 
 export default function TranslatorDashboard() {
   const [tasks, setTasks] = useState<Task[]>([])
@@ -77,6 +85,8 @@ export default function TranslatorDashboard() {
     assigned: tasks.filter((task) => task.status === 'ASSIGNED').length,
     progress: tasks.filter((task) => task.status === 'IN_PROGRESS').length,
     submitted: tasks.filter((task) => task.status === 'SUBMITTED').length,
+    revision: tasks.filter((task) => task.status === 'REVISION_REQUESTED').length,
+    approved: tasks.filter((task) => task.status === 'APPROVED').length,
   }), [tasks])
 
   const filteredTasks = useMemo(() => {
@@ -98,21 +108,35 @@ export default function TranslatorDashboard() {
   }, [tasks, search, activeFilter])
 
   function statusLabel(status: string) {
-    if (status === 'SUBMITTED') return 'Terkirim'
-    if (status === 'IN_PROGRESS') return 'Dikerjakan'
-    return 'Tugas baru'
+    switch (status) {
+      case 'SUBMITTED':
+        return 'Menunggu pemeriksaan'
+      case 'IN_PROGRESS':
+        return 'Sedang dikerjakan'
+      case 'REVISION_REQUESTED':
+        return 'Perlu revisi'
+      case 'APPROVED':
+        return 'Disetujui'
+      case 'ASSIGNED':
+      default:
+        return 'Tugas baru'
+    }
   }
 
   function statusStyle(status: string) {
-    if (status === 'SUBMITTED') {
-      return 'border-emerald-200/15 bg-emerald-200/10 text-emerald-100'
+    switch (status) {
+      case 'SUBMITTED':
+        return 'border-sky-200/20 bg-sky-200/10 text-sky-100'
+      case 'IN_PROGRESS':
+        return 'border-blue-200/20 bg-blue-200/10 text-blue-100'
+      case 'REVISION_REQUESTED':
+        return 'border-amber-200/20 bg-amber-200/10 text-amber-100'
+      case 'APPROVED':
+        return 'border-emerald-200/20 bg-emerald-200/10 text-emerald-100'
+      case 'ASSIGNED':
+      default:
+        return 'border-white/15 bg-white/[0.06] text-white/65'
     }
-
-    if (status === 'IN_PROGRESS') {
-      return 'border-sky-200/20 bg-sky-200/10 text-sky-100'
-    }
-
-    return 'border-amber-200/15 bg-amber-200/10 text-amber-100'
   }
 
   function formatDate(value: string) {
@@ -131,25 +155,28 @@ export default function TranslatorDashboard() {
     { label: 'Semua', value: 'ALL' },
     { label: 'Tugas baru', value: 'ASSIGNED' },
     { label: 'Dikerjakan', value: 'IN_PROGRESS' },
-    { label: 'Terkirim', value: 'SUBMITTED' },
+    { label: 'Menunggu pemeriksaan', value: 'SUBMITTED' },
+    { label: 'Perlu revisi', value: 'REVISION_REQUESTED' },
+    { label: 'Disetujui', value: 'APPROVED' },
   ]
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#172838] px-4 pb-28 pt-6 text-white sm:px-6">
+    <main className="relative min-h-screen overflow-hidden bg-[#142638] px-3 pb-28 pt-5 text-white sm:px-6 sm:pt-7">
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -left-32 top-20 h-80 w-80 rounded-full bg-sky-300/[0.07] blur-3xl" />
-        <div className="absolute -right-32 top-[35%] h-96 w-96 rounded-full bg-blue-300/[0.06] blur-3xl" />
+        <div className="absolute -left-36 top-16 h-80 w-80 rounded-full bg-sky-300/[0.07] blur-3xl" />
+        <div className="absolute -right-36 top-[32%] h-96 w-96 rounded-full bg-blue-300/[0.06] blur-3xl" />
+        <div className="absolute bottom-[-180px] left-[35%] h-80 w-80 rounded-full bg-slate-300/[0.035] blur-3xl" />
       </div>
 
       <div className="relative mx-auto max-w-6xl">
-        <header className="overflow-hidden rounded-[28px] border border-sky-100/10 bg-gradient-to-br from-[#2a465e]/90 via-[#20384d]/95 to-[#142638] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.18)] backdrop-blur-2xl sm:p-9">
+        <header className="overflow-hidden rounded-[28px] border border-sky-100/[0.12] bg-gradient-to-br from-[#2c4961]/90 via-[#203b52]/95 to-[#142638] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.2)] backdrop-blur-2xl sm:p-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-100/15 bg-sky-100/10 text-sky-100 shadow-inner">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-100/15 bg-sky-100/[0.09] text-sky-100 shadow-inner">
                 <Languages size={23} />
               </div>
 
-              <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.24em] text-sky-100/60">
+              <p className="mt-5 text-[10px] font-semibold uppercase tracking-[0.24em] text-sky-100/55">
                 Ellaria Workspace
               </p>
 
@@ -158,8 +185,8 @@ export default function TranslatorDashboard() {
               </h1>
 
               <p className="mt-3 max-w-xl text-sm leading-6 text-slate-200/65">
-                Semua pekerjaan penerjemahan Novel dalam satu ruang kerja.
-                Lanjutkan draft dan kirim hasilnya kepada Creator.
+                Kelola semua tugas penerjemahan Novel. Simpan draft,
+                kirim hasil kepada Creator, dan pantau proses pemeriksaan.
               </p>
             </div>
 
@@ -167,7 +194,7 @@ export default function TranslatorDashboard() {
               type="button"
               onClick={() => void loadTasks()}
               disabled={loading}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.07] px-4 py-3 text-sm font-medium text-white/80 transition hover:border-sky-100/20 hover:bg-white/[0.11] disabled:opacity-50"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-medium text-white/80 transition hover:border-sky-100/20 hover:bg-white/[0.1] disabled:opacity-50"
             >
               <RefreshCw
                 size={16}
@@ -177,24 +204,24 @@ export default function TranslatorDashboard() {
             </button>
           </div>
 
-          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             <div className="rounded-2xl border border-white/[0.08] bg-[#102235]/45 p-4 backdrop-blur-xl">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs text-white/50">Tugas baru</span>
-                <Clock3 size={18} className="text-amber-100/80" />
+                <Clock3 size={17} className="text-white/60" />
               </div>
               <p className="mt-3 text-3xl font-semibold tabular-nums">
                 {counts.assigned}
               </p>
               <p className="mt-1 text-[11px] text-white/35">
-                Menunggu dikerjakan
+                Belum dikerjakan
               </p>
             </div>
 
             <div className="rounded-2xl border border-white/[0.08] bg-[#102235]/45 p-4 backdrop-blur-xl">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs text-white/50">Dalam proses</span>
-                <BookOpen size={18} className="text-sky-100/80" />
+                <BookOpen size={17} className="text-sky-100/80" />
               </div>
               <p className="mt-3 text-3xl font-semibold tabular-nums">
                 {counts.progress}
@@ -205,24 +232,50 @@ export default function TranslatorDashboard() {
             </div>
 
             <div className="rounded-2xl border border-white/[0.08] bg-[#102235]/45 p-4 backdrop-blur-xl">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-white/50">Terkirim</span>
-                <CheckCircle2 size={18} className="text-emerald-100/80" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-white/50">Pemeriksaan</span>
+                <Clock3 size={17} className="text-sky-100/80" />
               </div>
               <p className="mt-3 text-3xl font-semibold tabular-nums">
                 {counts.submitted}
               </p>
               <p className="mt-1 text-[11px] text-white/35">
-                Sudah dikirim ke Creator
+                Menunggu Creator
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.08] bg-[#102235]/45 p-4 backdrop-blur-xl">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-white/50">Perlu revisi</span>
+                <RotateCcw size={17} className="text-amber-100/80" />
+              </div>
+              <p className="mt-3 text-3xl font-semibold tabular-nums">
+                {counts.revision}
+              </p>
+              <p className="mt-1 text-[11px] text-white/35">
+                Perlu diperbaiki
+              </p>
+            </div>
+
+            <div className="col-span-2 rounded-2xl border border-white/[0.08] bg-[#102235]/45 p-4 backdrop-blur-xl sm:col-span-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-white/50">Disetujui</span>
+                <CheckCircle2 size={17} className="text-emerald-100/80" />
+              </div>
+              <p className="mt-3 text-3xl font-semibold tabular-nums">
+                {counts.approved}
+              </p>
+              <p className="mt-1 text-[11px] text-white/35">
+                Selesai diperiksa
               </p>
             </div>
           </div>
         </header>
 
         <section className="mt-7">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sky-100/45">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-sky-100/45">
                 Workspace
               </p>
               <h2 className="mt-1 text-xl font-semibold">
@@ -238,7 +291,7 @@ export default function TranslatorDashboard() {
             </span>
           </div>
 
-          <div className="mt-5 rounded-2xl border border-white/[0.08] bg-[#102235]/55 p-3 backdrop-blur-xl">
+          <div className="mt-5 rounded-2xl border border-white/[0.08] bg-[#102235]/55 p-3 shadow-[0_12px_35px_rgba(0,0,0,0.12)] backdrop-blur-xl">
             <div className="relative">
               <Search
                 size={17}
@@ -257,7 +310,7 @@ export default function TranslatorDashboard() {
                   type="button"
                   onClick={() => setSearch('')}
                   aria-label="Hapus pencarian"
-                  className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-white/40 hover:bg-white/10 hover:text-white"
+                  className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-white/40 transition hover:bg-white/10 hover:text-white"
                 >
                   <X size={16} />
                 </button>
@@ -350,7 +403,14 @@ export default function TranslatorDashboard() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${statusStyle(task.status)}`}>
+                        <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium ${statusStyle(task.status)}`}>
+                          {task.status === 'APPROVED' ? (
+                            <LockKeyhole size={11} />
+                          ) : task.status === 'REVISION_REQUESTED' ? (
+                            <RotateCcw size={11} />
+                          ) : task.status === 'SUBMITTED' ? (
+                            <Clock3 size={11} />
+                          ) : null}
                           {statusLabel(task.status)}
                         </span>
 
@@ -377,7 +437,7 @@ export default function TranslatorDashboard() {
                       href={`/translator/tasks/${encodeURIComponent(task.id)}`}
                       className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-sky-100/20 bg-sky-100/10 px-4 py-3 text-sm font-semibold text-sky-50 transition hover:border-sky-100/35 hover:bg-sky-100/15"
                     >
-                      Buka tugas
+                      {task.status === 'APPROVED' ? 'Lihat hasil' : 'Buka tugas'}
                       <ArrowRight size={16} />
                     </Link>
                   </div>
