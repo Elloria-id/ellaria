@@ -1129,7 +1129,7 @@ export default function DirectMessagePage() {
                       </div>
                     </div>
 
-                    {isLastReadMessage && (
+                    {isLastReadMessage && !conversation.isGroup && (
                       <p className="mt-1 text-right text-[10px] font-medium text-sky-200/65">
                         Dilihat
                       </p>
