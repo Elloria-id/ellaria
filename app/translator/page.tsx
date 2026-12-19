@@ -15,7 +15,7 @@ import {
   Filter,
   X,
   RotateCcw,
-  LockKeyhole,
+  Lock,
 } from 'lucide-react'
 
 type Task = {
@@ -405,7 +405,7 @@ export default function TranslatorDashboard() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium ${statusStyle(task.status)}`}>
                           {task.status === 'APPROVED' ? (
-                            <LockKeyhole size={11} />
+                            <Lock size={11} />
                           ) : task.status === 'REVISION_REQUESTED' ? (
                             <RotateCcw size={11} />
                           ) : task.status === 'SUBMITTED' ? (
