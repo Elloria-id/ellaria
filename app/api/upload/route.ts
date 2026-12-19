@@ -330,7 +330,9 @@ export async function POST(req: Request) {
           : 'jpg'
 
     const storageKey =
-      `${data.folder}/${user.id}-${randomUUID()}.${fileExt}`
+      data.folder === 'chapters'
+        ? `chapters/${user.id}/${data.chapterId}/${randomUUID()}.${fileExt}`
+        : `${data.folder}/${user.id}-${randomUUID()}.${fileExt}`
 
     const url = await getStorageProvider().upload(
       storageKey,
