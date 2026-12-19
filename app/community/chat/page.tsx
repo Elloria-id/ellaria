@@ -343,8 +343,8 @@ export default function GlobalChatPage() {
       <header className="relative z-10 flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#0c1b2b]/95 px-3 pb-3 pt-[calc(12px+env(safe-area-inset-top))] shadow-lg backdrop-blur-2xl sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <Link
-            href="/community"
-            aria-label="Kembali ke Community"
+            href="/chat"
+            aria-label="Kembali ke daftar Chat"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/70 transition hover:bg-white/[0.08]"
           >
             <ArrowLeft className="h-5 w-5" />

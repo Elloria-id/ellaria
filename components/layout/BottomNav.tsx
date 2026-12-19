@@ -30,7 +30,7 @@ const navItems = [
   },
   {
     label: 'Chat',
-    href: ROUTES.legacyChat,
+    href: ROUTES.chat,
     icon: MessageCircle,
   },
   {
@@ -48,10 +48,8 @@ export function BottomNav() {
       return pathname === ROUTES.home
     }
 
-    if (href === ROUTES.legacyChat) {
+    if (href === ROUTES.chat) {
       return (
-        pathname === ROUTES.legacyChat ||
-        pathname.startsWith(`${ROUTES.legacyChat}/`) ||
         pathname === ROUTES.chat ||
         pathname.startsWith(`${ROUTES.chat}/`)
       )
@@ -63,6 +61,10 @@ export function BottomNav() {
     )
   }
 
+  const isConversationRoom =
+    (pathname.startsWith('/chat/') && pathname !== '/chat/') ||
+    pathname === '/community/chat'
+
   const hiddenRoutes = [
     '/reader/',
     '/login',
@@ -73,7 +75,7 @@ export function BottomNav() {
     pathname.startsWith(route)
   )
 
-  if (shouldHide) return null
+  if (shouldHide || isConversationRoom) return null
 
   return (
     <nav
