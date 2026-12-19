@@ -42,6 +42,12 @@ async function getAccess(conversationId: string, userId: string) {
 
   if (!participant) return null
 
+  const conversationState = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    select: { requestStatus: true },
+  })
+  if (!conversationState || conversationState.requestStatus === 'DECLINED') return null
+
   const otherParticipants =
     await prisma.conversationParticipant.findMany({
       where: {
@@ -246,6 +252,20 @@ export async function POST(req: Request, { params }: Context) {
       )
     }
 
+    const requestState = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { requestStatus: true, requesterId: true, _count: { select: { messages: true } } },
+    })
+
+    if (!requestState || requestState.requestStatus === 'DECLINED') {
+      return jsonResponse({ success: false, message: 'Permintaan pesan ini tidak tersedia.' }, 403)
+    }
+
+    if (requestState.requestStatus === 'PENDING' &&
+      (requestState.requesterId !== userId || requestState._count.messages > 0)) {
+      return jsonResponse({ success: false, message: 'Tunggu sampai penerima menerima permintaan pesan sebelum mengirim pesan lagi.' }, 403)
+    }
+
     let body: unknown
 
     try {
@@ -312,6 +332,20 @@ export async function POST(req: Request, { params }: Context) {
     }
 
     const message = await prisma.$transaction(async (tx) => {
+      const currentConversation = await tx.conversation.findUnique({
+        where: { id: conversationId },
+        select: { requestStatus: true, requesterId: true, _count: { select: { messages: true } } },
+      })
+
+      if (!currentConversation || currentConversation.requestStatus === 'DECLINED') {
+        throw new Error('DM_REQUEST_UNAVAILABLE')
+      }
+
+      if (currentConversation.requestStatus === 'PENDING' &&
+        (currentConversation.requesterId !== userId || currentConversation._count.messages > 0)) {
+        throw new Error('DM_REQUEST_ALREADY_SENT')
+      }
+
       const created = await tx.directMessage.create({
         data: {
           conversationId,
@@ -400,6 +434,13 @@ export async function POST(req: Request, { params }: Context) {
       201
     )
   } catch (error) {
+    if (error instanceof Error && error.message === 'DM_REQUEST_ALREADY_SENT') {
+      return jsonResponse({ success: false, message: 'Pesan pembuka sudah terkirim. Tunggu sampai penerima menerima permintaan pesan.' }, 403)
+    }
+    if (error instanceof Error && error.message === 'DM_REQUEST_UNAVAILABLE') {
+      return jsonResponse({ success: false, message: 'Permintaan pesan ini tidak tersedia.' }, 403)
+    }
+
     console.error('SEND_DIRECT_MESSAGE_ERROR:', error)
 
     return jsonResponse(

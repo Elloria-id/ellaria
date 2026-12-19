@@ -68,6 +68,8 @@ type Message = {
 type Conversation = {
   id: string
   otherUser: ChatUser | null
+  requestStatus?: string
+  requesterId?: string | null
   streak: {
     currentStreak: number
     longestStreak: number
@@ -229,9 +231,24 @@ export default function DirectMessagePage() {
       throw new Error(result.message || 'Percakapan tidak ditemukan.')
     }
 
-    const found = (result.data || []).find(
+    let found = (result.data || []).find(
       (item: Conversation) => item.id === conversationId
     )
+
+    if (!found) {
+      const requestResponse = await fetch('/api/messages/requests', { cache: 'no-store' })
+      const requestResult = await requestResponse.json()
+      const request = (requestResult.data || []).find((item: any) => item.id === conversationId)
+      if (request?.requester) {
+        found = {
+          id: request.id,
+          otherUser: request.requester,
+          requestStatus: 'PENDING',
+          requesterId: request.requester.id,
+          streak: null,
+        }
+      }
+    }
 
     if (!found) {
       throw new Error('Percakapan tidak ditemukan atau akses ditolak.')
@@ -857,6 +874,8 @@ export default function DirectMessagePage() {
   }
 
   const user = conversation?.otherUser
+  const isIncomingPending = conversation?.requestStatus === 'PENDING' && conversation.requesterId !== ownId
+  const isOutgoingPending = conversation?.requestStatus === 'PENDING' && conversation.requesterId === ownId
   const streak = conversation?.streak
   const activeStreak = streak?.isActive && streak.currentStreak > 0
 
@@ -989,6 +1008,15 @@ export default function DirectMessagePage() {
         ref={scrollContainerRef}
         className="flex-1 overflow-y-auto px-3 py-4 sm:px-5"
       >
+        {(isIncomingPending || isOutgoingPending) && (
+          <div className="mx-auto mb-4 max-w-2xl rounded-xl border border-sky-100/15 bg-sky-100/[0.05] px-4 py-3 text-xs leading-5 text-sky-100/75">
+            {isIncomingPending
+              ? 'Ini adalah pesan pembuka. Terima permintaan dari halaman Chat untuk mulai membalas.'
+              : messages.length > 0
+                ? 'Pesan pembuka sudah terkirim. Tunggu sampai penerima menerima permintaanmu.'
+                : 'Kirim satu pesan pembuka. Kamu bisa mengirim pesan lain setelah permintaan diterima.'}
+          </div>
+        )}
         {activeStreak ? (
           <div className="mx-auto mb-4 flex max-w-md items-center justify-center gap-2 rounded-lg border border-orange-300/10 bg-orange-300/[0.05] px-3 py-2 text-[11px] text-orange-200/80">
             <Flame size={13} />
@@ -1200,6 +1228,7 @@ export default function DirectMessagePage() {
         )}
       </section>
 
+      {!isIncomingPending && !(isOutgoingPending && messages.length > 0) ? (
       <footer className="shrink-0 border-t border-white/[0.08] bg-[#0c1421] px-3 py-3 sm:px-5">
         {replyTo && (
           <div className="mx-auto mb-2 flex max-w-2xl items-center justify-between rounded-lg border border-sky-100/10 bg-sky-100/[0.05] px-3 py-2 text-xs text-white/55">
@@ -1273,6 +1302,11 @@ export default function DirectMessagePage() {
           </button>
         </form>
       </footer>
+      ) : (
+        <div className="shrink-0 border-t border-white/[0.08] bg-[#0c1421] px-4 py-4 text-center text-xs text-white/40">
+          {isIncomingPending ? 'Terima permintaan pesan untuk mulai membalas.' : 'Menunggu penerima menerima permintaan pesan.'}
+        </div>
+      )}
     </main>
   )
                               }

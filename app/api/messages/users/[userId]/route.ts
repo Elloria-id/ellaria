@@ -22,6 +22,13 @@ export async function POST(_req: Request, { params }: Context) {
       )
     }
 
+    if (session.user.isBanned) {
+      return NextResponse.json(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        { status: 403 }
+      )
+    }
+
     const currentUserId = session.user.id
     const targetUserId = params.userId
 
@@ -113,11 +120,16 @@ export async function POST(_req: Request, { params }: Context) {
                 (participant) => participant.userId === targetUserId
               )
             ) {
+              if (existing.requestStatus === 'DECLINED') {
+                throw new Error('DM_REQUEST_DECLINED')
+              }
               return existing
             }
 
             return tx.conversation.create({
               data: {
+                requestStatus: 'PENDING',
+                requesterId: currentUserId,
                 participants: {
                   create: [
                     { userId: currentUserId },
@@ -150,6 +162,13 @@ export async function POST(_req: Request, { params }: Context) {
 
         break
       } catch (error) {
+        if (error instanceof Error && error.message === 'DM_REQUEST_DECLINED') {
+          return NextResponse.json(
+            { success: false, message: 'Permintaan pesan sebelumnya ditolak oleh pengguna ini.' },
+            { status: 403 }
+          )
+        }
+
         if (error instanceof Error && error.message === 'DM_BLOCKED') {
           return NextResponse.json(
             {
