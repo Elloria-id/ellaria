@@ -298,7 +298,7 @@ export default function TranslationEditorPage() {
                 <h3 className="font-semibold">Hasil terjemahan</h3>
               </div>
               <p className="mt-1 text-xs text-white/35">
-                {task.targetLanguage} · Bisa diedit dan disimpan
+                {task.targetLanguage} · Draft tersimpan terpisah
               </p>
             </div>
 
