@@ -88,11 +88,11 @@ export default function CreatorTranslationsPage() {
         : []
 
       setAssignments(data)
-      setSelected((current) =>
-        current
-          ? data.find((item) => item.id === current.id) ?? null
-          : null
-      )
+      setSelected((current) => {
+        if (!current) return null
+        const refreshed = data.find((item) => item.id === current.id)
+        return refreshed ? { ...current, ...refreshed } : null
+      })
     } catch (cause) {
       setError(
         cause instanceof Error
