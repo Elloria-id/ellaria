@@ -41,7 +41,11 @@ async function getConversationAccess(
     take: 3,
   })
 
-  if (participants.length !== 2) return null
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    select: { isGroup: true },
+  })
+  if (!conversation) return null
 
   const ownParticipant = participants.find(
     (participant) => participant.userId === userId
@@ -51,7 +55,8 @@ async function getConversationAccess(
     (participant) => participant.userId !== userId
   )
 
-  if (!ownParticipant || !otherParticipant) return null
+  if (!ownParticipant || (!conversation.isGroup && !otherParticipant)) return null
+  if (conversation.isGroup) return { ownParticipant, otherParticipant: null }
 
   const blocked = await prisma.userBlock.findFirst({
     where: {
@@ -121,7 +126,7 @@ export async function GET(_req: Request, { params }: Context) {
       data: {
         conversationId,
         otherReadAt:
-          access.otherParticipant.lastReadAt?.toISOString() ?? null,
+          access.otherParticipant?.lastReadAt?.toISOString() ?? null,
       },
     })
   } catch (error) {
