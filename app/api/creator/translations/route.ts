@@ -62,8 +62,6 @@ export async function GET() {
         id: true,
         sourceLanguage: true,
         targetLanguage: true,
-        sourceSnapshot: true,
-        translatedContent: true,
         status: true,
         reviewNote: true,
         assignedAt: true,
