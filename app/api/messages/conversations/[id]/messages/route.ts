@@ -48,12 +48,6 @@ async function getAccess(conversationId: string, userId: string) {
   })
   if (!conversationState || conversationState.requestStatus === 'DECLINED') return null
 
-  const conversationState = await prisma.conversation.findUnique({
-    where: { id: conversationId },
-    select: { isGroup: true },
-  })
-  if (!conversationState) return null
-
   if (conversationState.isGroup) return participant
 
   const otherParticipants =
