@@ -329,3 +329,7 @@ export default function ChatPage() {
               )}
             </div>
         </>
+      </section>
+    </main>
+  )
+}
