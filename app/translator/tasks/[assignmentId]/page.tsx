@@ -17,9 +17,9 @@ import {
   Type,
   RotateCw,
   RotateCcw,
-  LockKeyhole,
+  Lock,
   RefreshCw,
-  MessageSquareText,
+  MessageSquare,
 } from 'lucide-react'
 
 type Assignment = {
@@ -263,7 +263,7 @@ export default function TranslationEditorPage() {
               ) : isRevisionRequested ? (
                 <RotateCcw size={13} />
               ) : isLocked ? (
-                <LockKeyhole size={13} />
+                <Lock size={13} />
               ) : (
                 <Clock3 size={13} />
               )}
@@ -280,7 +280,7 @@ export default function TranslationEditorPage() {
         {isRevisionRequested && (
           <section className="mt-4 rounded-2xl border border-amber-200/20 bg-amber-200/[0.07] p-4 sm:p-5">
             <div className="flex items-start gap-3">
-              <MessageSquareText
+              <MessageSquare
                 size={20}
                 className="mt-0.5 shrink-0 text-amber-100"
               />
@@ -316,7 +316,7 @@ export default function TranslationEditorPage() {
 
         {isApproved && (
           <div className="mt-4 flex items-start gap-3 rounded-2xl border border-emerald-200/20 bg-emerald-200/[0.07] p-4 text-emerald-50">
-            <LockKeyhole size={19} className="mt-0.5 shrink-0 text-emerald-100" />
+            <Lock size={19} className="mt-0.5 shrink-0 text-emerald-100" />
             <div>
               <p className="text-sm font-semibold">
                 Terjemahan disetujui dan terkunci
@@ -386,7 +386,7 @@ export default function TranslationEditorPage() {
                 <h3 className="font-semibold">Hasil terjemahan</h3>
                 {isLocked && (
                   <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] text-white/45">
-                    <LockKeyhole size={11} />
+                    <Lock size={11} />
                     Terkunci
                   </span>
                 )}
@@ -456,7 +456,7 @@ export default function TranslationEditorPage() {
                 </div>
               ) : (
                 <span className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs text-white/45">
-                  <LockKeyhole size={14} />
+                  <Lock size={14} />
                   {isApproved
                     ? 'Terjemahan telah disetujui'
                     : 'Menunggu pemeriksaan'}
