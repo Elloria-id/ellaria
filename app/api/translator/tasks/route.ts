@@ -81,6 +81,10 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       data: tasks,
+    }, {
+      headers: {
+        'Cache-Control': 'private, no-store, max-age=0',
+      },
     })
   } catch (error) {
     console.error('TRANSLATOR_TASKS_ERROR:', error)
