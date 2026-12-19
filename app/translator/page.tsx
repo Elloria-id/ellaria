@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   Languages,
@@ -11,6 +11,9 @@ import {
   RefreshCw,
   ArrowRight,
   AlertCircle,
+  Search,
+  Filter,
+  X,
 } from 'lucide-react'
 
 type Task = {
@@ -32,10 +35,14 @@ type Task = {
   }
 }
 
+type FilterType = 'ALL' | 'ASSIGNED' | 'IN_PROGRESS' | 'SUBMITTED'
+
 export default function TranslatorDashboard() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [activeFilter, setActiveFilter] = useState<FilterType>('ALL')
 
   const loadTasks = useCallback(async () => {
     setLoading(true)
@@ -49,17 +56,13 @@ export default function TranslatorDashboard() {
       const result = await response.json()
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || 'Gagal memuat tugas.'
-        )
+        throw new Error(result.message || 'Gagal memuat tugas.')
       }
 
-      setTasks(result.data ?? [])
+      setTasks(Array.isArray(result.data) ? result.data : [])
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Terjadi kesalahan.'
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
       )
     } finally {
       setLoading(false)
@@ -70,17 +73,29 @@ export default function TranslatorDashboard() {
     void loadTasks()
   }, [loadTasks])
 
-  const assigned = tasks.filter(
-    (task) => task.status === 'ASSIGNED'
-  ).length
+  const counts = useMemo(() => ({
+    assigned: tasks.filter((task) => task.status === 'ASSIGNED').length,
+    progress: tasks.filter((task) => task.status === 'IN_PROGRESS').length,
+    submitted: tasks.filter((task) => task.status === 'SUBMITTED').length,
+  }), [tasks])
 
-  const progress = tasks.filter(
-    (task) => task.status === 'IN_PROGRESS'
-  ).length
+  const filteredTasks = useMemo(() => {
+    const keyword = search.trim().toLowerCase()
 
-  const submitted = tasks.filter(
-    (task) => task.status === 'SUBMITTED'
-  ).length
+    return tasks.filter((task) => {
+      const matchesFilter =
+        activeFilter === 'ALL' || task.status === activeFilter
+
+      const matchesSearch =
+        !keyword ||
+        task.chapter.series.title.toLowerCase().includes(keyword) ||
+        String(task.chapter.chapterNumber).includes(keyword) ||
+        (task.chapter.title || '').toLowerCase().includes(keyword) ||
+        task.targetLanguage.toLowerCase().includes(keyword)
+
+      return matchesFilter && matchesSearch
+    })
+  }, [tasks, search, activeFilter])
 
   function statusLabel(status: string) {
     if (status === 'SUBMITTED') return 'Terkirim'
@@ -88,143 +103,246 @@ export default function TranslatorDashboard() {
     return 'Tugas baru'
   }
 
+  function statusStyle(status: string) {
+    if (status === 'SUBMITTED') {
+      return 'border-emerald-200/15 bg-emerald-200/10 text-emerald-100'
+    }
+
+    if (status === 'IN_PROGRESS') {
+      return 'border-sky-200/20 bg-sky-200/10 text-sky-100'
+    }
+
+    return 'border-amber-200/15 bg-amber-200/10 text-amber-100'
+  }
+
+  function formatDate(value: string) {
+    const date = new Date(value)
+
+    if (Number.isNaN(date.getTime())) return '-'
+
+    return date.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+  }
+
+  const filters: { label: string; value: FilterType }[] = [
+    { label: 'Semua', value: 'ALL' },
+    { label: 'Tugas baru', value: 'ASSIGNED' },
+    { label: 'Dikerjakan', value: 'IN_PROGRESS' },
+    { label: 'Terkirim', value: 'SUBMITTED' },
+  ]
+
   return (
-    <main className="min-h-screen bg-[#192838] px-4 pb-24 pt-7 text-white sm:px-6">
-      <div className="mx-auto max-w-6xl">
-        <header className="relative overflow-hidden rounded-3xl border border-sky-200/10 bg-gradient-to-br from-[#263e54] to-[#101d2b] p-6 sm:p-9">
-          <div className="pointer-events-none absolute -right-12 -top-16 h-64 w-64 rounded-full bg-sky-200/10 blur-3xl" />
+    <main className="relative min-h-screen overflow-hidden bg-[#172838] px-4 pb-28 pt-6 text-white sm:px-6">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -left-32 top-20 h-80 w-80 rounded-full bg-sky-300/[0.07] blur-3xl" />
+        <div className="absolute -right-32 top-[35%] h-96 w-96 rounded-full bg-blue-300/[0.06] blur-3xl" />
+      </div>
 
-          <div className="relative">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-200/20 bg-sky-200/10 text-sky-200">
-              <Languages size={24} />
+      <div className="relative mx-auto max-w-6xl">
+        <header className="overflow-hidden rounded-[28px] border border-sky-100/10 bg-gradient-to-br from-[#2a465e]/90 via-[#20384d]/95 to-[#142638] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.18)] backdrop-blur-2xl sm:p-9">
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-100/15 bg-sky-100/10 text-sky-100 shadow-inner">
+                <Languages size={23} />
+              </div>
+
+              <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.24em] text-sky-100/60">
+                Ellaria Workspace
+              </p>
+
+              <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+                Translator Studio
+              </h1>
+
+              <p className="mt-3 max-w-xl text-sm leading-6 text-slate-200/65">
+                Semua pekerjaan penerjemahan Novel dalam satu ruang kerja.
+                Lanjutkan draft dan kirim hasilnya kepada Creator.
+              </p>
             </div>
-
-            <p className="mt-5 text-xs font-semibold uppercase tracking-[0.2em] text-sky-200/70">
-              Ellaria Workspace
-            </p>
-
-            <h1 className="mt-2 text-3xl font-bold sm:text-4xl">
-              Translator Studio
-            </h1>
-
-            <p className="mt-3 max-w-xl text-sm leading-6 text-white/55">
-              Kelola tugas penerjemahan, lanjutkan draft,
-              dan kirim hasil terjemahan kepada Creator.
-            </p>
 
             <button
               type="button"
-              onClick={loadTasks}
+              onClick={() => void loadTasks()}
               disabled={loading}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-medium text-white/80 transition hover:bg-white/10 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.07] px-4 py-3 text-sm font-medium text-white/80 transition hover:border-sky-100/20 hover:bg-white/[0.11] disabled:opacity-50"
             >
               <RefreshCw
                 size={16}
                 className={loading ? 'animate-spin' : ''}
               />
-              Refresh tugas
+              Perbarui tugas
             </button>
+          </div>
+
+          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#102235]/45 p-4 backdrop-blur-xl">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-white/50">Tugas baru</span>
+                <Clock3 size={18} className="text-amber-100/80" />
+              </div>
+              <p className="mt-3 text-3xl font-semibold tabular-nums">
+                {counts.assigned}
+              </p>
+              <p className="mt-1 text-[11px] text-white/35">
+                Menunggu dikerjakan
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.08] bg-[#102235]/45 p-4 backdrop-blur-xl">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-white/50">Dalam proses</span>
+                <BookOpen size={18} className="text-sky-100/80" />
+              </div>
+              <p className="mt-3 text-3xl font-semibold tabular-nums">
+                {counts.progress}
+              </p>
+              <p className="mt-1 text-[11px] text-white/35">
+                Sedang diterjemahkan
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.08] bg-[#102235]/45 p-4 backdrop-blur-xl">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-white/50">Terkirim</span>
+                <CheckCircle2 size={18} className="text-emerald-100/80" />
+              </div>
+              <p className="mt-3 text-3xl font-semibold tabular-nums">
+                {counts.submitted}
+              </p>
+              <p className="mt-1 text-[11px] text-white/35">
+                Sudah dikirim ke Creator
+              </p>
+            </div>
           </div>
         </header>
 
-        <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-white/10 bg-[#101d2b] p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-white/50">
-                Tugas baru
-              </span>
-              <Clock3 className="text-sky-200" size={19} />
-            </div>
-            <p className="mt-3 text-3xl font-bold">{assigned}</p>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-[#101d2b] p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-white/50">
-                Sedang dikerjakan
-              </span>
-              <BookOpen className="text-sky-200" size={19} />
-            </div>
-            <p className="mt-3 text-3xl font-bold">{progress}</p>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-[#101d2b] p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-white/50">
-                Terkirim
-              </span>
-              <CheckCircle2
-                className="text-emerald-200"
-                size={19}
-              />
-            </div>
-            <p className="mt-3 text-3xl font-bold">{submitted}</p>
-          </div>
-        </section>
-
-        <section className="mt-9">
-          <div className="mb-5 flex items-center justify-between">
+        <section className="mt-7">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="text-xl font-bold">
-                Daftar Tugas
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sky-100/45">
+                Workspace
+              </p>
+              <h2 className="mt-1 text-xl font-semibold">
+                Daftar tugas
               </h2>
               <p className="mt-1 text-sm text-white/40">
                 Chapter yang diberikan Creator kepadamu.
               </p>
             </div>
 
-            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-white/55">
-              {tasks.length} tugas
+            <span className="w-fit rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white/55">
+              {filteredTasks.length} dari {tasks.length} tugas
             </span>
           </div>
 
+          <div className="mt-5 rounded-2xl border border-white/[0.08] bg-[#102235]/55 p-3 backdrop-blur-xl">
+            <div className="relative">
+              <Search
+                size={17}
+                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/35"
+              />
+
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Cari judul Novel, chapter, atau bahasa..."
+                className="h-12 w-full rounded-xl border border-white/[0.07] bg-[#0d1c2b]/70 pl-11 pr-11 text-sm text-white outline-none transition placeholder:text-white/30 focus:border-sky-200/30"
+              />
+
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-white/40 hover:bg-white/10 hover:text-white"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+
+            <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
+              <Filter size={15} className="shrink-0 text-white/30" />
+
+              {filters.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  onClick={() => setActiveFilter(filter.value)}
+                  className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-medium transition ${
+                    activeFilter === filter.value
+                      ? 'border-sky-100/25 bg-sky-100/15 text-sky-50'
+                      : 'border-white/[0.07] bg-white/[0.025] text-white/45 hover:bg-white/[0.07] hover:text-white/75'
+                  }`}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {error && (
-            <div className="mb-4 flex items-center gap-3 rounded-xl border border-red-300/20 bg-red-400/10 p-4 text-sm text-red-100">
-              <AlertCircle size={18} />
+            <div className="mt-4 flex items-center gap-3 rounded-2xl border border-red-200/15 bg-red-300/[0.07] p-4 text-sm text-red-100">
+              <AlertCircle size={18} className="shrink-0" />
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="flex justify-center rounded-2xl border border-white/10 bg-[#101d2b] py-16">
-              <Loader2
-                className="animate-spin text-sky-200"
-                size={28}
-              />
+            <div className="mt-4 flex justify-center rounded-2xl border border-white/[0.08] bg-[#102235]/55 py-20">
+              <Loader2 className="animate-spin text-sky-100" size={28} />
             </div>
-          ) : tasks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.025] px-5 py-16 text-center">
-              <Languages
-                className="mx-auto mb-4 text-white/25"
-                size={38}
-              />
+          ) : filteredTasks.length === 0 ? (
+            <div className="mt-4 rounded-3xl border border-dashed border-white/15 bg-white/[0.025] px-5 py-16 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-white/35">
+                <Languages size={25} />
+              </div>
 
-              <h3 className="font-semibold">
-                Belum ada tugas terjemahan
+              <h3 className="mt-5 font-semibold">
+                {tasks.length === 0
+                  ? 'Belum ada tugas terjemahan'
+                  : 'Tugas tidak ditemukan'}
               </h3>
 
               <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-white/40">
-                Tugas baru akan muncul di sini ketika Creator
-                memberikan chapter kepadamu.
+                {tasks.length === 0
+                  ? 'Tugas akan muncul di sini ketika Creator memberikan chapter kepadamu.'
+                  : 'Coba ubah kata pencarian atau filter status.'}
               </p>
+
+              {(search || activeFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('')
+                    setActiveFilter('ALL')
+                  }}
+                  className="mt-5 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-medium text-white/65 transition hover:bg-white/[0.06]"
+                >
+                  Reset filter
+                </button>
+              )}
             </div>
           ) : (
-            <div className="grid gap-3">
-              {tasks.map((task) => (
+            <div className="mt-4 grid gap-3">
+              {filteredTasks.map((task) => (
                 <article
                   key={task.id}
-                  className="overflow-hidden rounded-2xl border border-white/10 bg-[#101d2b] transition hover:border-sky-200/20"
+                  className="group overflow-hidden rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#20394e]/75 to-[#102235]/85 shadow-[0_12px_35px_rgba(0,0,0,0.12)] backdrop-blur-xl transition duration-200 hover:border-sky-100/20 hover:shadow-[0_16px_45px_rgba(0,0,0,0.2)]"
                 >
                   <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
-                    <div className="h-24 w-20 shrink-0 overflow-hidden rounded-xl bg-[#25394b]">
+                    <div className="h-28 w-20 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#263e52]">
                       {task.chapter.series.cover ? (
                         <img
                           src={task.chapter.series.cover}
                           alt={task.chapter.series.title}
-                          className="h-full w-full object-cover"
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                         />
                       ) : (
-                        <div className="flex h-full items-center justify-center text-white/25">
+                        <div className="flex h-full items-center justify-center text-white/30">
                           <BookOpen size={25} />
                         </div>
                       )}
@@ -232,42 +350,32 @@ export default function TranslatorDashboard() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full border border-sky-200/15 bg-sky-200/10 px-2.5 py-1 text-[11px] text-sky-200">
+                        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${statusStyle(task.status)}`}>
                           {statusLabel(task.status)}
                         </span>
 
-                        <span className="text-xs text-white/35">
+                        <span className="text-[11px] text-white/40">
                           {task.sourceLanguage} → {task.targetLanguage}
                         </span>
                       </div>
 
-                      <h3 className="mt-3 truncate font-semibold">
+                      <h3 className="mt-3 truncate text-base font-semibold text-white/90">
                         {task.chapter.series.title}
                       </h3>
 
-                      <p className="mt-1 text-sm text-white/45">
+                      <p className="mt-1 truncate text-sm text-white/50">
                         Chapter {task.chapter.chapterNumber}
-                        {task.chapter.title
-                          ? ` · ${task.chapter.title}`
-                          : ''}
+                        {task.chapter.title ? ` · ${task.chapter.title}` : ''}
                       </p>
 
-                      <p className="mt-2 text-xs text-white/30">
-                        Diperbarui{' '}
-                        {new Date(task.updatedAt).toLocaleDateString(
-                          'id-ID',
-                          {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                          }
-                        )}
+                      <p className="mt-2 text-[11px] text-white/30">
+                        Terakhir diperbarui {formatDate(task.updatedAt)}
                       </p>
                     </div>
 
                     <Link
-                      href={`/translator/tasks/${task.id}`}
-                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-sky-200 px-4 py-3 text-sm font-semibold text-[#102033] transition hover:bg-sky-100"
+                      href={`/translator/tasks/${encodeURIComponent(task.id)}`}
+                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-sky-100/20 bg-sky-100/10 px-4 py-3 text-sm font-semibold text-sky-50 transition hover:border-sky-100/35 hover:bg-sky-100/15"
                     >
                       Buka tugas
                       <ArrowRight size={16} />
