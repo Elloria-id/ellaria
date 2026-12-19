@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { z } from 'zod'
@@ -14,6 +13,10 @@ type Context = {
 
 const reviewSchema = z.object({
   status: z.enum(['APPROVED', 'REVISION_REQUESTED']),
+  reviewNote: z.string().trim().max(
+    5000,
+    'Catatan maksimal 5.000 karakter.'
+  ).optional().default(''),
 })
 
 export async function PATCH(request: Request, { params }: Context) {
@@ -32,9 +35,7 @@ export async function PATCH(request: Request, { params }: Context) {
       select: {
         role: true,
         isBanned: true,
-        userRoles: {
-          select: { role: true },
-        },
+        userRoles: { select: { role: true } },
       },
     })
 
@@ -45,18 +46,12 @@ export async function PATCH(request: Request, { params }: Context) {
       )
     }
 
-    const roles = [
-      user.role,
-      ...user.userRoles.map((item) => item.role),
-    ]
-
+    const roles = [user.role, ...user.userRoles.map((item) => item.role)]
     const isAdmin = roles.some((role) =>
       ['ADMIN', 'FOUNDER'].includes(role)
     )
 
-    const canManage = isAdmin || roles.includes('CREATOR')
-
-    if (!canManage) {
+    if (!isAdmin && !roles.includes('CREATOR')) {
       return NextResponse.json(
         { success: false, message: 'Akses Creator diperlukan.' },
         { status: 403 }
@@ -67,7 +62,22 @@ export async function PATCH(request: Request, { params }: Context) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        { success: false, message: 'Pilihan pemeriksaan tidak valid.' },
+        {
+          success: false,
+          message: parsed.error.issues[0]?.message || 'Data pemeriksaan tidak valid.',
+        },
+        { status: 400 }
+      )
+    }
+
+    const { status, reviewNote } = parsed.data
+
+    if (status === 'REVISION_REQUESTED' && !reviewNote) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Tulis catatan agar Translator tahu bagian yang perlu diperbaiki.',
+        },
         { status: 400 }
       )
     }
@@ -114,7 +124,8 @@ export async function PATCH(request: Request, { params }: Context) {
         status: 'SUBMITTED',
       },
       data: {
-        status: parsed.data.status,
+        status,
+        reviewNote: status === 'REVISION_REQUESTED' ? reviewNote : null,
       },
     })
 
@@ -131,12 +142,13 @@ export async function PATCH(request: Request, { params }: Context) {
     return NextResponse.json({
       success: true,
       message:
-        parsed.data.status === 'APPROVED'
+        status === 'APPROVED'
           ? 'Terjemahan berhasil disetujui.'
-          : 'Revisi berhasil diminta. Translator dapat mengedit kembali.',
+          : 'Catatan revisi berhasil dikirim kepada Translator.',
       data: {
         id: assignment.id,
-        status: parsed.data.status,
+        status,
+        reviewNote: status === 'REVISION_REQUESTED' ? reviewNote : null,
       },
     })
   } catch (error) {
