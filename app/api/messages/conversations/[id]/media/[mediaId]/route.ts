@@ -70,44 +70,41 @@ export async function GET(
       )
     }
 
-    const others =
-      await prisma.conversationParticipant.findMany({
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { isGroup: true },
+    })
+
+    if (!conversation) {
+      return respond({ success: false, message: 'Percakapan tidak ditemukan' }, 404)
+    }
+
+    if (!conversation.isGroup) {
+      const other = await prisma.conversationParticipant.findFirst({
         where: {
           conversationId,
           userId: { not: userId },
         },
         select: { userId: true },
-        take: 2,
       })
 
-    if (others.length !== 1) {
-      return respond(
-        { success: false, message: 'Percakapan tidak valid' },
-        403
-      )
-    }
+      if (!other) {
+        return respond({ success: false, message: 'Percakapan tidak valid' }, 403)
+      }
 
-    const blocked = await prisma.userBlock.findFirst({
-      where: {
-        OR: [
-          {
-            blockerId: userId,
-            blockedId: others[0].userId,
-          },
-          {
-            blockerId: others[0].userId,
-            blockedId: userId,
-          },
-        ],
-      },
-      select: { id: true },
-    })
+      const blocked = await prisma.userBlock.findFirst({
+        where: {
+          OR: [
+            { blockerId: userId, blockedId: other.userId },
+            { blockerId: other.userId, blockedId: userId },
+          ],
+        },
+        select: { id: true },
+      })
 
-    if (blocked) {
-      return respond(
-        { success: false, message: 'Akses media tidak diizinkan' },
-        403
-      )
+      if (blocked) {
+        return respond({ success: false, message: 'Akses media tidak diizinkan' }, 403)
+      }
     }
 
     const media = await prisma.directMessageMedia.findFirst({
