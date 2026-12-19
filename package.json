@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma migrate resolve --applied 20261216010000_add_direct_messages || true && prisma migrate resolve --applied 20261216020000_add_creator_earnings || true && prisma migrate resolve --applied 20261216120000_post_comment_expansion || true && prisma migrate resolve --applied 20261218120000_add_series_ratings || true && prisma migrate resolve --applied 20261218130000_add_comment_reactions || true && prisma migrate resolve --applied 20261219010000_add_chapter_novel_content || true && prisma migrate resolve --applied 20261219020000_add_translation_assignments || true && prisma migrate deploy && prisma generate && next build",
+    "build": "prisma migrate deploy && prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
     "prisma:generate": "prisma generate",
