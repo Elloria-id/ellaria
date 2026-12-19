@@ -75,7 +75,7 @@ export async function GET(req: Request) {
       where: {
         AND: [
           { participants: { some: { userId } } },
-          { OR: [{ requestStatus: { not: 'PENDING' } }, { requesterId: userId }] },
+          { OR: [{ requestStatus: 'ACCEPTED' }, { AND: [{ requestStatus: 'PENDING' }, { requesterId: userId }] }] },
         ],
       },
       orderBy: [
