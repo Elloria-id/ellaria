@@ -108,12 +108,14 @@ export async function POST(
       )
     }
 
+    const isAdmin = roles.some((role) =>
+      ['ADMIN', 'FOUNDER'].includes(role)
+    )
+
     const chapter = await prisma.chapter.findFirst({
       where: {
         id: params.chapterId,
-        ...(roles.some((role) =>
-          ['ADMIN', 'FOUNDER'].includes(role)
-        )
+        ...(isAdmin
           ? {}
           : {
               series: {
@@ -144,9 +146,8 @@ export async function POST(
     }
 
     const isNovel =
-      String(
-        chapter.contentType || chapter.series.type
-      ).toUpperCase() === 'NOVEL'
+      String(chapter.contentType || chapter.series.type)
+        .toUpperCase() === 'NOVEL'
 
     if (!isNovel || !chapter.content?.trim()) {
       return NextResponse.json(
@@ -196,47 +197,64 @@ export async function POST(
       )
     }
 
-    const assignment =
-      await prisma.translationAssignment.upsert({
-        where: {
-          chapterId_translatorId: {
-            chapterId: chapter.id,
-            translatorId,
-          },
-        },
-        create: {
+    const existing = await prisma.translationAssignment.findUnique({
+      where: {
+        chapterId_translatorId: {
           chapterId: chapter.id,
           translatorId,
-          assignedById: session.user.id,
-          sourceLanguage,
-          targetLanguage,
-          sourceSnapshot: chapter.content,
-          translatedContent: '',
-          status: 'ASSIGNED',
         },
-        update: {
-          assignedById: session.user.id,
-          sourceLanguage,
-          targetLanguage,
-          sourceSnapshot: chapter.content,
-          translatedContent: '',
-          status: 'ASSIGNED',
-          submittedAt: null,
-        },
-        select: {
-          id: true,
-          chapterId: true,
-          translatorId: true,
-          sourceLanguage: true,
-          targetLanguage: true,
-          status: true,
-          assignedAt: true,
-        },
-      })
+      },
+      select: {
+        id: true,
+      },
+    })
+
+    const assignment = existing
+      ? await prisma.translationAssignment.update({
+          where: { id: existing.id },
+          data: {
+            assignedById: session.user.id,
+            sourceLanguage,
+            targetLanguage,
+            sourceSnapshot: chapter.content,
+          },
+          select: {
+            id: true,
+            chapterId: true,
+            translatorId: true,
+            sourceLanguage: true,
+            targetLanguage: true,
+            status: true,
+            assignedAt: true,
+          },
+        })
+      : await prisma.translationAssignment.create({
+          data: {
+            chapterId: chapter.id,
+            translatorId,
+            assignedById: session.user.id,
+            sourceLanguage,
+            targetLanguage,
+            sourceSnapshot: chapter.content,
+            translatedContent: '',
+            status: 'ASSIGNED',
+          },
+          select: {
+            id: true,
+            chapterId: true,
+            translatorId: true,
+            sourceLanguage: true,
+            targetLanguage: true,
+            status: true,
+            assignedAt: true,
+          },
+        })
 
     return NextResponse.json({
       success: true,
-      message: 'Tugas berhasil diberikan kepada Translator.',
+      message: existing
+        ? 'Penugasan diperbarui tanpa menghapus draft Translator.'
+        : 'Tugas berhasil diberikan kepada Translator.',
       data: assignment,
     })
   } catch (error) {
