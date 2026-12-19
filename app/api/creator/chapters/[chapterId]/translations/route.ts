@@ -206,8 +206,29 @@ export async function POST(
       },
       select: {
         id: true,
+        status: true,
+        sourceSnapshot: true,
+        translatedContent: true,
       },
     })
+
+    if (
+      existing &&
+      existing.sourceSnapshot !== chapter.content &&
+      (
+        existing.translatedContent.trim().length > 0 ||
+        ['IN_PROGRESS', 'SUBMITTED', 'REVISION_REQUESTED', 'APPROVED'].includes(existing.status)
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'Naskah sumber sudah berubah sementara tugas ini memiliki hasil terjemahan. Buat penugasan kepada Translator lain agar hasil lama tetap aman.',
+        },
+        { status: 409 }
+      )
+    }
 
     const assignment = existing
       ? await prisma.translationAssignment.update({
@@ -216,7 +237,9 @@ export async function POST(
             assignedById: session.user.id,
             sourceLanguage,
             targetLanguage,
-            sourceSnapshot: chapter.content,
+            ...(existing.translatedContent.trim().length === 0
+              ? { sourceSnapshot: chapter.content }
+              : {}),
           },
           select: {
             id: true,
