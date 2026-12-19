@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { z } from 'zod'
@@ -33,6 +32,7 @@ async function getAssignment(assignmentId: string, userId: string) {
       sourceSnapshot: true,
       translatedContent: true,
       status: true,
+      reviewNote: true,
       submittedAt: true,
       chapter: {
         select: {
@@ -195,6 +195,7 @@ export async function PUT(request: Request, { params }: Context) {
         translatedContent: true,
         updatedAt: true,
         submittedAt: true,
+        reviewNote: true,
       },
     })
 
