@@ -128,6 +128,16 @@ export async function PUT(request: Request, { params }: Context) {
       )
     }
 
+    if (!(await hasTranslatorAccess(session.user.id))) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Akses Translator diperlukan atau akun tidak tersedia.',
+        },
+        { status: 403 }
+      )
+    }
+
     const assignment = await getAssignment(
       params.assignmentId,
       session.user.id
