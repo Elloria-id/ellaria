@@ -243,10 +243,25 @@ export default function NovelReader({
 
       if (timerRef.current) {
         clearTimeout(timerRef.current)
+        timerRef.current = null
       }
 
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+
+      // Route navigation can unmount the reader without firing pagehide.
+      // Flush the latest known position before this chapter session is disposed.
+      exitingRef.current = true
+      const finalProgress = Math.max(
+        maxProgressRef.current,
+        computeProgress()
+      )
+      maxProgressRef.current = finalProgress
+
+      if (finalProgress > (lastSavedRef.current ?? -1)) {
+        saveProgress(finalProgress, true)
       }
     }
   }, [
