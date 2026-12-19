@@ -62,6 +62,18 @@ export async function POST(
     const userId = session.user.id
     const conversationId = params.id
 
+    const requestState = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { requestStatus: true },
+    })
+
+    if (!requestState || requestState.requestStatus !== 'ACCEPTED') {
+      return respond(
+        { success: false, message: 'Media baru bisa dikirim setelah permintaan pesan diterima.' },
+        403
+      )
+    }
+
     if (!conversationId) {
       return respond(
         { success: false, message: 'Percakapan tidak valid' },
