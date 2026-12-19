@@ -815,18 +815,18 @@ dispatchSaveRef.current(
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-black text-gray-400">
+      <div className="flex min-h-screen items-center justify-center bg-[#142638] text-white/55">
         Memuat chapter...
       </div>
     )
   }
 
   return (
-    <main className="min-h-screen bg-black text-white">
+    <main className="min-h-screen bg-[#142638] text-white">
 
       {/* READER HEADER */}
 
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-black/90 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-50 border-b border-sky-100/10 bg-[#142638]/90 px-4 py-3 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
 
           <div className="min-w-0">
@@ -834,7 +834,7 @@ dispatchSaveRef.current(
               {title}
             </p>
 
-            <p className="text-[10px] text-gray-500">
+            <p className="text-[10px] text-white/45">
               {viewMode === 'scroll'
                 ? 'Continuous Scroll'
                 : `Page ${currentPage + 1} / ${images.length}`}
@@ -848,8 +848,8 @@ dispatchSaveRef.current(
               onClick={handleSelectScrollMode}
               className={`rounded-lg px-3 py-2 text-xs ${
                 viewMode === 'scroll'
-                  ? 'bg-[#A78BFA] text-black'
-                  : 'bg-white/10'
+                  ? 'bg-sky-200 text-black'
+                  : 'bg-white/[0.06]'
               }`}
             >
               Scroll
@@ -860,8 +860,8 @@ dispatchSaveRef.current(
               onClick={handleSelectPagedMode}
               className={`rounded-lg px-3 py-2 text-xs ${
                 viewMode === 'paged'
-                  ? 'bg-[#A78BFA] text-black'
-                  : 'bg-white/10'
+                  ? 'bg-sky-200 text-black'
+                  : 'bg-white/[0.06]'
               }`}
             >
               Page
@@ -874,10 +874,10 @@ dispatchSaveRef.current(
 
       {/* CONTROLS */}
 
-      <div className="sticky top-[53px] z-40 border-b border-white/5 bg-black/80 px-4 py-2 backdrop-blur">
+      <div className="sticky top-[53px] z-40 border-b border-white/5 bg-[#142638]/80 px-4 py-2 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center gap-3">
 
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-white/45">
             Brightness
           </span>
 
@@ -889,10 +889,10 @@ dispatchSaveRef.current(
             onChange={event =>
               setBrightness(Number(event.target.value))
             }
-            className="w-32 accent-[#A78BFA]"
+            className="w-32 accent-sky-200"
           />
 
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-white/45">
             {brightness}%
           </span>
 
@@ -908,7 +908,7 @@ dispatchSaveRef.current(
       >
 
         {images.length === 0 ? (
-          <div className="mx-auto flex min-h-[70vh] max-w-3xl items-center justify-center px-5 text-center text-sm text-gray-500">
+          <div className="mx-auto flex min-h-[70vh] max-w-3xl items-center justify-center px-5 text-center text-sm text-white/45">
             Belum ada halaman chapter.
           </div>
         ) : viewMode === 'scroll' ? (
@@ -946,19 +946,19 @@ dispatchSaveRef.current(
       {/* PAGE NAVIGATION */}
 
       {viewMode === 'paged' && images.length > 0 && (
-        <div className="sticky bottom-0 border-t border-white/10 bg-black/90 p-4 backdrop-blur">
+        <div className="sticky bottom-0 border-t border-sky-100/10 bg-[#142638]/90 p-4 backdrop-blur">
           <div className="mx-auto flex max-w-4xl items-center justify-between">
 
             <button
               type="button"
               onClick={previousPage}
               disabled={currentPage === 0}
-              className="rounded-xl bg-white/10 px-5 py-3 text-sm disabled:opacity-30"
+              className="rounded-xl bg-white/[0.06] px-5 py-3 text-sm disabled:opacity-30"
             >
               Sebelumnya
             </button>
 
-            <span className="text-xs text-gray-400">
+            <span className="text-xs text-white/55">
               {currentPage + 1} / {images.length}
             </span>
 
@@ -968,7 +968,7 @@ dispatchSaveRef.current(
               disabled={
                 currentPage >= images.length - 1
               }
-              className="rounded-xl bg-[#A78BFA] px-5 py-3 text-sm font-semibold text-black disabled:opacity-30"
+              className="rounded-xl bg-sky-200 px-5 py-3 text-sm font-semibold text-black disabled:opacity-30"
             >
               Berikutnya
             </button>
@@ -980,7 +980,7 @@ dispatchSaveRef.current(
       {/* COIN INFO */}
 
       {coinPrice > 0 && (
-        <div className="border-t border-white/10 bg-[#05070a] px-4 py-5 text-center text-xs text-gray-500">
+        <div className="border-t border-sky-100/10 bg-[#102235] px-4 py-5 text-center text-xs text-white/45">
           Chapter premium · {coinPrice} Coin
         </div>
       )}
