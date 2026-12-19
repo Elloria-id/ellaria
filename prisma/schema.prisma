@@ -1313,6 +1313,8 @@ model Conversation {
   lastMessageAt DateTime?
   requestStatus String   @default("ACCEPTED")
   requesterId   String?
+  isGroup       Boolean  @default(false)
+  groupName     String?
 
   participants ConversationParticipant[]
   messages     DirectMessage[]
