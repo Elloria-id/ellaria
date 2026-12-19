@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Search,
   X,
+  RotateCcw,
 } from 'lucide-react'
 
 type Assignment = {
@@ -47,12 +48,20 @@ type Assignment = {
   }
 }
 
-type FilterType = 'ALL' | 'SUBMITTED' | 'IN_PROGRESS' | 'ASSIGNED'
+type FilterType =
+  | 'ALL'
+  | 'SUBMITTED'
+  | 'IN_PROGRESS'
+  | 'ASSIGNED'
+  | 'REVISION_REQUESTED'
+  | 'APPROVED'
 
 export default function CreatorTranslationsPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [loading, setLoading] = useState(true)
+  const [reviewing, setReviewing] = useState(false)
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<FilterType>('ALL')
   const [selected, setSelected] = useState<Assignment | null>(null)
@@ -71,12 +80,14 @@ export default function CreatorTranslationsPage() {
         throw new Error(result.message || 'Gagal memuat terjemahan.')
       }
 
-      const data = Array.isArray(result.data) ? result.data : []
-      setAssignments(data)
+      const data: Assignment[] = Array.isArray(result.data)
+        ? result.data
+        : []
 
+      setAssignments(data)
       setSelected((current) =>
         current
-          ? data.find((item: Assignment) => item.id === current.id) ?? null
+          ? data.find((item) => item.id === current.id) ?? null
           : null
       )
     } catch (cause) {
@@ -99,6 +110,8 @@ export default function CreatorTranslationsPage() {
     submitted: assignments.filter((item) => item.status === 'SUBMITTED').length,
     progress: assignments.filter((item) => item.status === 'IN_PROGRESS').length,
     assigned: assignments.filter((item) => item.status === 'ASSIGNED').length,
+    revision: assignments.filter((item) => item.status === 'REVISION_REQUESTED').length,
+    approved: assignments.filter((item) => item.status === 'APPROVED').length,
   }), [assignments])
 
   const filtered = useMemo(() => {
@@ -153,6 +166,52 @@ export default function CreatorTranslationsPage() {
     })
   }
 
+  async function reviewTranslation(status: 'APPROVED' | 'REVISION_REQUESTED') {
+    if (!selected || reviewing || selected.status !== 'SUBMITTED') return
+
+    const confirmed = window.confirm(
+      status === 'APPROVED'
+        ? 'Setujui hasil terjemahan ini? Setelah disetujui, Translator tidak dapat mengeditnya lagi.'
+        : 'Minta revisi? Translator akan dapat mengedit dan mengirim ulang hasil terjemahan.'
+    )
+
+    if (!confirmed) return
+
+    setReviewing(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch(
+        `/api/creator/translations/${encodeURIComponent(selected.id)}/review`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ status }),
+        }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Pemeriksaan gagal.')
+      }
+
+      setMessage(result.message)
+      await loadAssignments()
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Gagal memproses pemeriksaan.'
+      )
+    } finally {
+      setReviewing(false)
+    }
+  }
+
   return (
     <main className="min-h-screen bg-[#172838] px-3 pb-28 pt-5 text-white sm:px-6">
       <div className="mx-auto max-w-7xl">
@@ -168,7 +227,7 @@ export default function CreatorTranslationsPage() {
           <button
             type="button"
             onClick={() => void loadAssignments()}
-            disabled={loading}
+            disabled={loading || reviewing}
             className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2.5 text-xs text-white/65 transition hover:bg-white/[0.09] disabled:opacity-40"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
@@ -196,12 +255,14 @@ export default function CreatorTranslationsPage() {
             tanpa mengubah naskah asli Novel.
           </p>
 
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {[
               { label: 'Semua tugas', value: counts.all },
               { label: 'Menunggu pemeriksaan', value: counts.submitted },
               { label: 'Sedang dikerjakan', value: counts.progress },
               { label: 'Belum dimulai', value: counts.assigned },
+              { label: 'Perlu revisi', value: counts.revision },
+              { label: 'Disetujui', value: counts.approved },
             ].map((item) => (
               <div
                 key={item.label}
@@ -222,9 +283,15 @@ export default function CreatorTranslationsPage() {
           </div>
         )}
 
+        {message && (
+          <div className="mt-5 rounded-xl border border-emerald-200/15 bg-emerald-300/[0.07] p-3 text-sm text-emerald-100">
+            {message}
+          </div>
+        )}
+
         <section className="mt-6 rounded-3xl border border-sky-100/10 bg-[#20384d]/65 p-4 shadow-xl backdrop-blur-xl sm:p-5">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
+          <div className="flex flex-col gap-3">
+            <div className="relative">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30" />
               <input
                 value={search}
@@ -240,6 +307,8 @@ export default function CreatorTranslationsPage() {
                 ['SUBMITTED', 'Dikirim'],
                 ['IN_PROGRESS', 'Dikerjakan'],
                 ['ASSIGNED', 'Tugas baru'],
+                ['REVISION_REQUESTED', 'Perlu revisi'],
+                ['APPROVED', 'Disetujui'],
               ] as [FilterType, string][]).map(([value, label]) => (
                 <button
                   key={value}
@@ -298,12 +367,8 @@ export default function CreatorTranslationsPage() {
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-white/45">
-                    <span>
-                      @{item.translator.username}
-                    </span>
-                    <span>
-                      {item.sourceLanguage} → {item.targetLanguage}
-                    </span>
+                    <span>@{item.translator.username}</span>
+                    <span>{item.sourceLanguage} → {item.targetLanguage}</span>
                   </div>
 
                   <div className="mt-3 flex items-center justify-between border-t border-white/[0.07] pt-3 text-[11px] text-white/35">
@@ -372,13 +437,48 @@ export default function CreatorTranslationsPage() {
                 </article>
               </div>
 
-              <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 p-4 sm:p-5">
-                <span className={`rounded-full border px-3 py-1.5 text-xs ${statusClass(selected.status)}`}>
-                  {statusLabel(selected.status)}
-                </span>
-                <p className="text-[11px] text-white/35">
-                  Pemeriksaan ini hanya menampilkan isi, belum mengubah status tugas.
-                </p>
+              <footer className="border-t border-white/10 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className={`rounded-full border px-3 py-1.5 text-xs ${statusClass(selected.status)}`}>
+                    {statusLabel(selected.status)}
+                  </span>
+                  {selected.status === 'SUBMITTED' && (
+                    <span className="text-xs text-white/40">
+                      Periksa hasil sebelum menentukan keputusan.
+                    </span>
+                  )}
+                </div>
+
+                {selected.status === 'SUBMITTED' ? (
+                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => void reviewTranslation('REVISION_REQUESTED')}
+                      disabled={reviewing}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200/20 bg-amber-200/10 px-4 py-3 text-sm font-semibold text-amber-100 transition hover:bg-amber-200/15 disabled:opacity-40"
+                    >
+                      {reviewing ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />}
+                      Minta revisi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void reviewTranslation('APPROVED')}
+                      disabled={reviewing}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200/20 bg-emerald-200/10 px-4 py-3 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-200/15 disabled:opacity-40"
+                    >
+                      {reviewing ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+                      Setujui terjemahan
+                    </button>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs leading-5 text-white/35">
+                    {selected.status === 'APPROVED'
+                      ? 'Terjemahan telah disetujui dan terkunci.'
+                      : selected.status === 'REVISION_REQUESTED'
+                        ? 'Translator dapat memperbaiki dan mengirim ulang terjemahan.'
+                        : 'Tindakan pemeriksaan tersedia setelah Translator mengirim hasil.'}
+                  </p>
+                )}
               </footer>
             </section>
           </div>
@@ -387,4 +487,3 @@ export default function CreatorTranslationsPage() {
     </main>
   )
 }
-    
