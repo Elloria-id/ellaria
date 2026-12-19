@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 
@@ -21,9 +20,7 @@ export async function GET() {
       select: {
         role: true,
         isBanned: true,
-        userRoles: {
-          select: { role: true },
-        },
+        userRoles: { select: { role: true } },
       },
     })
 
@@ -34,10 +31,7 @@ export async function GET() {
       )
     }
 
-    const roles = [
-      user.role,
-      ...user.userRoles.map((item) => item.role),
-    ]
+    const roles = [user.role, ...user.userRoles.map((item) => item.role)]
 
     const canManage = roles.some((role) =>
       ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
@@ -54,58 +48,58 @@ export async function GET() {
       ['ADMIN', 'FOUNDER'].includes(role)
     )
 
-    const assignments =
-      await prisma.translationAssignment.findMany({
-        where: isAdmin
-          ? {}
-          : {
-              chapter: {
-                series: {
-                  ownerId: session.user.id,
-                },
-              },
-            },
-        select: {
-          id: true,
-          sourceLanguage: true,
-          targetLanguage: true,
-          sourceSnapshot: true,
-          translatedContent: true,
-          status: true,
-          assignedAt: true,
-          updatedAt: true,
-          submittedAt: true,
-          chapter: {
-            select: {
-              id: true,
-              chapterNumber: true,
-              title: true,
+    const assignments = await prisma.translationAssignment.findMany({
+      where: isAdmin
+        ? {}
+        : {
+            chapter: {
               series: {
-                select: {
-                  id: true,
-                  title: true,
-                  slug: true,
-                  cover: true,
-                  ownerId: true,
-                },
+                ownerId: session.user.id,
               },
             },
           },
-          translator: {
-            select: {
-              id: true,
-              username: true,
-              displayName: true,
-              avatar: true,
+      select: {
+        id: true,
+        sourceLanguage: true,
+        targetLanguage: true,
+        sourceSnapshot: true,
+        translatedContent: true,
+        status: true,
+        reviewNote: true,
+        assignedAt: true,
+        updatedAt: true,
+        submittedAt: true,
+        chapter: {
+          select: {
+            id: true,
+            chapterNumber: true,
+            title: true,
+            series: {
+              select: {
+                id: true,
+                title: true,
+                slug: true,
+                cover: true,
+                ownerId: true,
+              },
             },
           },
         },
-        orderBy: [
-          { submittedAt: 'desc' },
-          { updatedAt: 'desc' },
-        ],
-        take: 100,
-      })
+        translator: {
+          select: {
+            id: true,
+            username: true,
+            displayName: true,
+            avatar: true,
+          },
+        },
+      },
+      orderBy: [
+        { submittedAt: 'desc' },
+        { updatedAt: 'desc' },
+      ],
+      take: 100,
+    })
 
     return NextResponse.json({
       success: true,
@@ -123,4 +117,3 @@ export async function GET() {
     )
   }
 }
-    
