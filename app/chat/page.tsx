@@ -79,7 +79,7 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const [activeTab, setActiveTab] = useState<'dm' | 'community'>('dm')
+  const [activeTab, setActiveTab] = useState<'all' | 'unread' | 'groups'>('all')
 
   const loadConversations = useCallback(async () => {
     try {
@@ -116,6 +116,8 @@ export default function ChatPage() {
   const filteredConversations = conversations.filter((conversation) => {
     const user = conversation.otherUser
     if (!user) return false
+    if (activeTab === 'unread' && conversation.unreadCount <= 0) return false
+    if (activeTab === 'groups') return false
 
     const keyword = search.trim().toLowerCase()
     if (!keyword) return true
@@ -174,51 +176,44 @@ export default function ChatPage() {
           </Link>
         </header>
 
-        <div className="mb-4 grid grid-cols-2 rounded-xl border border-white/[0.08] bg-white/[0.025] p-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('dm')}
-            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
-              activeTab === 'dm'
-                ? 'bg-sky-100/10 text-sky-100'
-                : 'text-white/45 hover:text-white/75'
-            }`}
-          >
-            <MessageCircle size={15} />
-            Pesan pribadi
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('community')}
-            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
-              activeTab === 'community'
-                ? 'bg-sky-100/10 text-sky-100'
-                : 'text-white/45 hover:text-white/75'
-            }`}
-          >
-            <Users size={15} />
-            Community Chat
-          </button>
+        <div className="mb-3 grid grid-cols-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-1">
+          {([
+            ['all', 'Semua'],
+            ['unread', 'Belum Dibaca'],
+            ['groups', 'Grup'],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setActiveTab(value)}
+              className={`rounded-lg px-2 py-2.5 text-xs font-semibold transition ${
+                activeTab === value
+                  ? 'bg-sky-100/10 text-sky-100'
+                  : 'text-white/45 hover:text-white/75'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        {activeTab === 'community' ? (
-          <Link
-            href="/community/chat"
-            className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.035] p-3 transition hover:bg-white/[0.06]"
-          >
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-sky-100/10 text-sky-100">
-              <Users size={19} />
+        <Link
+          href="/community/chat"
+          className="mb-4 flex items-center gap-3 rounded-xl border border-sky-100/15 bg-gradient-to-r from-sky-100/[0.09] to-white/[0.025] p-3 transition hover:bg-sky-100/[0.12]"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-sky-100/20 bg-sky-100/10 text-sky-100">
+            <Users size={19} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">Global Chat</span>
+            <span className="mt-0.5 block text-xs text-white/40">
+              Ruang komunitas Ellaria
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold">Global Chat</span>
-              <span className="mt-0.5 block text-xs text-white/40">
-                Bergabung dalam percakapan komunitas
-              </span>
-            </span>
-            <span className="text-xs text-sky-100">Buka</span>
-          </Link>
-        ) : (
-          <>
+          </span>
+          <span className="text-xs text-sky-100">Buka</span>
+        </Link>
+
+        <>
             <label className="mb-3 flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3">
               <Search size={15} className="shrink-0 text-white/35" />
               <input
@@ -246,7 +241,13 @@ export default function ChatPage() {
             )}
 
             <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.025]">
-              {filteredConversations.length === 0 ? (
+              {activeTab === 'groups' ? (
+                <div className="px-5 py-12 text-center">
+                  <Users className="mx-auto h-7 w-7 text-white/20" />
+                  <p className="mt-3 text-sm text-white/60">Belum ada percakapan grup.</p>
+                  <p className="mt-1 text-xs text-white/35">Percakapan grup akan muncul di sini.</p>
+                </div>
+              ) : filteredConversations.length === 0 ? (
                 <div className="px-5 py-12 text-center">
                   <MessageCircle className="mx-auto h-7 w-7 text-white/20" />
                   <p className="mt-3 text-sm text-white/60">
@@ -327,10 +328,4 @@ export default function ChatPage() {
                 })
               )}
             </div>
-          </>
-        )}
-      </section>
-    </main>
-  )
-}
-    
+        </>
