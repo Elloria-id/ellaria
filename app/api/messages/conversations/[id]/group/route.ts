@@ -47,7 +47,7 @@ export async function GET(_req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
     const userId = session?.user?.id
-    if (!session?.user?.id) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
+    if (!userId) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
     if (session.user.isBanned) return json({ success: false, message: 'Akun Anda dibatasi.' }, 403)
 
     const group = await getGroup(params.id, userId)
@@ -73,7 +73,7 @@ export async function PATCH(req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
     const userId = session?.user?.id
-    if (!session?.user?.id) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
+    if (!userId) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
     if (session.user.isBanned) return json({ success: false, message: 'Akun Anda dibatasi.' }, 403)
 
     const group = await getGroup(params.id, userId)
@@ -102,7 +102,7 @@ export async function POST(req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
     const userId = session?.user?.id
-    if (!session?.user?.id) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
+    if (!userId) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
     if (session.user.isBanned) return json({ success: false, message: 'Akun Anda dibatasi.' }, 403)
 
     const group = await getGroup(params.id, userId)
@@ -149,7 +149,7 @@ export async function DELETE(req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
     const userId = session?.user?.id
-    if (!session?.user?.id) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
+    if (!userId) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
     if (session.user.isBanned) return json({ success: false, message: 'Akun Anda dibatasi.' }, 403)
 
     const group = await getGroup(params.id, userId)
