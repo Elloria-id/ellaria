@@ -43,6 +43,16 @@ function creatorIdOf(group: GroupRecord) {
   return group.createdById || group.participants[0]?.userId || null
 }
 
+function isGroupAdmin(group: GroupRecord, userId: string) {
+  return creatorIdOf(group) === userId ||
+    group.participants.some((participant) => participant.userId === userId && participant.role === 'ADMIN')
+}
+
+function canManageMember(group: GroupRecord, actorId: string, target: GroupRecord['participants'][number]) {
+  if (creatorIdOf(group) === actorId) return true
+  return target.userId !== creatorIdOf(group) && target.role !== 'ADMIN'
+}
+
 export async function GET(_req: Request, { params }: Context) {
   try {
     const session = await getServerSession(authOptions)
@@ -59,7 +69,11 @@ export async function GET(_req: Request, { params }: Context) {
         id: group.id,
         groupName: group.groupName,
         createdById: group.createdById,
-        members: membersOf(group),
+        members: group.participants.map((participant) => ({
+          ...participant.user,
+          role: participant.role,
+          isOwner: participant.userId === creatorIdOf(group),
+        })),
         memberCount: group.participants.length,
       },
     })
@@ -81,9 +95,32 @@ export async function PATCH(req: Request, { params }: Context) {
     if (creatorIdOf(group) !== userId) return json({ success: false, message: 'Hanya pembuat grup yang dapat mengubah nama.' }, 403)
 
     const body: unknown = await req.json().catch(() => null)
-    const name = body && typeof body === 'object' && !Array.isArray(body) && typeof (body as Record<string, unknown>).name === 'string'
-      ? ((body as Record<string, unknown>).name as string).trim()
-      : ''
+    const payload = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {}
+    const action = typeof payload.action === 'string' ? payload.action : 'rename'
+
+    if (action === 'promoteAdmin' || action === 'demoteAdmin' || action === 'transferOwnership') {
+      if (creatorIdOf(group) !== userId) return json({ success: false, message: 'Hanya pemilik grup yang dapat mengatur admin atau kepemilikan.' }, 403)
+      const username = typeof payload.username === 'string' ? payload.username.trim().replace(/^@/, '') : ''
+      const target = group.participants.find((participant) => participant.user.username.toLowerCase() === username.toLowerCase())
+      if (!target) return json({ success: false, message: 'Anggota tidak ditemukan di grup ini.' }, 404)
+      if (target.userId === userId) return json({ success: false, message: 'Pilih anggota lain.' }, 400)
+
+      if (action === 'promoteAdmin' || action === 'demoteAdmin') {
+        if (action === 'promoteAdmin' && target.role === 'ADMIN') return json({ success: false, message: 'Anggota tersebut sudah menjadi admin.' }, 409)
+        if (action === 'demoteAdmin' && target.role !== 'ADMIN') return json({ success: false, message: 'Anggota tersebut bukan admin.' }, 409)
+        await prisma.conversationParticipant.update({ where: { id: target.id }, data: { role: action === 'promoteAdmin' ? 'ADMIN' : 'MEMBER' } })
+        return json({ success: true, message: action === 'promoteAdmin' ? 'Admin grup berhasil ditambahkan.' : 'Hak admin berhasil dicabut.' })
+      }
+
+      await prisma.$transaction([
+        prisma.conversationParticipant.update({ where: { id: group.participants.find((participant) => participant.userId === userId)!.id }, data: { role: 'ADMIN' } }),
+        prisma.conversation.update({ where: { id: group.id }, data: { createdById: target.userId } }),
+      ])
+      return json({ success: true, message: 'Kepemilikan grup berhasil dipindahkan. Kamu sekarang menjadi admin.' })
+    }
+
+    if (creatorIdOf(group) !== userId) return json({ success: false, message: 'Hanya pemilik grup yang dapat mengubah nama.' }, 403)
+    const name = typeof payload.name === 'string' ? payload.name.trim() : ''
     if (!name || name.length > 60) return json({ success: false, message: 'Nama grup wajib diisi dan maksimal 60 karakter.' }, 400)
 
     const updated = await prisma.conversation.update({
@@ -107,7 +144,7 @@ export async function POST(req: Request, { params }: Context) {
 
     const group = await getGroup(params.id, userId)
     if (!group) return json({ success: false, message: 'Grup tidak ditemukan atau akses ditolak.' }, 404)
-    if (creatorIdOf(group) !== userId) return json({ success: false, message: 'Hanya pembuat grup yang dapat menambahkan anggota.' }, 403)
+    if (!isGroupAdmin(group, userId)) return json({ success: false, message: 'Hanya pemilik atau admin grup yang dapat menambahkan anggota.' }, 403)
 
     const body: unknown = await req.json().catch(() => null)
     const payload = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {}
@@ -166,12 +203,13 @@ export async function DELETE(req: Request, { params }: Context) {
       return json({ success: true, message: 'Kamu telah keluar dari grup.' })
     }
 
-    if (creatorIdOf(group) !== userId) return json({ success: false, message: 'Hanya pembuat grup yang dapat mengeluarkan anggota.' }, 403)
+    if (!isGroupAdmin(group, userId)) return json({ success: false, message: 'Hanya pemilik atau admin grup yang dapat mengeluarkan anggota.' }, 403)
     if (!targetUsername) return json({ success: false, message: 'Username anggota wajib diisi.' }, 400)
 
     const target = group.participants.find((participant) => participant.user.username.toLowerCase() === targetUsername.toLowerCase())
     if (!target) return json({ success: false, message: 'Anggota tidak ditemukan di grup ini.' }, 404)
-    if (target.userId === userId) return json({ success: false, message: 'Pembuat grup tidak dapat mengeluarkan dirinya sendiri.' }, 400)
+    if (target.userId === userId) return json({ success: false, message: 'Gunakan opsi keluar dari grup.' }, 400)
+    if (!canManageMember(group, userId, target)) return json({ success: false, message: 'Admin hanya dapat mengeluarkan anggota biasa.' }, 403)
 
     await prisma.conversationParticipant.delete({ where: { id: target.id } })
     const refreshed = await getGroup(group.id, userId)
