@@ -1328,6 +1328,7 @@ model ConversationParticipant {
   id             String   @id @default(cuid())
   conversationId String
   userId         String
+  role           String   @default("MEMBER")
   lastReadAt     DateTime?
   joinedAt       DateTime @default(now())
 
