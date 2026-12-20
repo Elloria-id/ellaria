@@ -1,10 +1,11 @@
 'use client'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
 import { Loader2, ShieldCheck, UserPlus, UserMinus, Crown, Pencil, LogOut } from 'lucide-react'
 import GroupDialogShell from './GroupDialogShell'
 import GroupMemberRow from './GroupMemberRow'
 import { fetchGroup, updateGroup } from './group-api'
-import type { GroupInfo, GroupMember } from './types'
+import type { GroupInfo } from './types'
 
 export default function GroupManagementModal({ group, ownId, onClose, onUpdated, onLeave }: {
   group: GroupInfo
@@ -21,29 +22,24 @@ export default function GroupManagementModal({ group, ownId, onClose, onUpdated,
   const me = group.members.find(member => member.id === ownId)
   const isOwner = Boolean(me?.isOwner)
   const isAdmin = isOwner || me?.role === 'ADMIN'
-  const members = useMemo(() => group.members, [group.members])
+  const members = group.members
   const run = async (key: string, action: () => Promise<unknown>) => {
     setBusy(key); setError(''); setNotice('')
     try { await action(); setNotice('Perubahan berhasil disimpan.'); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Aksi gagal dilakukan.') }
     finally { setBusy('') }
   }
-  const refresh = async (data?: { groupName?: string; members?: GroupMember[] }) => {
-    const next = { ...group, groupName: data?.groupName ?? group.groupName, members: data?.members ?? group.members, memberCount: data?.members?.length ?? group.memberCount }
-    onUpdated(next)
-  }
   const action = async (member: GroupMember, kind: 'promoteAdmin'|'demoteAdmin'|'transferOwnership'|'remove') => {
     if (kind === 'transferOwnership' && !window.confirm(`Pindahkan kepemilikan grup ke @${member.username}? Kamu akan menjadi admin.`)) return
     if (kind === 'remove' && !window.confirm(`Keluarkan @${member.username} dari grup?`)) return
     await run(`${kind}-${member.id}`, async () => {
-      const result = kind === 'remove'
-        ? await updateGroup(group.id, 'DELETE', { username: member.username })
-        : await updateGroup(group.id, 'PATCH', { action: kind, username: member.username })
+      if (kind === 'remove') await updateGroup(group.id, 'DELETE', { username: member.username })
+      else await updateGroup(group.id, 'PATCH', { action: kind, username: member.username })
       const latest = await fetchGroup(group.id)
       onUpdated(latest)
     })
   }
-  const submitName = (event: React.FormEvent) => {
+  const submitName = (event: FormEvent) => {
     event.preventDefault()
     void run('rename', async () => { await updateGroup(group.id, 'PATCH', { name: name.trim() }); const latest = await fetchGroup(group.id); onUpdated(latest) })
   }
