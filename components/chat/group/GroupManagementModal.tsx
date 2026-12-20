@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Loader2, ShieldCheck, UserPlus, UserMinus, Crown, Pencil, LogOut } from 'lucide-react'
 import GroupDialogShell from './GroupDialogShell'
 import GroupMemberRow from './GroupMemberRow'
-import { updateGroup } from './group-api'
+import { fetchGroup, updateGroup } from './group-api'
 import type { GroupInfo, GroupMember } from './types'
 
 export default function GroupManagementModal({ group, ownId, onClose, onUpdated, onLeave }: {
@@ -39,19 +39,19 @@ export default function GroupManagementModal({ group, ownId, onClose, onUpdated,
       const result = kind === 'remove'
         ? await updateGroup(group.id, 'DELETE', { username: member.username })
         : await updateGroup(group.id, 'PATCH', { action: kind, username: member.username })
-      if (kind === 'transferOwnership') { onLeave(); return }
-      await refresh(result)
+      const latest = await fetchGroup(group.id)
+      onUpdated(latest)
     })
   }
   const submitName = (event: React.FormEvent) => {
     event.preventDefault()
-    void run('rename', async () => { const result = await updateGroup(group.id, 'PATCH', { name: name.trim() }); await refresh(result) })
+    void run('rename', async () => { await updateGroup(group.id, 'PATCH', { name: name.trim() }); const latest = await fetchGroup(group.id); onUpdated(latest) })
   }
   const submitMembers = (event: React.FormEvent) => {
     event.preventDefault()
     const values = usernames.split(',').map(value => value.trim()).filter(Boolean)
     if (!values.length) { setError('Masukkan minimal satu username.'); return }
-    void run('add', async () => { const result = await updateGroup(group.id, 'POST', { usernames: values }); await refresh(result); setUsernames('') })
+    void run('add', async () => { await updateGroup(group.id, 'POST', { usernames: values }); const latest = await fetchGroup(group.id); onUpdated(latest); setUsernames('') })
   }
   const leave = () => {
     if (!window.confirm('Yakin ingin keluar dari grup?')) return
