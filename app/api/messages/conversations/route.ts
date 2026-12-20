@@ -197,7 +197,12 @@ export async function GET(req: Request) {
           isGroup: conversation.isGroup,
           groupName: conversation.groupName,
           memberCount: conversation.participants.length,
-          members: conversation.participants.map((participant) => participant.user),
+          createdById: conversation.createdById,
+          members: conversation.participants.map((participant) => ({
+            ...participant.user,
+            role: participant.role,
+            isOwner: participant.userId === (conversation.createdById || conversation.participants[0]?.userId),
+          })),
           lastMessage: conversation.messages[0] ?? null,
           unreadCount,
           isBlocked: conversation.isGroup ? false : otherParticipant
