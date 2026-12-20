@@ -1,8 +1,37 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 import { z } from 'zod'
+
+const avatarSchema = z
+  .string()
+  .max(2048)
+  .refine((value) => {
+    // Izinkan alamat penyimpanan internal Ellaria.
+    if (
+      value.startsWith('/uploads/') ||
+      value.startsWith('/api/storage/')
+    ) {
+      return (
+        !value.includes('..') &&
+        !value.includes('\\')
+      )
+    }
+
+    // Tetap izinkan URL HTTPS untuk kompatibilitas data lama.
+    try {
+      const parsed = new URL(value)
+
+      return (
+        parsed.protocol === 'https:' ||
+        parsed.protocol === 'http:'
+      )
+    } catch {
+      return false
+    }
+  }, 'Alamat foto profil tidak valid.')
 
 const updateSchema = z.object({
   username: z
@@ -11,9 +40,7 @@ const updateSchema = z.object({
     .max(30)
     .optional(),
 
-  avatar: z
-    .string()
-    .url()
+  avatar: avatarSchema
     .nullable()
     .optional(),
 
@@ -24,6 +51,10 @@ const updateSchema = z.object({
     .optional(),
 
   show18Plus: z
+    .boolean()
+    .optional(),
+
+  storyArchiveEnabled: z
     .boolean()
     .optional(),
 })
@@ -81,7 +112,16 @@ export async function PATCH(req: Request) {
           avatar: true,
           bio: true,
           role: true,
+
+          userRoles: {
+            select: {
+              role: true,
+            },
+          },
+
           show18Plus: true,
+          storyArchiveEnabled: true,
+
           exp: true,
           level: true,
           followersCount: true,
@@ -92,7 +132,17 @@ export async function PATCH(req: Request) {
     return NextResponse.json({
       success: true,
       message: 'Profile berhasil diperbarui',
-      data: user,
+      data: {
+        ...user,
+        roles: Array.from(
+          new Set([
+            user.role,
+            ...user.userRoles.map(
+              (item) => item.role
+            ),
+          ])
+        ),
+      },
     })
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -100,6 +150,7 @@ export async function PATCH(req: Request) {
         {
           success: false,
           message: 'Data profile tidak valid',
+          errors: error.issues,
         },
         { status: 400 }
       )

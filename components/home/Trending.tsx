@@ -1,83 +1,96 @@
+
+import Link from 'next/link'
+import { ArrowRight } from 'lucide-react'
+
 type TrendingItem = {
   id: string
   title: string
   slug: string
   cover?: string | null
   type?: string
+  is18Plus?: boolean
 }
 
-export default function Trending({
-  items = [],
-}: {
-  items?: TrendingItem[]
-}) {
+export default function Trending({ items = [] }: { items?: TrendingItem[] }) {
   return (
-    <section className="px-4 py-5 relative">
-      {/* Subtle Blue Aurora Glow di background section */}
-      <div className="absolute left-10 top-1/2 -translate-y-1/2 w-48 h-48 bg-[#42A5F5]/5 rounded-full blur-3xl pointer-events-none"></div>
+    <section className="px-3 py-4 sm:px-4 sm:py-5">
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-3 flex items-end justify-between gap-3">
+          <div>
+            <p className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-sky-200/75">
+              Pilihan pembaca
+            </p>
+            <h2 className="text-base font-bold text-white sm:text-xl">Trending</h2>
+            <p className="mt-1 text-[10px] text-white/50 sm:text-[11px]">
+              Seri yang sedang banyak dibaca komunitas Ellaria.
+            </p>
+          </div>
 
-      <div className="mx-auto max-w-7xl relative z-10">
-
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
-            <span className="w-1.5 h-5 bg-[#42A5F5] rounded-full"></span>
-            Trending
-          </h2>
+          <Link
+            href="/trending"
+            className="liquid-glass inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-semibold text-white/85 transition hover:bg-sky-200/15"
+          >
+            Lihat Semua <ArrowRight size={12} />
+          </Link>
         </div>
 
         {items.length === 0 ? (
-          <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gray-950/60 backdrop-blur-md p-8 text-center shadow-xl">
-            <div className="absolute -right-10 -bottom-10 w-32 h-32 bg-[#42A5F5]/10 rounded-full blur-2xl pointer-events-none"></div>
-            <p className="text-sm font-medium text-gray-300">Belum ada data trending saat ini.</p>
-            <p className="text-xs text-gray-500 mt-1">Daftar series populer akan otomatis muncul di sini setelah tersedia.</p>
+          <div className="liquid-glass rounded-2xl px-3 py-6 text-center">
+            <p className="text-xs font-semibold text-white/80">Belum ada komik trending</p>
+            <p className="mt-1 text-[10px] text-white/45">
+              Komik populer akan muncul di sini setelah tersedia.
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5">
-
+          <div className="-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-3 scrollbar-hide sm:-mx-4 sm:gap-4 sm:px-4">
             {items.map((item, index) => (
-              <a
+              <Link
                 key={item.id}
                 href={`/series/${item.slug}`}
-                className="group block"
+                className="group w-[140px] shrink-0 snap-start sm:w-[165px]"
               >
-                <div className="relative aspect-[3/4] sm:aspect-video overflow-hidden rounded-xl border border-white/10 bg-gray-900/80 shadow-md transition-all duration-300 group-hover:border-[#42A5F5]/40">
-
+                <div className="liquid-glass relative aspect-[2/3] overflow-hidden rounded-2xl">
                   {item.cover ? (
                     <img
                       src={item.cover}
                       alt={item.title}
+                      loading="lazy"
                       className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                     />
                   ) : (
-                    <div className="h-full w-full flex items-center justify-center bg-gray-950 text-gray-600 text-xs">
-                      No Cover
+                    <div className="flex h-full items-center justify-center text-[10px] text-white/40">
+                      Cover belum tersedia
                     </div>
                   )}
 
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
 
-                  <span className="absolute left-2 top-2 rounded-lg bg-black/80 backdrop-blur-md border border-white/10 px-2.5 py-1 text-xs font-bold text-[#42A5F5] shadow-sm">
+                  <span className="absolute left-2 top-2 rounded-lg border border-white/20 bg-slate-900/55 px-2 py-1 text-[9px] font-bold text-white backdrop-blur-xl">
                     #{index + 1}
                   </span>
 
+                  {item.is18Plus && (
+                    <span className="absolute right-2 top-2 rounded-lg border border-red-300/30 bg-red-500/75 px-2 py-1 text-[8px] font-bold text-white backdrop-blur-xl">
+                      18+
+                    </span>
+                  )}
+
+                  {item.type && (
+                    <span className="absolute bottom-2 left-2 rounded-lg border border-white/20 bg-slate-950/50 px-2 py-1 text-[8px] text-white/90 backdrop-blur-xl">
+                      {item.type}
+                    </span>
+                  )}
                 </div>
 
-                <p className="mt-2.5 line-clamp-2 text-xs sm:text-sm font-semibold text-gray-200 group-hover:text-[#42A5F5] transition-colors">
+                <p className="mt-2 line-clamp-2 text-[11px] font-semibold leading-snug text-white/85 transition group-hover:text-sky-200 sm:text-xs">
                   {item.title}
                 </p>
-
-                {item.type && (
-                  <p className="mt-1 text-[10px] uppercase tracking-wider text-gray-500 font-medium">
-                    {item.type}
-                  </p>
-                )}
-              </a>
+              </Link>
             ))}
-
           </div>
         )}
-
       </div>
     </section>
   )
 }
+    

@@ -1,5 +1,7 @@
+
 import { prisma } from '@/lib/db/prisma'
 import { addDays } from 'date-fns'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 
 export class LeaderboardService {
   static async calculateAndResetLeaderboard() {
@@ -7,10 +9,8 @@ export class LeaderboardService {
     const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
 
     await prisma.$transaction(async (tx) => {
-      // Reset old entries
       await tx.leaderboardEntry.deleteMany({})
 
-      // Calculate reader leaderboard (based on EXP gained in last 7 days)
       const readers = await tx.user.findMany({
         where: {
           updatedAt: { gte: weekAgo },
@@ -25,7 +25,6 @@ export class LeaderboardService {
         take: 100,
       })
 
-      // Create entries
       const entries = readers.map((user, index) => ({
         leaderboardId: 'reader',
         userId: user.id,
@@ -33,11 +32,12 @@ export class LeaderboardService {
         rank: index + 1,
       }))
 
-      await tx.leaderboardEntry.createMany({
-        data: entries,
-      })
+      if (entries.length > 0) {
+        await tx.leaderboardEntry.createMany({
+          data: entries,
+        })
+      }
 
-      // Reward top 3
       const topUsers = entries.slice(0, 3)
       const rewards = [
         { planId: 'vip-60-days', days: 60 },
@@ -50,16 +50,23 @@ export class LeaderboardService {
           where: { id: rewards[i].planId },
         })
 
-        if (plan) {
-          await tx.userVIP.create({
-            data: {
-              userId: topUsers[i].userId,
-              planId: plan.id,
-              startedAt: now,
-              expiresAt: addDays(now, rewards[i].days),
-            },
-          })
+        if (!plan) continue
 
+        await tx.userVIP.create({
+          data: {
+            userId: topUsers[i].userId,
+            planId: plan.id,
+            startedAt: now,
+            expiresAt: addDays(now, rewards[i].days),
+          },
+        })
+
+        const canNotify = await shouldSendNotification(
+          topUsers[i].userId,
+          'LEADERBOARD_REWARD'
+        )
+
+        if (canNotify) {
           await tx.notification.create({
             data: {
               userId: topUsers[i].userId,
@@ -98,6 +105,7 @@ export class LeaderboardService {
         userId,
       },
     })
+
     return entry?.rank || null
   }
 }

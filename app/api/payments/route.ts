@@ -1,112 +1,212 @@
+
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
+import { PaymentService } from '@/lib/payments/payment.service'
 import { tripayProvider } from '@/lib/payments/Tripay'
 
+export const dynamic = 'force-dynamic'
+
 export async function POST(req: Request) {
+  let paymentId: string | null = null
+
   try {
-    const session =
-      await getServerSession(authOptions)
+    const session = await getServerSession(authOptions)
 
     if (!session?.user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Unauthorized',
-        },
+        { success: false, message: 'Silakan login terlebih dahulu.' },
         { status: 401 }
       )
     }
 
-    const body = await req.json()
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        isBanned: true,
+      },
+    })
 
-    const packageId = body?.packageId
-    const method =
-      body?.method || 'QRIS2'
-
-    if (!packageId) {
+    if (!user || user.isBanned) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'packageId wajib diisi',
-        },
+        { success: false, message: 'Akun tidak dapat melakukan pembayaran.' },
+        { status: 403 }
+      )
+    }
+
+    let body: Record<string, unknown>
+
+    try {
+      body = await req.json()
+    } catch {
+      return NextResponse.json(
+        { success: false, message: 'Format permintaan tidak valid.' },
         { status: 400 }
       )
     }
 
-    const coinPackage =
-      await prisma.coinPackage.findUnique({
-        where: {
-          id: packageId,
-        },
-      })
+    const packageId =
+      typeof body.packageId === 'string'
+        ? body.packageId.trim()
+        : ''
+
+    const method =
+      body.method === undefined
+        ? 'QRIS2'
+        : typeof body.method === 'string'
+          ? body.method.trim().toUpperCase()
+          : ''
+
+    if (!packageId) {
+      return NextResponse.json(
+        { success: false, message: 'Paket koin wajib dipilih.' },
+        { status: 400 }
+      )
+    }
+
+    if (!/^[A-Z0-9_]{2,20}$/.test(method)) {
+      return NextResponse.json(
+        { success: false, message: 'Metode pembayaran tidak valid.' },
+        { status: 400 }
+      )
+    }
+
+    const coinPackage = await prisma.coinPackage.findUnique({
+      where: { id: packageId },
+      select: {
+        id: true,
+        name: true,
+        price: true,
+        coins: true,
+        isActive: true,
+      },
+    })
 
     if (!coinPackage || !coinPackage.isActive) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Paket coin tidak ditemukan',
-        },
+        { success: false, message: 'Paket koin tidak tersedia.' },
         { status: 404 }
       )
     }
 
-    const merchantRef =
-      `ELLARIA-${Date.now()}-${Math.random()
-        .toString(36)
-        .substring(2, 8)
-        .toUpperCase()}`
+    if (
+      !Number.isSafeInteger(coinPackage.price) ||
+      coinPackage.price <= 0 ||
+      !Number.isSafeInteger(coinPackage.coins) ||
+      coinPackage.coins <= 0
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Data paket tidak valid.' },
+        { status: 400 }
+      )
+    }
 
-    const payment =
-      await prisma.payment.create({
-        data: {
-          userId: session.user.id,
-          packageId: coinPackage.id,
-          amount: coinPackage.price,
-          status: 'PENDING',
-        },
+    const providerName = PaymentService.getProvider().name.toLowerCase()
+
+    if (providerName === 'manual') {
+      const payment = await PaymentService.createPayment(
+        user.id,
+        coinPackage.id,
+        {
+          method,
+          username: user.username || 'Ellaria User',
+          email: user.email || '',
+        }
+      )
+
+      paymentId = payment.id
+
+      const metadata =
+        payment.metadata &&
+        typeof payment.metadata === 'object'
+          ? payment.metadata as Record<string, unknown>
+          : {}
+
+      return NextResponse.json({
+        success: true,
+        paymentId: payment.id,
+        amount: coinPackage.price,
+        status: payment.status,
+        provider: 'manual',
+        checkoutUrl: payment.paymentUrl || null,
+        qrUrl: payment.qrImage || null,
+        expiredAt: payment.expiresAt || null,
+        instructions:
+          typeof metadata.instructions === 'string'
+            ? metadata.instructions
+            : 'Silakan lakukan pembayaran dan unggah bukti pembayaran.',
       })
+    }
+
+    if (providerName !== 'tripay') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Provider pembayaran ini belum dihubungkan ke alur pembayaran Ellaria.',
+        },
+        { status: 503 }
+      )
+    }
+
+    const merchantRef = `ELLARIA-${Date.now()}-${Math.random()
+      .toString(36)
+      .substring(2, 10)
+      .toUpperCase()}`
+
+    const payment = await prisma.payment.create({
+      data: {
+        userId: user.id,
+        packageId: coinPackage.id,
+        amount: coinPackage.price,
+        status: 'PENDING',
+        provider: 'TRIPAY',
+      },
+    })
+
+    paymentId = payment.id
 
     try {
-      const result =
-        await tripayProvider.createPayment({
-          merchantRef,
-          amount: Math.round(
-            coinPackage.price
-          ),
-          method,
-          customerName:
-            session.user.username ||
-            'Ellaria User',
-          customerEmail:
-            session.user.email ||
-            '',
-          itemName: coinPackage.name,
-          callbackUrl:
-            process.env.TRIPAY_CALLBACK_URL,
-          returnUrl:
-            process.env.TRIPAY_RETURN_URL,
-        })
+      const result = await tripayProvider.createPayment({
+        merchantRef,
+        amount: coinPackage.price,
+        method,
+        customerName: user.username || 'Ellaria User',
+        customerEmail: user.email || '',
+        itemName: coinPackage.name,
+        callbackUrl: process.env.TRIPAY_CALLBACK_URL,
+        returnUrl: process.env.TRIPAY_RETURN_URL,
+      })
+
+      if (
+        !result.providerReference ||
+        (result.amount !== undefined &&
+          Number(result.amount) !== coinPackage.price)
+      ) {
+        throw new Error('INVALID_PROVIDER_RESPONSE')
+      }
+
+      const metadata = {
+        merchantRef,
+        reference: result.providerReference,
+        provider: 'TRIPAY',
+        method,
+        paymentUrl: result.paymentUrl || null,
+        qrImage: result.qrImage || null,
+        expiresAt: result.expiresAt || null,
+      }
 
       await prisma.payment.update({
-        where: {
-          id: payment.id,
-        },
+        where: { id: payment.id },
         data: {
-          adminNote: JSON.stringify({
-            merchantRef,
-            reference:
-              result.reference,
-            provider: 'TRIPAY',
-            method,
-            qrUrl: result.qrUrl,
-            qrString: result.qrString,
-            checkoutUrl:
-              result.checkoutUrl,
-            expiredAt:
-              result.expiredAt,
-          }),
+          providerRef: result.providerReference,
+          expiresAt: result.expiresAt
+            ? new Date(result.expiresAt)
+            : null,
+          adminNote: JSON.stringify(metadata),
         },
       })
 
@@ -114,47 +214,46 @@ export async function POST(req: Request) {
         success: true,
         paymentId: payment.id,
         merchantRef,
-        reference: result.reference,
-        amount: result.amount,
-        status: result.status,
-        checkoutUrl:
-          result.checkoutUrl,
-        qrUrl: result.qrUrl,
-        qrString: result.qrString,
-        expiredAt:
-          result.expiredAt,
+        reference: result.providerReference,
+        amount: coinPackage.price,
+        status: result.status || 'PENDING',
+        provider: 'TRIPAY',
+        checkoutUrl: result.paymentUrl || null,
+        qrUrl: result.qrImage || null,
+        expiredAt: result.expiresAt || null,
       })
     } catch (providerError) {
+      console.error('TRIPAY CREATE PAYMENT ERROR:', providerError)
+
       await prisma.payment.update({
-        where: {
-          id: payment.id,
-        },
+        where: { id: payment.id },
         data: {
           status: 'REJECTED',
-          adminNote:
-            providerError instanceof Error
-              ? providerError.message
-              : 'Provider payment error',
+          reviewedAt: new Date(),
+          adminNote: 'Provider gagal membuat pembayaran.',
         },
       })
 
-      throw providerError
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Pembayaran gagal dibuat. Silakan coba kembali.',
+          paymentId: payment.id,
+        },
+        { status: 502 }
+      )
     }
   } catch (error) {
-    console.error(
-      'POST /api/payments error:',
-      error
-    )
+    console.error('POST /api/payments ERROR:', error)
 
     return NextResponse.json(
       {
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Gagal membuat pembayaran',
+        message: 'Terjadi kesalahan saat membuat pembayaran.',
+        paymentId,
       },
       { status: 500 }
     )
   }
 }
+    

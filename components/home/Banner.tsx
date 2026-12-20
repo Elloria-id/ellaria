@@ -1,124 +1,237 @@
+
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 type BannerItem = {
   id: string
   title: string
   image: string
   link?: string | null
+  order?: number
+  isActive: boolean
+  createdAt?: string
+  updatedAt?: string
 }
 
-const defaultBanners: BannerItem[] = [
-  {
-    id: 'default-1',
-    title: 'Ellaria - Platform Baca Manga & Novel',
-    image: '',
-    link: '/search',
-  },
-]
+interface BannersApiResponse {
+  success?: boolean
+  data?: unknown
+}
 
-export default function Banner({
-  items = defaultBanners,
-}: {
-  items?: BannerItem[]
-}) {
-  const [active, setActive] = useState(0)
-  const [hasError, setHasError] = useState(false)
+const ROTATION_INTERVAL_MS = 6000
+const FALLBACK_LINK = '/new-update'
+const FALLBACK_TITLE = 'Jelajahi Dunia Cerita'
 
-  // Reset error state ketika banner aktif berganti
-  useEffect(() => {
-    setHasError(false)
-  }, [active])
+function isValidBannerItem(value: unknown): value is BannerItem {
+  if (typeof value !== 'object' || value === null) return false
 
-  useEffect(() => {
-    if (items.length <= 1) return
-
-    const timer = setInterval(() => {
-      setActive(current =>
-        current >= items.length - 1
-          ? 0
-          : current + 1
-      )
-    }, 4000)
-
-    return () => clearInterval(timer)
-  }, [items.length])
-
-  const currentItems = items.length > 0 ? items : defaultBanners
-  const banner = currentItems[active] || currentItems[0]
+  const record = value as Record<string, unknown>
 
   return (
-    <section className="px-4 py-2 sm:py-4">
-      <div className="mx-auto max-w-7xl relative">
-        {/* Subtle Blue Aurora Glow di belakang banner */}
-        <div className="absolute -inset-1 bg-gradient-to-r from-[#42A5F5]/20 to-transparent rounded-2xl blur-xl opacity-30 pointer-events-none"></div>
+    typeof record.id === 'string' &&
+    typeof record.title === 'string' &&
+    typeof record.image === 'string' &&
+    record.isActive === true &&
+    (record.link === undefined ||
+      record.link === null ||
+      typeof record.link === 'string')
+  )
+}
 
-        <a
-          href={banner.link || '#'}
-          className="group relative block overflow-hidden rounded-2xl border border-white/10 bg-gray-950/80 backdrop-blur-md shadow-xl transition-all hover:border-[#42A5F5]/40"
-        >
-          <div className="relative aspect-[16/9] sm:aspect-[21/9] md:aspect-[3/1] w-full overflow-hidden flex items-center justify-center">
+export default function Banner() {
+  const [banners, setBanners] = useState<BannerItem[]>([])
+  const [active, setActive] = useState(0)
+  const [isLoading, setIsLoading] = useState(true)
+  const [hasError, setHasError] = useState(false)
 
-            {!hasError && banner.image ? (
-              <img
-                src={banner.image}
-                alt={banner.title || 'Ellaria Banner'}
-                onError={() => setHasError(true)}
-                className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-              />
-            ) : (
-              /* Fallback Glassmorphism jika gambar kosong atau gagal dimuat */
-              <div className="absolute inset-0 bg-gradient-to-br from-gray-900 via-gray-950 to-black flex flex-col items-center justify-center p-6 text-center">
-                <div className="absolute -right-10 -top-10 w-40 h-40 bg-[#42A5F5]/10 rounded-full blur-2xl pointer-events-none"></div>
-                <span className="text-xs uppercase tracking-widest text-[#42A5F5] font-semibold mb-1 px-3 py-1 rounded-full bg-[#42A5F5]/10 border border-[#42A5F5]/20">
-                  Ellaria Featured
-                </span>
-                <h2 className="text-lg sm:text-2xl font-bold text-white tracking-tight mt-1">
-                  {banner.title || 'Jelajahi Seri & Novel Terbaik'}
-                </h2>
-                <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-md">
-                  Temukan update chapter terbaru setiap harinya.
-                </p>
-              </div>
-            )}
+  useEffect(() => {
+    const controller = new AbortController()
 
-            {/* Gradient Overlay agar teks judul tetap kontras jika gambar berhasil dimuat */}
-            {!hasError && banner.image && (
-              <>
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                <div className="absolute bottom-0 left-0 p-4 sm:p-6 z-10">
-                  <span className="inline-block text-[10px] sm:text-xs font-semibold text-[#42A5F5] uppercase tracking-wider mb-1 px-2.5 py-0.5 rounded bg-[#42A5F5]/20 border border-[#42A5F5]/30">
-                    Featured
-                  </span>
-                  <h1 className="text-base sm:text-2xl md:text-3xl font-bold text-white tracking-tight">
-                    {banner.title}
-                  </h1>
-                </div>
-              </>
-            )}
+    async function loadBanners() {
+      try {
+        const response = await fetch('/api/banners', {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
+        })
 
-          </div>
-        </a>
+        if (!response.ok) {
+          throw new Error(`HTTP error ${response.status}`)
+        }
 
-        {currentItems.length > 1 && (
-          <div className="mt-3 flex justify-center gap-1.5">
-            {currentItems.map((item, index) => (
-              <button
-                key={item.id}
-                onClick={() => setActive(index)}
-                aria-label={`Banner ${index + 1}`}
-                className={`h-1.5 rounded-full transition-all ${
-                  index === active
-                    ? 'w-7 bg-[#42A5F5]'
-                    : 'w-2 bg-white/20 hover:bg-white/40'
-                }`}
-              />
-            ))}
-          </div>
+        const payload = (await response.json()) as BannersApiResponse
+
+        if (
+          typeof payload !== 'object' ||
+          payload === null ||
+          payload.success !== true ||
+          !Array.isArray(payload.data)
+        ) {
+          throw new Error('Invalid banners API response')
+        }
+
+        const validBanners = payload.data.filter(isValidBannerItem)
+
+        if (controller.signal.aborted) return
+
+        setBanners(validBanners)
+        setActive(0)
+        setHasError(false)
+      } catch (error) {
+        if (controller.signal.aborted) return
+
+        console.error('Failed to fetch banners:', error)
+        setBanners([])
+        setActive(0)
+        setHasError(true)
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false)
+      }
+    }
+
+    void loadBanners()
+
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (banners.length <= 1) return
+
+    const timer = window.setInterval(() => {
+      setActive((current) => (current + 1) % banners.length)
+    }, ROTATION_INTERVAL_MS)
+
+    return () => window.clearInterval(timer)
+  }, [banners.length])
+
+  const safeIndex = banners.length > 0 ? active % banners.length : 0
+  const banner = banners[safeIndex] ?? null
+  const canNavigate = banners.length > 1
+
+  const previous = () => {
+    if (!canNavigate) return
+    setActive((current) => (current - 1 + banners.length) % banners.length)
+  }
+
+  const next = () => {
+    if (!canNavigate) return
+    setActive((current) => (current + 1) % banners.length)
+  }
+
+  const trimmedTitle = banner?.title.trim() || ''
+  const trimmedLink = banner?.link?.trim() || ''
+
+  let headingText = FALLBACK_TITLE
+  let descriptionText =
+    'Temukan manga, manhwa, manhua, dan cerita pilihan. Ikuti seri favoritmu dan temukan bacaan berikutnya.'
+  let hrefTarget = FALLBACK_LINK
+
+  if (isLoading) {
+    headingText = 'Memuat banner...'
+    descriptionText = 'Sedang mengambil data banner aktif.'
+  } else if (hasError) {
+    headingText = 'Gagal memuat banner.'
+    descriptionText = 'Terjadi kendala saat memuat data banner.'
+  } else if (!banner) {
+    headingText = 'Belum ada banner aktif.'
+    descriptionText = 'Belum ada banner yang tersedia untuk ditampilkan saat ini.'
+  } else {
+    headingText = trimmedTitle || FALLBACK_TITLE
+    hrefTarget = trimmedLink || FALLBACK_LINK
+  }
+
+  const showCtaButton = !isLoading && !hasError && Boolean(banner)
+
+  return (
+    <section className="px-3 py-4 sm:px-4 sm:py-5">
+      <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[24px] border border-sky-100/15 bg-slate-900/50 shadow-[0_10px_28px_rgba(0,0,0,0.22)]">
+        {banner?.image ? (
+          <img
+            key={banner.id}
+            src={banner.image}
+            alt={trimmedTitle || 'Ellaria Featured'}
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-[#263e5b] via-[#17283d] to-[#0c1421]" />
         )}
 
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0b1422]/90 via-[#0b1422]/65 to-[#0b1422]/20" />
+        <div className="absolute inset-0 bg-gradient-to-b from-white/[0.06] via-transparent to-black/20" />
+
+        <div className="relative flex min-h-[230px] items-center px-5 py-8 sm:min-h-[280px] sm:px-10 md:min-h-[320px]">
+          <div className="max-w-xl">
+            <span className="inline-flex rounded-full border border-sky-100/20 bg-sky-100/[0.1] px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-sky-100/90 shadow-inner backdrop-blur-[4px]">
+              Ellaria Featured
+            </span>
+
+            <h1 className="mt-4 font-[var(--font-dm-serif)] text-2xl leading-tight text-white sm:text-4xl md:text-5xl">
+              {headingText}
+            </h1>
+
+            <p className="mt-3 max-w-md text-xs leading-relaxed text-white/75 sm:text-sm">
+              {descriptionText}
+            </p>
+
+            {showCtaButton && (
+              <Link
+                href={hrefTarget}
+                className="mt-5 inline-flex rounded-xl border border-sky-100/25 bg-sky-100/[0.14] px-4 py-2.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-[4px] transition-colors hover:bg-sky-100/[0.22]"
+              >
+                Jelajahi Sekarang
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {canNavigate && (
+          <>
+            <button
+              type="button"
+              onClick={previous}
+              aria-label="Banner sebelumnya"
+              className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-sky-100/20 bg-slate-900/45 text-white transition-colors hover:bg-sky-100/20 sm:left-4 sm:h-9 sm:w-9"
+            >
+              <ChevronLeft size={18} />
+            </button>
+
+            <button
+              type="button"
+              onClick={next}
+              aria-label="Banner berikutnya"
+              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-sky-100/20 bg-slate-900/45 text-white transition-colors hover:bg-sky-100/20 sm:right-4 sm:h-9 sm:w-9"
+            >
+              <ChevronRight size={18} />
+            </button>
+
+            <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-1.5">
+              {banners.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActive(index)}
+                  aria-label={`Pilih banner ${index + 1}`}
+                  aria-current={index === safeIndex}
+                  className={`h-1.5 rounded-full transition-all ${
+                    index === safeIndex
+                      ? 'w-7 bg-sky-100'
+                      : 'w-1.5 bg-white/45'
+                  }`}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent" />
       </div>
     </section>
   )
 }
+    

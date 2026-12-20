@@ -1,0 +1,276 @@
+
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+
+type Reward = {
+  id: string
+  day: number
+  coins: number
+  exp: number
+}
+
+type RewardData = {
+  claimed: boolean
+  streak: number
+  day?: number
+  reward: Reward | null
+}
+
+export default function DailyRewardPage() {
+  const [data, setData] = useState<RewardData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [claiming, setClaiming] = useState(false)
+  const [error, setError] = useState('')
+
+  const loadReward = useCallback(async () => {
+    try {
+      setError('')
+
+      const response = await fetch('/api/daily-reward', {
+        method: 'GET',
+        cache: 'no-store',
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Gagal memuat daily reward.')
+      }
+
+      setData(result.data)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadReward()
+  }, [loadReward])
+
+  async function handleClaim() {
+    if (claiming || data?.claimed || !data?.reward) return
+
+    try {
+      setClaiming(true)
+      setError('')
+
+      const response = await fetch('/api/daily-reward', {
+        method: 'POST',
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Gagal mengklaim reward.')
+      }
+
+      setData({
+        claimed: true,
+        streak: result.data.streak,
+        day: result.data.day,
+        reward: result.data.reward,
+      })
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
+      )
+      await loadReward()
+    } finally {
+      setClaiming(false)
+    }
+  }
+
+  const currentDay = data?.day ?? (
+    data ? ((data.streak - 1) % 7) + 1 : 1
+  )
+
+  return (
+    <main className="min-h-screen bg-[#05070a] px-4 py-8 text-white">
+      <div className="mx-auto max-w-3xl">
+        <a
+          href="/profile"
+          className="inline-flex items-center gap-2 text-sm text-white/50 transition hover:text-white"
+        >
+          <span aria-hidden="true">←</span>
+          Kembali ke Profil
+        </a>
+
+        <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[#0b1016]">
+          <div className="relative overflow-hidden bg-gradient-to-br from-[#8B5CF6]/25 via-[#171326] to-[#0b1016] px-6 py-10 text-center">
+            <div className="absolute -right-16 -top-20 h-48 w-48 rounded-full bg-purple-500/10 blur-3xl" />
+            <div className="absolute -bottom-20 -left-16 h-48 w-48 rounded-full bg-violet-500/10 blur-3xl" />
+
+            <div className="relative">
+              <p className="text-xs font-semibold uppercase tracking-[0.3em] text-violet-300">
+                ELLARIA REWARDS
+              </p>
+
+              <h1 className="mt-3 text-3xl font-bold tracking-tight">
+                Daily Reward
+              </h1>
+
+              <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-white/55">
+                Klaim hadiah harian dan bangun streak untuk mendapatkan
+                reward yang lebih besar.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-5 sm:p-7">
+            {loading ? (
+              <div className="py-16 text-center">
+                <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-violet-400/20 border-t-violet-400" />
+                <p className="mt-4 text-sm text-white/50">
+                  Memuat hadiah...
+                </p>
+              </div>
+            ) : error && !data ? (
+              <div className="rounded-2xl border border-red-400/20 bg-red-400/5 p-5 text-center">
+                <p className="text-sm text-red-300">{error}</p>
+                <button
+                  onClick={() => {
+                    setLoading(true)
+                    loadReward()
+                  }}
+                  className="mt-4 rounded-xl bg-white/10 px-5 py-2 text-sm transition hover:bg-white/15"
+                >
+                  Coba Lagi
+                </button>
+              </div>
+            ) : data ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                    <p className="text-xs text-white/45">Current Streak</p>
+                    <p className="mt-2 text-2xl font-bold text-violet-300">
+                      {data.streak} Hari
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                    <p className="text-xs text-white/45">Reward Hari Ini</p>
+                    <p className="mt-2 text-2xl font-bold">
+                      Hari {currentDay}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-7">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-semibold">Hadiah Mingguan</h2>
+                    <span className="text-xs text-white/40">
+                      {currentDay}/7
+                    </span>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-7 gap-2">
+                    {Array.from({ length: 7 }, (_, index) => {
+                      const day = index + 1
+                      const active = day === currentDay
+                      const completed = data.claimed
+                        ? day <= currentDay
+                        : day < currentDay
+
+                      return (
+                        <div
+                          key={day}
+                          className={`flex min-w-0 flex-col items-center rounded-xl border px-1 py-3 ${
+                            active
+                              ? 'border-violet-400/60 bg-violet-500/15'
+                              : completed
+                                ? 'border-violet-400/20 bg-violet-500/[0.06]'
+                                : 'border-white/10 bg-white/[0.02]'
+                          }`}
+                        >
+                          <span className="text-[10px] text-white/45">
+                            DAY
+                          </span>
+                          <span className={`mt-1 text-sm font-bold ${
+                            active ? 'text-violet-300' : 'text-white/75'
+                          }`}>
+                            {day}
+                          </span>
+                          <span className="mt-1 text-[10px] text-white/40">
+                            {completed ? 'Selesai' : active ? 'Hari ini' : 'Belum'}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-7 rounded-2xl border border-violet-400/20 bg-gradient-to-br from-violet-500/10 to-transparent p-5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-violet-300">
+                    {data.claimed ? 'Hadiah sudah diklaim' : 'Hadiah tersedia'}
+                  </p>
+
+                  {data.reward ? (
+                    <>
+                      <div className="mt-4 grid grid-cols-2 gap-3">
+                        <div>
+                          <p className="text-xs text-white/45">Coins</p>
+                          <p className="mt-1 text-2xl font-bold">
+                            +{data.reward.coins}
+                          </p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-white/45">Experience</p>
+                          <p className="mt-1 text-2xl font-bold">
+                            +{data.reward.exp} EXP
+                          </p>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-3 text-sm text-white/50">
+                      Data hadiah belum tersedia.
+                    </p>
+                  )}
+
+                  <button
+                    onClick={handleClaim}
+                    disabled={
+                      claiming ||
+                      data.claimed ||
+                      !data.reward
+                    }
+                    className="mt-6 w-full rounded-xl bg-violet-500 px-5 py-3 font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/40"
+                  >
+                    {claiming
+                      ? 'Memproses...'
+                      : data.claimed
+                        ? 'Sudah Diklaim Hari Ini'
+                        : 'Klaim Daily Reward'}
+                  </button>
+
+                  {data.claimed && (
+                    <p className="mt-3 text-center text-xs text-emerald-300">
+                      Hadiah hari ini berhasil diklaim.
+                    </p>
+                  )}
+                </div>
+
+                {error && (
+                  <p className="mt-4 text-center text-sm text-red-300">
+                    {error}
+                  </p>
+                )}
+
+                <p className="mt-5 text-center text-xs leading-5 text-white/35">
+                  Reward dapat diklaim satu kali setiap hari mengikuti
+                  zona waktu akunmu.
+                </p>
+              </>
+            ) : null}
+          </div>
+        </section>
+      </div>
+    </main>
+  )
+}

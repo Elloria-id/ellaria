@@ -1,3 +1,4 @@
+
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import type { Adapter } from 'next-auth/adapters'
 import type { NextAuthOptions } from 'next-auth'
@@ -7,31 +8,15 @@ import bcrypt from 'bcryptjs'
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma) as unknown as Adapter,
-
-  session: {
-    strategy: 'jwt',
-  },
-
-  pages: {
-    signIn: '/login',
-    error: '/login',
-  },
-
+  session: { strategy: 'jwt' },
+  pages: { signIn: '/login', error: '/login' },
   providers: [
     CredentialsProvider({
       name: 'credentials',
-
       credentials: {
-        email: {
-          label: 'Email',
-          type: 'email',
-        },
-        password: {
-          label: 'Password',
-          type: 'password',
-        },
+        email: { label: 'Email', type: 'email' },
+        password: { label: 'Password', type: 'password' },
       },
-
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) {
           throw new Error('Email dan password diperlukan')
@@ -41,19 +26,16 @@ export const authOptions: NextAuthOptions = {
           where: {
             email: credentials.email.toLowerCase().trim(),
           },
+          include: {
+            userRoles: {
+              select: { role: true },
+            },
+          },
         })
 
-        if (!user) {
-          throw new Error('Email atau password salah')
-        }
-
-        if (user.isBanned) {
-          throw new Error('Akun Anda telah diblokir')
-        }
-
-        if (!user.passwordHash) {
-          throw new Error('Akun belum memiliki password')
-        }
+        if (!user) throw new Error('Email atau password salah')
+        if (user.isBanned) throw new Error('Akun Anda telah diblokir')
+        if (!user.passwordHash) throw new Error('Akun belum memiliki password')
 
         const validPassword = await bcrypt.compare(
           credentials.password,
@@ -65,19 +47,23 @@ export const authOptions: NextAuthOptions = {
         }
 
         await prisma.user.update({
-          where: {
-            id: user.id,
-          },
-          data: {
-            lastActiveAt: new Date(),
-          },
+          where: { id: user.id },
+          data: { lastActiveAt: new Date() },
         })
+
+        const roles = Array.from(
+          new Set([
+            user.role,
+            ...user.userRoles.map((item) => item.role),
+          ])
+        )
 
         return {
           id: user.id,
           email: user.email,
           username: user.username,
           role: user.role,
+          roles,
           avatar: user.avatar,
           coins: user.coins,
           exp: user.exp,
@@ -87,19 +73,60 @@ export const authOptions: NextAuthOptions = {
       },
     }),
   ],
-
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        // user is the object returned from authorize; these properties are expected per module augmentation
         if ('id' in user) token.id = user.id
         if ('username' in user) token.username = user.username
         if ('role' in user) token.role = user.role
+        if ('roles' in user && user.roles) {
+          token.roles = user.roles
+        }
         if ('avatar' in user) token.avatar = user.avatar
         if ('coins' in user) token.coins = user.coins
         if ('exp' in user) token.exp = user.exp
         if ('level' in user) token.level = user.level
         if ('isBanned' in user) token.isBanned = user.isBanned
+      }
+
+      // Sinkronisasi data akun terbaru dari database.
+      const userId =
+        typeof token.id === 'string'
+          ? token.id
+          : token.sub
+
+      if (userId) {
+        const currentUser = await prisma.user.findUnique({
+          where: { id: userId },
+          select: {
+            username: true,
+            avatar: true,
+            role: true,
+            coins: true,
+            exp: true,
+            level: true,
+            isBanned: true,
+            userRoles: {
+              select: { role: true },
+            },
+          },
+        })
+
+        if (currentUser) {
+          token.username = currentUser.username
+          token.avatar = currentUser.avatar
+          token.role = currentUser.role
+          token.roles = Array.from(
+            new Set([
+              currentUser.role,
+              ...currentUser.userRoles.map((item) => item.role),
+            ])
+          )
+          token.coins = currentUser.coins
+          token.exp = currentUser.exp
+          token.level = currentUser.level
+          token.isBanned = currentUser.isBanned
+        }
       }
 
       return token
@@ -110,6 +137,10 @@ export const authOptions: NextAuthOptions = {
         session.user.id = token.id as string
         session.user.username = token.username as string
         session.user.role = token.role as import('@prisma/client').Role
+        session.user.roles =
+          (token.roles as import('@prisma/client').Role[] | undefined) ?? [
+            token.role as import('@prisma/client').Role,
+          ]
         session.user.avatar = token.avatar as string | null
         session.user.coins = token.coins as number
         session.user.exp = token.exp as number
@@ -120,6 +151,5 @@ export const authOptions: NextAuthOptions = {
       return session
     },
   },
-
   secret: process.env.NEXTAUTH_SECRET,
 }

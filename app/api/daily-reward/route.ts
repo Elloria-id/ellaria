@@ -1,65 +1,124 @@
+
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/db/prisma'
+import { Prisma } from '@prisma/client'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
 import { WalletService } from '@/lib/coins/wallet.service'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 
-async function getStreak(userId: string): Promise<number> {
-  const claims = await prisma.userDailyReward.findMany({
-    where: { userId },
-    orderBy: { claimedAt: 'desc' },
+const DEFAULT_TIMEZONE = 'Asia/Jakarta'
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function getValidTimezone(timezone?: string | null): string {
+  if (!timezone) return DEFAULT_TIMEZONE
+
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone })
+    return timezone
+  } catch {
+    return DEFAULT_TIMEZONE
+  }
+}
+
+function getLocalClaimDate(timezone: string, now = new Date()): Date {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now)
+
+  const year = Number(parts.find((part) => part.type === 'year')?.value)
+  const month = Number(parts.find((part) => part.type === 'month')?.value)
+  const day = Number(parts.find((part) => part.type === 'day')?.value)
+
+  return new Date(Date.UTC(year, month - 1, day))
+}
+
+function getPreviousDate(date: Date): Date {
+  return new Date(date.getTime() - DAY_MS)
+}
+
+async function getStreak(
+  userId: string,
+  referenceDate: Date,
+  client: typeof prisma | Prisma.TransactionClient = prisma
+): Promise<number> {
+  const claims = await client.userDailyReward.findMany({
+    where: {
+      userId,
+      claimDate: {
+        lt: referenceDate,
+      },
+    },
+    orderBy: {
+      claimDate: 'desc',
+    },
+    select: {
+      claimDate: true,
+    },
   })
 
-  if (claims.length === 0) {
-    return 0
+  if (claims.length === 0) return 1
+
+  const yesterday = getPreviousDate(referenceDate)
+
+  if (claims[0].claimDate.getTime() !== yesterday.getTime()) {
+    return 1
   }
 
   let streak = 1
 
   for (let i = 0; i < claims.length - 1; i++) {
-    const current = new Date(claims[i].claimedAt)
-    current.setHours(0, 0, 0, 0)
+    const current = claims[i].claimDate.getTime()
+    const previous = claims[i + 1].claimDate.getTime()
 
-    const previous = new Date(claims[i + 1].claimedAt)
-    previous.setHours(0, 0, 0, 0)
-
-    const diffDays = Math.floor(
-      (current.getTime() - previous.getTime()) /
-        (1000 * 60 * 60 * 24)
-    )
-
-    if (diffDays === 1) {
+    if (Math.round((current - previous) / DAY_MS) === 1) {
       streak++
     } else {
       break
     }
   }
 
-  return streak
+  return streak + 1
 }
 
-export async function GET(req: Request) {
+async function getUserTimezone(userId: string): Promise<string> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { timezone: true },
+  })
+
+  return getValidTimezone(user?.timezone)
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002'
+  )
+}
+
+export async function GET() {
   try {
     const session = await getServerSession(authOptions)
 
-    if (!session) {
+    if (!session?.user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Unauthorized',
-        },
+        { success: false, message: 'Unauthorized' },
         { status: 401 }
       )
     }
 
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
+    const timezone = await getUserTimezone(session.user.id)
+    const today = getLocalClaimDate(timezone)
 
-    const existingClaim = await prisma.userDailyReward.findFirst({
+    const existingClaim = await prisma.userDailyReward.findUnique({
       where: {
-        userId: session.user.id,
-        claimedAt: {
-          gte: today,
+        userId_claimDate: {
+          userId: session.user.id,
+          claimDate: today,
         },
       },
       include: {
@@ -68,47 +127,25 @@ export async function GET(req: Request) {
     })
 
     if (existingClaim) {
+      // Include today's claim when calculating the current streak.
+      const streak = await getStreak(session.user.id, today)
+
       return NextResponse.json({
         success: true,
         data: {
           claimed: true,
           reward: existingClaim.reward,
           claimedAt: existingClaim.claimedAt,
+          streak,
         },
       })
     }
 
-    const yesterday = new Date(today)
-    yesterday.setDate(yesterday.getDate() - 1)
-
-    const lastClaim = await prisma.userDailyReward.findFirst({
-      where: {
-        userId: session.user.id,
-      },
-      orderBy: {
-        claimedAt: 'desc',
-      },
-    })
-
-    let streak = 1
-
-    if (lastClaim) {
-      const lastDate = new Date(lastClaim.claimedAt)
-      lastDate.setHours(0, 0, 0, 0)
-
-      if (lastDate.getTime() === yesterday.getTime()) {
-        streak = (await getStreak(session.user.id)) + 1
-      } else if (lastDate.getTime() < yesterday.getTime()) {
-        streak = 1
-      }
-    }
-
+    const streak = await getStreak(session.user.id, today)
     const day = ((streak - 1) % 7) + 1
 
     const reward = await prisma.dailyReward.findFirst({
-      where: {
-        day,
-      },
+      where: { day },
     })
 
     return NextResponse.json({
@@ -124,119 +161,56 @@ export async function GET(req: Request) {
     console.error('Daily reward GET error:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Internal server error',
-      },
+      { success: false, message: 'Gagal memuat daily reward' },
       { status: 500 }
     )
   }
 }
 
-export async function POST(req: Request) {
+export async function POST() {
   try {
     const session = await getServerSession(authOptions)
 
-    if (!session) {
+    if (!session?.user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Unauthorized',
-        },
+        { success: false, message: 'Unauthorized' },
         { status: 401 }
       )
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
+    const timezone = await getUserTimezone(session.user.id)
+    const today = getLocalClaimDate(timezone)
 
-      const existingClaim = await tx.userDailyReward.findFirst({
+    const result = await prisma.$transaction(async (tx) => {
+      const existingClaim = await tx.userDailyReward.findUnique({
         where: {
-          userId: session.user.id,
-          claimedAt: {
-            gte: today,
+          userId_claimDate: {
+            userId: session.user.id,
+            claimDate: today,
           },
         },
       })
 
       if (existingClaim) {
-        throw new Error('Sudah mengklaim reward hari ini')
+        throw new Error('ALREADY_CLAIMED')
       }
 
-      const yesterday = new Date(today)
-      yesterday.setDate(yesterday.getDate() - 1)
-
-      const lastClaim = await tx.userDailyReward.findFirst({
-        where: {
-          userId: session.user.id,
-        },
-        orderBy: {
-          claimedAt: 'desc',
-        },
-      })
-
-      let streak = 1
-
-      if (lastClaim) {
-        const lastDate = new Date(lastClaim.claimedAt)
-        lastDate.setHours(0, 0, 0, 0)
-
-        if (lastDate.getTime() === yesterday.getTime()) {
-          const claims = await tx.userDailyReward.findMany({
-            where: {
-              userId: session.user.id,
-            },
-            orderBy: {
-              claimedAt: 'desc',
-            },
-          })
-
-          if (claims.length > 0) {
-            streak = 1
-
-            for (let i = 0; i < claims.length - 1; i++) {
-              const current = new Date(claims[i].claimedAt)
-              current.setHours(0, 0, 0, 0)
-
-              const previous = new Date(claims[i + 1].claimedAt)
-              previous.setHours(0, 0, 0, 0)
-
-              const diffDays = Math.floor(
-                (current.getTime() - previous.getTime()) /
-                  (1000 * 60 * 60 * 24)
-              )
-
-              if (diffDays === 1) {
-                streak++
-              } else {
-                break
-              }
-            }
-
-            streak++
-          }
-        } else {
-          streak = 1
-        }
-      }
-
+      const streak = await getStreak(session.user.id, today, tx)
       const day = ((streak - 1) % 7) + 1
 
       const reward = await tx.dailyReward.findFirst({
-        where: {
-          day,
-        },
+        where: { day },
       })
 
       if (!reward) {
-        throw new Error('Reward tidak ditemukan')
+        throw new Error('REWARD_NOT_FOUND')
       }
 
       await tx.userDailyReward.create({
         data: {
           userId: session.user.id,
           rewardId: reward.id,
+          claimDate: today,
         },
       })
 
@@ -247,15 +221,13 @@ export async function POST(req: Request) {
           reward.coins,
           'REWARD',
           reward.id,
-          `Daily Reward - Day ${reward.day}`
+          `Daily Reward - Day ${day}`
         )
       }
 
       if (reward.exp > 0) {
         await tx.user.update({
-          where: {
-            id: session.user.id,
-          },
+          where: { id: session.user.id },
           data: {
             exp: {
               increment: reward.exp,
@@ -264,15 +236,38 @@ export async function POST(req: Request) {
         })
       }
 
-      return {
-        reward,
-        streak,
-        day,
-      }
+      return { reward, streak, day }
     })
+
+    // Notification failure must not undo a successful reward claim.
+    try {
+      const shouldNotify = await shouldSendNotification(
+        session.user.id,
+        'DAILY_REWARD'
+      )
+
+      if (shouldNotify) {
+        await prisma.notification.create({
+          data: {
+            userId: session.user.id,
+            type: 'DAILY_REWARD',
+            title: 'Daily Reward',
+            message: `Kamu berhasil mengklaim reward hari ke-${result.day}.`,
+            data: {
+              rewardId: result.reward.id,
+              day: result.day,
+              streak: result.streak,
+            },
+          },
+        })
+      }
+    } catch (notificationError) {
+      console.error('Daily reward notification error:', notificationError)
+    }
 
     return NextResponse.json({
       success: true,
+      message: 'Daily reward berhasil diklaim',
       data: {
         claimed: true,
         reward: result.reward,
@@ -281,21 +276,31 @@ export async function POST(req: Request) {
       },
     })
   } catch (error) {
-    if (error instanceof Error) {
+    if (error instanceof Error && error.message === 'ALREADY_CLAIMED') {
       return NextResponse.json(
-        {
-          success: false,
-          message: error.message,
-        },
-        { status: 400 }
+        { success: false, message: 'Kamu sudah mengklaim reward hari ini' },
+        { status: 409 }
       )
     }
 
+    if (error instanceof Error && error.message === 'REWARD_NOT_FOUND') {
+      return NextResponse.json(
+        { success: false, message: 'Reward tidak ditemukan' },
+        { status: 404 }
+      )
+    }
+
+    if (isUniqueConstraintError(error)) {
+      return NextResponse.json(
+        { success: false, message: 'Kamu sudah mengklaim reward hari ini' },
+        { status: 409 }
+      )
+    }
+
+    console.error('Daily reward POST error:', error)
+
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Internal server error',
-      },
+      { success: false, message: 'Gagal mengklaim daily reward' },
       { status: 500 }
     )
   }

@@ -1,0 +1,133 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+const DEFAULT_LIMIT = 20
+const MAX_LIMIT = 50
+
+export async function GET(req: Request) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Silakan login terlebih dahulu',
+        },
+        { status: 401 }
+      )
+    }
+
+    const userId = session.user.id
+    const { searchParams } = new URL(req.url)
+
+    const requestedLimit = Number(
+      searchParams.get('limit') || DEFAULT_LIMIT
+    )
+
+    const limit = Number.isFinite(requestedLimit)
+      ? Math.min(Math.max(Math.floor(requestedLimit), 1), MAX_LIMIT)
+      : DEFAULT_LIMIT
+
+    const cursor = searchParams.get('cursor')
+
+    if (cursor) {
+      const cursorRecord = await prisma.userBlock.findFirst({
+        where: {
+          id: cursor,
+          blockerId: userId,
+        },
+        select: {
+          id: true,
+        },
+      })
+
+      if (!cursorRecord) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Cursor tidak valid',
+          },
+          { status: 400 }
+        )
+      }
+    }
+
+    const [records, total] = await Promise.all([
+      prisma.userBlock.findMany({
+        where: {
+          blockerId: userId,
+        },
+        orderBy: [
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
+        take: limit + 1,
+        ...(cursor
+          ? {
+              cursor: { id: cursor },
+              skip: 1,
+            }
+          : {}),
+        select: {
+          id: true,
+          createdAt: true,
+          blocked: {
+            select: {
+              id: true,
+              username: true,
+              displayName: true,
+              avatar: true,
+              role: true,
+              level: true,
+            },
+          },
+        },
+      }),
+
+      prisma.userBlock.count({
+        where: {
+          blockerId: userId,
+        },
+      }),
+    ])
+
+    const hasMore = records.length > limit
+    const items = hasMore
+      ? records.slice(0, limit)
+      : records
+
+    const nextCursor = hasMore
+      ? items[items.length - 1]?.id ?? null
+      : null
+
+    return NextResponse.json({
+      success: true,
+      data: items.map((record) => ({
+        blockId: record.id,
+        blockedAt: record.createdAt,
+        user: record.blocked,
+      })),
+      pagination: {
+        total,
+        limit,
+        hasMore,
+        nextCursor,
+      },
+    })
+  } catch (error) {
+    console.error('GET BLOCKED USERS ERROR:', error)
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: 'Gagal mengambil daftar pengguna yang diblokir',
+      },
+      { status: 500 }
+    )
+  }
+}
+    

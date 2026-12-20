@@ -1,0 +1,119 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+export const dynamic = 'force-dynamic'
+
+type Context = {
+  params: { id: string }
+}
+
+async function canViewStory(storyId: string, viewerId: string) {
+  const story = await prisma.story.findUnique({
+    where: { id: storyId },
+    select: {
+      id: true,
+      userId: true,
+      visibility: true,
+      expiresAt: true,
+      isArchived: true,
+      user: {
+        select: { isBanned: true },
+      },
+    },
+  })
+
+  if (
+    !story ||
+    story.isArchived ||
+    story.expiresAt <= new Date() ||
+    story.user.isBanned
+  ) {
+    return false
+  }
+
+  if (story.userId === viewerId) return true
+
+  const block = await prisma.userBlock.findFirst({
+    where: {
+      OR: [
+        { blockerId: viewerId, blockedId: story.userId },
+        { blockerId: story.userId, blockedId: viewerId },
+      ],
+    },
+    select: { id: true },
+  })
+
+  if (block) return false
+  if (story.visibility === 'PRIVATE') return false
+  if (story.visibility === 'PUBLIC') return true
+
+  const follow = await prisma.follow.findUnique({
+    where: {
+      followerId_followingId: {
+        followerId: viewerId,
+        followingId: story.userId,
+      },
+    },
+    select: { id: true },
+  })
+
+  return Boolean(follow)
+}
+
+export async function POST(_request: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+    const viewerId = session?.user?.id
+
+    if (!viewerId) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu.' },
+        { status: 401 }
+      )
+    }
+
+    const allowed = await canViewStory(params.id, viewerId)
+
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, message: 'Story tidak tersedia.' },
+        { status: 404 }
+      )
+    }
+
+    await prisma.storyView.upsert({
+      where: {
+        storyId_userId: {
+          storyId: params.id,
+          userId: viewerId,
+        },
+      },
+      create: {
+        storyId: params.id,
+        userId: viewerId,
+      },
+      update: {},
+    })
+
+    const viewCount = await prisma.storyView.count({
+      where: { storyId: params.id },
+    })
+
+    return NextResponse.json({
+      success: true,
+      viewed: true,
+      viewCount,
+    })
+  } catch (error) {
+    console.error('STORY VIEW ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal mencatat tayangan Story.' },
+      { status: 500 }
+    )
+  }
+}
+    

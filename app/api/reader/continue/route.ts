@@ -3,12 +3,18 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
+function privateJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers)
+  headers.set('Cache-Control', 'private, no-store, max-age=0')
+  return NextResponse.json(body, { ...init, headers })
+}
+
 export async function GET() {
   try {
     const session = await getServerSession(authOptions)
 
     if (!session?.user?.id) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           message: 'Unauthorized',
@@ -54,14 +60,14 @@ export async function GET() {
         take: 10,
       })
 
-    return NextResponse.json({
+    return privateJson({
       success: true,
       data: progress,
     })
   } catch (error) {
     console.error('CONTINUE_READING_ERROR:', error)
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         message: 'Gagal mengambil continue reading',

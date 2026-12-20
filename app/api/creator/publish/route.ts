@@ -1,7 +1,9 @@
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 import { z } from 'zod'
 
 const publishSchema = z.object({
@@ -10,17 +12,142 @@ const publishSchema = z.object({
   published: z.boolean(),
 })
 
+const revenuePolicySchema = z.object({
+  minCreatorSharePercent: z.number().min(0).max(100),
+  maxCreatorSharePercent: z.number().min(0).max(100),
+  schemes: z.array(z.object({
+    key: z.string(),
+    name: z.string(),
+    creatorSharePercent: z.number().min(0).max(100),
+    active: z.boolean(),
+  })),
+})
+
+async function getCurrentUserRoles(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      isBanned: true,
+      role: true,
+      userRoles: { select: { role: true } },
+    },
+  })
+
+  if (!user || user.isBanned) return null
+
+  return Array.from(new Set([
+    user.role,
+    ...user.userRoles.map((item) => item.role),
+  ]))
+}
+
+async function hasValidRevenueScheme(ownerId: string) {
+  const [profile, setting] = await Promise.all([
+    prisma.creatorProfile.findUnique({
+      where: { userId: ownerId },
+      select: { revenueSchemeKey: true },
+    }),
+    prisma.siteSetting.findUnique({
+      where: { key: 'creator_revenue_policy' },
+      select: { value: true },
+    }),
+  ])
+
+  if (!profile?.revenueSchemeKey || !setting?.value) {
+    return false
+  }
+
+  const parsed = revenuePolicySchema.safeParse(setting.value)
+
+  if (!parsed.success) return false
+
+  const policy = parsed.data
+
+  if (
+    policy.minCreatorSharePercent > policy.maxCreatorSharePercent
+  ) {
+    return false
+  }
+
+  return policy.schemes.some((scheme) =>
+    scheme.key === profile.revenueSchemeKey &&
+    scheme.active &&
+    scheme.creatorSharePercent >= policy.minCreatorSharePercent &&
+    scheme.creatorSharePercent <= policy.maxCreatorSharePercent
+  )
+}
+
+async function notifyFollowers(
+  creatorId: string,
+  type: 'NEW_SERIES' | 'NEW_CHAPTER',
+  title: string,
+  message: string,
+  data: { seriesId: string; chapterId?: string }
+) {
+  const followers = await prisma.follow.findMany({
+    where: { followingId: creatorId },
+    select: { followerId: true },
+  })
+
+  if (followers.length === 0) return
+
+  const eligibleFollowers = await Promise.all(
+    followers.map(async (follow) => {
+      const allowed = await shouldSendNotification(
+        follow.followerId,
+        type
+      )
+
+      return allowed ? follow.followerId : null
+    })
+  )
+
+  const recipientIds = eligibleFollowers.filter(
+    (id): id is string => id !== null
+  )
+
+  if (recipientIds.length === 0) return
+
+  await prisma.notification.createMany({
+    data: recipientIds.map((userId) => ({
+      userId,
+      type,
+      title,
+      message,
+      data,
+    })),
+  })
+}
+
 export async function PUT(req: Request) {
   try {
     const session = await getServerSession(authOptions)
-    if (!session) {
+
+    if (!session?.user?.id) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
         { status: 401 }
       )
     }
 
-    if (!['CREATOR', 'ADMIN', 'FOUNDER'].includes(session.user.role)) {
+    const roles = await getCurrentUserRoles(session.user.id)
+
+    if (!roles) {
+      return NextResponse.json(
+        { success: false, message: 'Akun tidak tersedia atau diblokir' },
+        { status: 403 }
+      )
+    }
+
+    const canPublish = roles.some((role) =>
+      ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
+    )
+
+    const canManageAll = roles.some((role) =>
+      ['ADMIN', 'FOUNDER'].includes(role)
+    )
+
+    if (!canPublish) {
       return NextResponse.json(
         { success: false, message: 'Forbidden' },
         { status: 403 }
@@ -29,6 +156,13 @@ export async function PUT(req: Request) {
 
     const body = await req.json()
     const validated = publishSchema.parse(body)
+
+    if (!validated.seriesId && !validated.chapterId) {
+      return NextResponse.json(
+        { success: false, message: 'Series atau chapter harus dipilih' },
+        { status: 400 }
+      )
+    }
 
     if (validated.seriesId) {
       const series = await prisma.series.findUnique({
@@ -42,11 +176,34 @@ export async function PUT(req: Request) {
         )
       }
 
-      if (series.ownerId !== session.user.id && !['ADMIN', 'FOUNDER'].includes(session.user.role)) {
+      if (series.ownerId !== session.user.id && !canManageAll) {
         return NextResponse.json(
           { success: false, message: 'Forbidden' },
           { status: 403 }
         )
+      }
+
+      if (validated.published) {
+        const premiumChapters = await prisma.chapter.count({
+          where: {
+            seriesId: series.id,
+            isPremium: true,
+          },
+        })
+
+        if (
+          premiumChapters > 0 &&
+          !(await hasValidRevenueScheme(series.ownerId ?? ''))
+        ) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: 'CREATOR_REVENUE_SCHEME_REQUIRED',
+              message: 'Pilih skema pendapatan yang aktif sebelum mempublikasikan series dengan chapter Premium.',
+            },
+            { status: 409 }
+          )
+        }
       }
 
       await prisma.series.update({
@@ -55,23 +212,13 @@ export async function PUT(req: Request) {
       })
 
       if (validated.published) {
-        // Notify followers
-        const followers = await prisma.follow.findMany({
-          where: { followingId: session.user.id },
-          include: { follower: true },
-        })
-
-        for (const follow of followers) {
-          await prisma.notification.create({
-            data: {
-              userId: follow.followerId,
-              type: 'NEW_SERIES',
-              title: 'Series Baru',
-              message: `${session.user.username} telah mempublikasikan series baru: ${series.title}`,
-              data: { seriesId: series.id },
-            },
-          })
-        }
+        await notifyFollowers(
+          session.user.id,
+          'NEW_SERIES',
+          'Series Baru',
+          `${session.user.username ?? 'Creator'} telah mempublikasikan series baru: ${series.title}`,
+          { seriesId: series.id }
+        )
       }
     }
 
@@ -88,10 +235,25 @@ export async function PUT(req: Request) {
         )
       }
 
-      if (chapter.series.ownerId !== session.user.id && !['ADMIN', 'FOUNDER'].includes(session.user.role)) {
+      if (chapter.series.ownerId !== session.user.id && !canManageAll) {
         return NextResponse.json(
           { success: false, message: 'Forbidden' },
           { status: 403 }
+        )
+      }
+
+      if (
+        validated.published &&
+        chapter.isPremium &&
+        !(await hasValidRevenueScheme(chapter.series.ownerId ?? ''))
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'CREATOR_REVENUE_SCHEME_REQUIRED',
+            message: 'Pilih skema pendapatan yang aktif sebelum mempublikasikan chapter Premium.',
+          },
+          { status: 409 }
         )
       }
 
@@ -101,23 +263,16 @@ export async function PUT(req: Request) {
       })
 
       if (validated.published) {
-        // Notify followers
-        const followers = await prisma.follow.findMany({
-          where: { followingId: session.user.id },
-          include: { follower: true },
-        })
-
-        for (const follow of followers) {
-          await prisma.notification.create({
-            data: {
-              userId: follow.followerId,
-              type: 'NEW_CHAPTER',
-              title: 'Chapter Baru',
-              message: `Chapter baru ${chapter.chapterNumber} dari ${chapter.series.title} telah dipublikasikan`,
-              data: { seriesId: chapter.seriesId, chapterId: chapter.id },
-            },
-          })
-        }
+        await notifyFollowers(
+          session.user.id,
+          'NEW_CHAPTER',
+          'Chapter Baru',
+          `Chapter baru ${chapter.chapterNumber} dari ${chapter.series.title} telah dipublikasikan`,
+          {
+            seriesId: chapter.seriesId,
+            chapterId: chapter.id,
+          }
+        )
       }
     }
 
@@ -132,9 +287,13 @@ export async function PUT(req: Request) {
         { status: 400 }
       )
     }
+
+    console.error('CREATOR_PUBLISH_ERROR:', error)
+
     return NextResponse.json(
       { success: false, message: 'Internal server error' },
       { status: 500 }
     )
   }
 }
+    

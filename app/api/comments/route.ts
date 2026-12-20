@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 import { z } from 'zod'
 
 const createCommentSchema = z.object({
@@ -11,10 +12,18 @@ const createCommentSchema = z.object({
   isSpoiler: z.boolean().optional().default(false),
 })
 
+const commentUserSelect = {
+  id: true,
+  displayName: true,
+  username: true,
+  avatar: true,
+  role: true,
+  level: true,
+}
+
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url)
-
     const seriesId = searchParams.get('seriesId')
     const chapterId = searchParams.get('chapterId')
 
@@ -32,40 +41,18 @@ export async function GET(req: Request) {
         isHidden: false,
       },
       include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            avatar: true,
-            role: true,
-            level: true,
-          },
-        },
+        user: { select: commentUserSelect },
         likes: {
-          select: {
-            userId: true,
-          },
+          select: { userId: true },
         },
         replies: {
-          orderBy: {
-            createdAt: 'asc',
-          },
+          orderBy: { createdAt: 'asc' },
           include: {
-            user: {
-              select: {
-                id: true,
-                username: true,
-                avatar: true,
-                role: true,
-                level: true,
-              },
-            },
+            user: { select: commentUserSelect },
           },
         },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: { createdAt: 'desc' },
     })
 
     return NextResponse.json({
@@ -76,10 +63,7 @@ export async function GET(req: Request) {
     console.error('GET COMMENTS ERROR:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Gagal mengambil komentar',
-      },
+      { success: false, message: 'Gagal mengambil komentar' },
       { status: 500 }
     )
   }
@@ -112,68 +96,88 @@ export async function POST(req: Request) {
       )
     }
 
+    let seriesId = data.seriesId
+    let creatorId: string | null = null
+
     if (data.seriesId) {
       const series = await prisma.series.findUnique({
-        where: {
-          id: data.seriesId,
-        },
+        where: { id: data.seriesId },
         select: {
           id: true,
+          ownerId: true,
         },
       })
 
       if (!series) {
         return NextResponse.json(
-          {
-            success: false,
-            message: 'Series tidak ditemukan',
-          },
+          { success: false, message: 'Series tidak ditemukan' },
           { status: 404 }
         )
       }
+
+      creatorId = series.ownerId
     }
 
     if (data.chapterId) {
       const chapter = await prisma.chapter.findUnique({
-        where: {
-          id: data.chapterId,
-        },
+        where: { id: data.chapterId },
         select: {
           id: true,
+          seriesId: true,
+          series: {
+            select: {
+              ownerId: true,
+            },
+          },
         },
       })
 
       if (!chapter) {
         return NextResponse.json(
-          {
-            success: false,
-            message: 'Chapter tidak ditemukan',
-          },
+          { success: false, message: 'Chapter tidak ditemukan' },
           { status: 404 }
         )
       }
+
+      seriesId = chapter.seriesId
+      creatorId = chapter.series.ownerId
     }
 
     const comment = await prisma.comment.create({
       data: {
         userId: session.user.id,
-        seriesId: data.seriesId,
+        seriesId,
         chapterId: data.chapterId,
         content: data.content,
         isSpoiler: data.isSpoiler,
       },
       include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            avatar: true,
-            role: true,
-            level: true,
-          },
-        },
+        user: { select: commentUserSelect },
       },
     })
+
+    if (creatorId && creatorId !== session.user.id) {
+      const shouldNotify = await shouldSendNotification(
+        creatorId,
+        'COMMENT'
+      )
+
+      if (shouldNotify) {
+        await prisma.notification.create({
+          data: {
+            userId: creatorId,
+            type: 'COMMENT',
+            title: 'Komentar baru',
+            message: `${session.user.username ?? 'Seseorang'} memberikan komentar pada komik Anda`,
+            data: {
+              commentId: comment.id,
+              seriesId,
+              chapterId: data.chapterId ?? null,
+            },
+          },
+        })
+      }
+    }
 
     return NextResponse.json(
       {
@@ -198,10 +202,7 @@ export async function POST(req: Request) {
     console.error('POST COMMENT ERROR:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Gagal membuat komentar',
-      },
+      { success: false, message: 'Gagal membuat komentar' },
       { status: 500 }
     )
   }
@@ -226,18 +227,13 @@ export async function DELETE(req: Request) {
 
     if (!commentId) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'ID komentar diperlukan',
-        },
+        { success: false, message: 'ID komentar diperlukan' },
         { status: 400 }
       )
     }
 
     const comment = await prisma.comment.findUnique({
-      where: {
-        id: commentId,
-      },
+      where: { id: commentId },
       select: {
         id: true,
         userId: true,
@@ -246,10 +242,7 @@ export async function DELETE(req: Request) {
 
     if (!comment) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Komentar tidak ditemukan',
-        },
+        { success: false, message: 'Komentar tidak ditemukan' },
         { status: 404 }
       )
     }
@@ -264,18 +257,13 @@ export async function DELETE(req: Request) {
 
     if (!canDelete) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Tidak memiliki izin',
-        },
+        { success: false, message: 'Tidak memiliki izin' },
         { status: 403 }
       )
     }
 
     await prisma.comment.delete({
-      where: {
-        id: commentId,
-      },
+      where: { id: commentId },
     })
 
     return NextResponse.json({
@@ -286,10 +274,7 @@ export async function DELETE(req: Request) {
     console.error('DELETE COMMENT ERROR:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Gagal menghapus komentar',
-      },
+      { success: false, message: 'Gagal menghapus komentar' },
       { status: 500 }
     )
   }

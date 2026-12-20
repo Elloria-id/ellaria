@@ -1,0 +1,315 @@
+
+import { NextResponse } from 'next/server'
+import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+import { publishConversationEvent } from '@/lib/realtime/ably'
+import { updateConversationStreak } from '@/lib/messages/streak'
+
+export const dynamic = 'force-dynamic'
+
+type Context = {
+  params: {
+    id: string
+  }
+}
+
+function response(body: Record<string, unknown>, status = 200) {
+  return NextResponse.json(body, {
+    status,
+    headers: { 'Cache-Control': 'no-store, max-age=0' },
+  })
+}
+
+export async function POST(req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+    const senderId = session?.user?.id
+
+    if (!senderId) {
+      return response(
+        { success: false, message: 'Silakan login terlebih dahulu.' },
+        401
+      )
+    }
+
+    const storyId = params.id
+
+    if (!storyId) {
+      return response(
+        { success: false, message: 'Story tidak valid.' },
+        400
+      )
+    }
+
+    let body: unknown
+
+    try {
+      body = await req.json()
+    } catch {
+      return response(
+        { success: false, message: 'Format permintaan tidak valid.' },
+        400
+      )
+    }
+
+    let rawContent: unknown = ''
+
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      rawContent = (body as Record<string, unknown>).content
+    }
+
+    const content =
+      typeof rawContent === 'string' ? rawContent.trim() : ''
+
+    if (!content || content.length > 1000) {
+      return response(
+        {
+          success: false,
+          message: 'Balasan wajib diisi dan maksimal 1.000 karakter.',
+        },
+        400
+      )
+    }
+
+    const [sender, story] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: senderId },
+        select: { id: true, isBanned: true },
+      }),
+      prisma.story.findUnique({
+        where: { id: storyId },
+        select: {
+          id: true,
+          userId: true,
+          mediaUrl: true,
+          mediaType: true,
+          caption: true,
+          visibility: true,
+          isArchived: true,
+          expiresAt: true,
+          user: {
+            select: {
+              id: true,
+              isBanned: true,
+            },
+          },
+        },
+      }),
+    ])
+
+    if (!sender || sender.isBanned) {
+      return response(
+        { success: false, message: 'Akun tidak dapat mengirim pesan.' },
+        403
+      )
+    }
+
+    if (
+      !story ||
+      story.isArchived ||
+      story.expiresAt <= new Date() ||
+      story.user.isBanned
+    ) {
+      return response(
+        { success: false, message: 'Story sudah tidak tersedia.' },
+        404
+      )
+    }
+
+    if (story.userId === senderId) {
+      return response(
+        { success: false, message: 'Kamu tidak bisa membalas Story sendiri.' },
+        400
+      )
+    }
+
+    if (story.visibility === 'PRIVATE') {
+      return response(
+        { success: false, message: 'Story ini tidak menerima balasan.' },
+        403
+      )
+    }
+
+    if (story.visibility === 'FOLLOWERS') {
+      const follows = await prisma.follow.findFirst({
+        where: {
+          followerId: senderId,
+          followingId: story.userId,
+        },
+        select: { id: true },
+      })
+
+      if (!follows) {
+        return response(
+          { success: false, message: 'Kamu tidak memiliki akses ke Story ini.' },
+          403
+        )
+      }
+    }
+
+    const blocked = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: senderId, blockedId: story.userId },
+          { blockerId: story.userId, blockedId: senderId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (blocked) {
+      return response(
+        { success: false, message: 'DM tidak tersedia karena pembatasan blokir.' },
+        403
+      )
+    }
+
+    const conversation = await prisma.$transaction(
+      async (tx) => {
+        const existing = await tx.conversation.findFirst({
+          where: {
+            participants: {
+              some: { userId: senderId },
+              every: {
+                userId: { in: [senderId, story.userId] },
+              },
+            },
+          },
+          select: {
+            id: true,
+            participants: {
+              select: { userId: true },
+            },
+          },
+        })
+
+        if (
+          existing &&
+          existing.participants.length === 2 &&
+          existing.participants.some(
+            (participant) => participant.userId === story.userId
+          )
+        ) {
+          return existing
+        }
+
+        return tx.conversation.create({
+          data: {
+            participants: {
+              create: [
+                { userId: senderId },
+                { userId: story.userId },
+              ],
+            },
+          },
+          select: {
+            id: true,
+            participants: {
+              select: { userId: true },
+            },
+          },
+        })
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      }
+    )
+
+    const message = await prisma.$transaction(async (tx) => {
+      const created = await tx.directMessage.create({
+        data: {
+          conversationId: conversation.id,
+          senderId,
+          content,
+          messageType: 'STORY_REPLY',
+          media: {
+            create: {
+              id: randomUUID(),
+              type: story.mediaType,
+              url: story.mediaUrl,
+              thumbnailUrl:
+                story.mediaType === 'VIDEO' ? story.mediaUrl : null,
+            },
+          },
+        },
+        include: {
+          sender: {
+            select: {
+              id: true,
+              username: true,
+              displayName: true,
+              avatar: true,
+            },
+          },
+          media: true,
+          reactions: true,
+        },
+      })
+
+      await tx.conversation.update({
+        where: { id: conversation.id },
+        data: { lastMessageAt: created.createdAt },
+      })
+
+      return created
+    })
+
+    let streak: Record<string, unknown> = {
+      qualified: false,
+      reason: 'not_processed',
+    }
+
+    try {
+      streak = await updateConversationStreak({
+        conversationId: conversation.id,
+        senderId,
+        messageId: message.id,
+      })
+
+      if (streak.streakUpdated) {
+        await publishConversationEvent(
+          conversation.id,
+          'streak:updated',
+          { streak }
+        )
+      }
+    } catch (error) {
+      console.error('STORY_REPLY_STREAK_ERROR:', error)
+    }
+
+    let realtimePublished = true
+
+    try {
+      await publishConversationEvent(
+        conversation.id,
+        'message:new',
+        { message }
+      )
+    } catch (error) {
+      realtimePublished = false
+      console.error('STORY_REPLY_REALTIME_ERROR:', error)
+    }
+
+    return response(
+      {
+        success: true,
+        conversationId: conversation.id,
+        data: message,
+        streak,
+        realtimePublished,
+      },
+      201
+    )
+  } catch (error) {
+    console.error('CREATE_STORY_REPLY_ERROR:', error)
+
+    return response(
+      { success: false, message: 'Gagal mengirim balasan Story.' },
+      500
+    )
+  }
+}
+    

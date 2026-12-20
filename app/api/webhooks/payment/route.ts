@@ -1,74 +1,89 @@
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
-import { addCoins } from '@/lib/coins/wallet.service'
+import { addCoinsInTransaction } from '@/lib/coins/wallet.service'
 import { tripayProvider } from '@/lib/payments/Tripay'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 
 export async function POST(req: Request) {
   try {
     const signature =
-      req.headers.get('x-callback-signature') ||
-      req.headers.get('x-signature') ||
-      ''
+      req.headers.get('x-callback-signature') || ''
 
-    const payload = await req.json()
+    const callbackEvent =
+      req.headers.get('x-callback-event')
 
-    if (
-      !tripayProvider.validateCallback(
-        payload,
-        signature
-      )
-    ) {
+    if (callbackEvent !== 'payment_status') {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Invalid signature',
-        },
-        { status: 403 }
-      )
-    }
-
-    const merchantRef =
-      payload?.merchant_ref
-
-    const reference =
-      payload?.reference
-
-    const status =
-      payload?.status
-
-    if (!merchantRef || !reference) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Data callback tidak lengkap',
-        },
+        { success: false, message: 'Event callback tidak valid' },
         { status: 400 }
       )
     }
 
-    const payments =
-      await prisma.payment.findMany({
-        where: {
-          status: 'PENDING',
+    const rawBody = await req.text()
+
+    let payload: Record<string, unknown>
+
+    try {
+      payload = JSON.parse(rawBody)
+    } catch {
+      return NextResponse.json(
+        { success: false, message: 'Payload JSON tidak valid' },
+        { status: 400 }
+      )
+    }
+
+    if (!tripayProvider.validateCallback(payload, signature)) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid signature' },
+        { status: 403 }
+      )
+    }
+
+    const merchantRef = payload.merchant_ref
+    const reference = payload.reference
+    const status = payload.status
+    const totalAmount = payload.total_amount
+
+    if (
+      typeof merchantRef !== 'string' ||
+      !merchantRef ||
+      typeof reference !== 'string' ||
+      !reference ||
+      typeof status !== 'string' ||
+      !['PAID', 'FAILED', 'EXPIRED', 'REFUND'].includes(status) ||
+      typeof totalAmount !== 'number' ||
+      !Number.isSafeInteger(totalAmount) ||
+      totalAmount <= 0
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Data callback tidak valid' },
+        { status: 400 }
+      )
+    }
+
+    const payments = await prisma.payment.findMany({
+      where: {
+        status: {
+          in: ['PENDING', 'PAID'],
         },
-        include: {
-          package: true,
-          user: true,
-        },
-      })
+        provider: 'TRIPAY',
+      },
+      include: {
+        package: true,
+      },
+    })
 
     const payment = payments.find((item) => {
-      if (!item.adminNote) {
-        return false
-      }
+      if (!item.adminNote) return false
 
       try {
-        const metadata =
-          JSON.parse(item.adminNote)
+        const metadata = JSON.parse(item.adminNote)
 
         return (
-          metadata.merchantRef ===
-          merchantRef
+          metadata.merchantRef === merchantRef &&
+          metadata.reference === reference &&
+          metadata.provider === 'TRIPAY'
         )
       } catch {
         return false
@@ -77,70 +92,120 @@ export async function POST(req: Request) {
 
     if (!payment) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Payment tidak ditemukan',
-        },
+        { success: false, message: 'Payment tidak ditemukan' },
         { status: 404 }
       )
     }
 
+    if (payment.amount !== totalAmount) {
+      console.error('Tripay callback amount mismatch', {
+        paymentId: payment.id,
+        expected: payment.amount,
+        received: totalAmount,
+      })
+
+      return NextResponse.json(
+        { success: false, message: 'Nominal pembayaran tidak cocok' },
+        { status: 400 }
+      )
+    }
+
+    if (payment.status === 'PAID') {
+      return NextResponse.json({
+        success: true,
+        message: 'Pembayaran sudah diproses sebelumnya',
+      })
+    }
+
+    if (payment.status !== 'PENDING') {
+      return NextResponse.json({
+        success: true,
+        message: 'Status pembayaran sudah tidak pending',
+      })
+    }
+
     if (status === 'PAID') {
-      await prisma.$transaction(
-        async (tx) => {
-          const currentPayment =
-            await tx.payment.findUnique({
-              where: {
-                id: payment.id,
+      const credited = await prisma.$transaction(async (tx) => {
+        const updated = await tx.payment.updateMany({
+          where: {
+            id: payment.id,
+            status: 'PENDING',
+          },
+          data: {
+            status: 'PAID',
+            reviewedAt: new Date(),
+            adminNote: JSON.stringify({
+              merchantRef,
+              reference,
+              status: 'PAID',
+              provider: 'TRIPAY',
+              totalAmount,
+            }),
+          },
+        })
+
+        if (updated.count !== 1) {
+          return false
+        }
+
+        await addCoinsInTransaction(
+          tx,
+          payment.userId,
+          payment.package.coins,
+          'TOPUP',
+          payment.id,
+          `Top up ${payment.package.coins} coin`
+        )
+
+        return true
+      })
+
+      if (credited) {
+        try {
+          const shouldNotify = await shouldSendNotification(
+            payment.userId,
+            'TOPUP_COMPLETED'
+          )
+
+          if (shouldNotify) {
+            await prisma.notification.create({
+              data: {
+                userId: payment.userId,
+                type: 'TOPUP_COMPLETED',
+                title: 'Top Up Berhasil',
+                message: `${payment.package.coins} Ellaria Coins berhasil ditambahkan ke wallet kamu.`,
+                data: {
+                  paymentId: payment.id,
+                  coins: payment.package.coins,
+                  amount: payment.amount,
+                },
               },
             })
-
-          if (
-            !currentPayment ||
-            currentPayment.status !==
-              'PENDING'
-          ) {
-            return
           }
-
-          await tx.payment.update({
-            where: {
-              id: payment.id,
-            },
-            data: {
-              status: 'PAID',
-              reviewedAt: new Date(),
-              adminNote: JSON.stringify({
-                merchantRef,
-                reference,
-                status,
-                provider: 'TRIPAY',
-              }),
-            },
-          })
+        } catch (notificationError) {
+          console.error(
+            'Top up notification error:',
+            notificationError
+          )
         }
-      )
+      }
 
-      await addCoins(
-        payment.userId,
-        payment.package.coins,
-        'TOPUP',
-        `Top up ${payment.package.coins} coin`,
-        payment.id
-      )
-    } else if (
-      status === 'EXPIRED' ||
-      status === 'FAILED'
-    ) {
-      await prisma.payment.update({
+      return NextResponse.json({
+        success: true,
+        message: credited
+          ? 'Pembayaran berhasil dan coin telah ditambahkan'
+          : 'Pembayaran sudah diproses sebelumnya',
+      })
+    }
+
+    if (status === 'EXPIRED' || status === 'FAILED') {
+      await prisma.payment.updateMany({
         where: {
           id: payment.id,
+          status: 'PENDING',
         },
         data: {
-          status:
-            status === 'EXPIRED'
-              ? 'EXPIRED'
-              : 'REJECTED',
+          status: status === 'EXPIRED' ? 'EXPIRED' : 'REJECTED',
           reviewedAt: new Date(),
         },
       })
@@ -151,17 +216,12 @@ export async function POST(req: Request) {
       message: 'Callback diterima',
     })
   } catch (error) {
-    console.error(
-      'Payment webhook error:',
-      error
-    )
+    console.error('Payment webhook error:', error)
 
     return NextResponse.json(
-      {
-        success: false,
-        message: 'Webhook error',
-      },
+      { success: false, message: 'Webhook error' },
       { status: 500 }
     )
   }
 }
+    

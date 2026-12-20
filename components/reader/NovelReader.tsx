@@ -1,135 +1,396 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 type NovelReaderProps = {
+  seriesId: string
+  chapterId: string
   title?: string
   content?: string
 }
 
+function clampProgress(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
+
 export default function NovelReader({
+  seriesId,
+  chapterId,
   title = 'Novel',
   content = '',
 }: NovelReaderProps) {
   const [fontSize, setFontSize] = useState(18)
   const [lineHeight, setLineHeight] = useState(1.8)
-  const [fontFamily, setFontFamily] = useState<
-    'serif' | 'sans'
-  >('serif')
+  const [fontFamily, setFontFamily] = useState<'serif' | 'sans'>('serif')
+
+  const articleRef = useRef<HTMLElement | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const rafRef = useRef<number | null>(null)
+  const maxProgressRef = useRef(0)
+  const lastSavedRef = useRef<number | null>(null)
+  const inFlightRef = useRef(false)
+  const queuedRef = useRef<number | null>(null)
+  const exitingRef = useRef(false)
+
+  const saveProgress = useCallback(
+    (value: number, keepalive = false) => {
+      if (!seriesId || !chapterId) return
+
+      const progress = Math.max(
+        maxProgressRef.current,
+        clampProgress(value)
+      )
+
+      maxProgressRef.current = progress
+
+      if (
+        lastSavedRef.current !== null &&
+        progress <= lastSavedRef.current
+      ) {
+        return
+      }
+
+      if (inFlightRef.current) {
+        queuedRef.current = Math.max(
+          queuedRef.current ?? 0,
+          progress
+        )
+        return
+      }
+
+      inFlightRef.current = true
+
+      fetch('/api/history', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          seriesId,
+          chapterId,
+          progress,
+        }),
+        keepalive: keepalive || undefined,
+      })
+        .then((response) => {
+          if (response.ok) {
+            lastSavedRef.current = Math.max(
+              lastSavedRef.current ?? 0,
+              progress
+            )
+          }
+        })
+        .catch(() => {
+          // Riwayat tidak boleh mengganggu pengalaman membaca.
+        })
+        .finally(() => {
+          inFlightRef.current = false
+
+          const next = queuedRef.current
+          queuedRef.current = null
+
+          if (
+            next !== null &&
+            next > (lastSavedRef.current ?? -1)
+          ) {
+            saveProgress(next, exitingRef.current)
+          }
+        })
+    },
+    [seriesId, chapterId]
+  )
+
+  const computeProgress = useCallback((): number => {
+    const article = articleRef.current
+
+    if (!article || typeof window === 'undefined') {
+      return maxProgressRef.current
+    }
+
+    const rect = article.getBoundingClientRect()
+    const contentTop = rect.top + window.scrollY
+    const contentHeight = article.scrollHeight || article.offsetHeight
+    const viewportHeight = window.innerHeight
+
+    if (contentHeight <= 0 || viewportHeight <= 0) {
+      return maxProgressRef.current
+    }
+
+    const scrollableDistance = contentHeight - viewportHeight
+
+    if (scrollableDistance <= 0) {
+      return Math.max(
+        maxProgressRef.current,
+        clampProgress(
+          (Math.min(rect.bottom, viewportHeight) -
+            Math.max(rect.top, 0)) /
+            contentHeight *
+            100
+        )
+      )
+    }
+
+    const offset = window.scrollY - contentTop
+    const progress = clampProgress(
+      (Math.max(0, Math.min(offset, scrollableDistance)) /
+        scrollableDistance) *
+        100
+    )
+
+    return Math.max(maxProgressRef.current, progress)
+  }, [])
+
+  const scheduleSave = useCallback(
+    (delay = 600) => {
+      if (exitingRef.current) return
+
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+      }
+
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+
+        if (exitingRef.current) return
+
+        const progress = computeProgress()
+        maxProgressRef.current = Math.max(
+          maxProgressRef.current,
+          progress
+        )
+
+        if (progress > 0) {
+          saveProgress(progress)
+        }
+      }, delay)
+    },
+    [computeProgress, saveProgress]
+  )
+
+  useEffect(() => {
+    maxProgressRef.current = 0
+    lastSavedRef.current = null
+    queuedRef.current = null
+    exitingRef.current = false
+
+    const initialProgress = computeProgress()
+
+    if (initialProgress > 0) {
+      maxProgressRef.current = initialProgress
+      scheduleSave(300)
+    }
+
+    const handleScroll = () => {
+      if (exitingRef.current || rafRef.current !== null) return
+
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null
+        scheduleSave()
+      })
+    }
+
+    const handleExit = () => {
+      exitingRef.current = true
+
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+
+      const progress = computeProgress()
+      maxProgressRef.current = Math.max(
+        maxProgressRef.current,
+        progress
+      )
+
+      if (
+        maxProgressRef.current >
+        (lastSavedRef.current ?? -1)
+      ) {
+        saveProgress(maxProgressRef.current, true)
+      }
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        handleExit()
+      } else {
+        exitingRef.current = false
+      }
+    }
+
+    window.addEventListener('scroll', handleScroll, {
+      passive: true,
+    })
+    window.addEventListener('resize', handleScroll, {
+      passive: true,
+    })
+    window.addEventListener('pagehide', handleExit)
+    document.addEventListener(
+      'visibilitychange',
+      handleVisibility
+    )
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll)
+      window.removeEventListener('resize', handleScroll)
+      window.removeEventListener('pagehide', handleExit)
+      document.removeEventListener(
+        'visibilitychange',
+        handleVisibility
+      )
+
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+
+      // Route navigation can unmount the reader without firing pagehide.
+      // Flush the latest known position before this chapter session is disposed.
+      exitingRef.current = true
+      const finalProgress = Math.max(
+        maxProgressRef.current,
+        computeProgress()
+      )
+      maxProgressRef.current = finalProgress
+
+      if (finalProgress > (lastSavedRef.current ?? -1)) {
+        saveProgress(finalProgress, true)
+      }
+    }
+  }, [
+    seriesId,
+    chapterId,
+    computeProgress,
+    scheduleSave,
+    saveProgress,
+  ])
+
+  const paragraphs = content
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
 
   return (
-    <main className="min-h-screen bg-[#05070a] text-white">
-
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#05070a]/95 px-4 py-4 backdrop-blur">
+    <main className="min-h-screen bg-[#101d2b] text-white">
+      <header className="sticky top-0 z-50 border-b border-sky-100/10 bg-[#192838]/95 px-4 py-4 shadow-lg shadow-black/10 backdrop-blur-xl">
         <div className="mx-auto max-w-3xl">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-sky-200/50">
+            ELLARIA READER
+          </p>
 
-          <h1 className="text-lg font-semibold">
+          <h1 className="mt-1 text-lg font-semibold text-white">
             {title}
           </h1>
 
-          <div className="mt-3 flex flex-wrap gap-2">
-
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={() =>
-                setFontSize(value =>
-                  Math.max(14, value - 1)
-                )
+                setFontSize((value) => Math.max(14, value - 1))
               }
-              className="rounded-lg bg-white/10 px-3 py-2 text-xs"
+              className="rounded-lg border border-sky-100/10 bg-sky-100/[0.06] px-3 py-2 text-xs text-sky-100"
             >
               A-
             </button>
 
             <button
+              type="button"
               onClick={() =>
-                setFontSize(value =>
-                  Math.min(28, value + 1)
-                )
+                setFontSize((value) => Math.min(28, value + 1))
               }
-              className="rounded-lg bg-white/10 px-3 py-2 text-xs"
+              className="rounded-lg border border-sky-100/10 bg-sky-100/[0.06] px-3 py-2 text-xs text-sky-100"
             >
               A+
             </button>
 
             <button
-              onClick={() =>
-                setFontFamily('serif')
-              }
+              type="button"
+              onClick={() => setFontFamily('serif')}
               className={`rounded-lg px-3 py-2 text-xs ${
                 fontFamily === 'serif'
-                  ? 'bg-[#42A5F5] text-black'
-                  : 'bg-white/10'
+                  ? 'bg-sky-200 text-[#101d2b]'
+                  : 'border border-sky-100/10 bg-sky-100/[0.06] text-white/65'
               }`}
             >
               Serif
             </button>
 
             <button
-              onClick={() =>
-                setFontFamily('sans')
-              }
+              type="button"
+              onClick={() => setFontFamily('sans')}
               className={`rounded-lg px-3 py-2 text-xs ${
                 fontFamily === 'sans'
-                  ? 'bg-[#42A5F5] text-black'
-                  : 'bg-white/10'
+                  ? 'bg-sky-200 text-[#101d2b]'
+                  : 'border border-sky-100/10 bg-sky-100/[0.06] text-white/65'
               }`}
             >
               Sans
             </button>
-
           </div>
         </div>
       </header>
 
       <article
-        className={`mx-auto max-w-3xl px-5 py-10 ${
-          fontFamily === 'serif'
-            ? 'font-serif'
-            : 'font-sans'
+        ref={articleRef}
+        className={`mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14 ${
+          fontFamily === 'serif' ? 'font-serif' : 'font-sans'
         }`}
         style={{
           fontSize: `${fontSize}px`,
           lineHeight,
         }}
       >
-        {content ? (
-          content.split('\n').map((paragraph, index) => (
+        {paragraphs.length > 0 ? (
+          paragraphs.map((paragraph, index) => (
             <p
               key={index}
-              className="mb-6"
+              className="mb-7 whitespace-pre-wrap break-words text-white/85"
             >
               {paragraph}
             </p>
           ))
         ) : (
-          <p className="text-gray-500">
-            Belum ada isi novel.
+          <p className="rounded-2xl border border-sky-100/10 bg-sky-100/[0.04] p-5 text-center font-sans text-sm text-white/40">
+            Isi chapter belum tersedia.
           </p>
         )}
       </article>
 
-      <div className="mx-auto max-w-3xl px-5 pb-10">
+      <div className="mx-auto max-w-3xl px-5 pb-12 sm:px-8">
+        <div className="rounded-2xl border border-sky-100/10 bg-[#192838]/80 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <label
+              htmlFor="novel-line-height"
+              className="text-xs font-medium text-white/60"
+            >
+              Jarak baris
+            </label>
+            <span className="text-xs tabular-nums text-sky-100/65">
+              {lineHeight.toFixed(1)}
+            </span>
+          </div>
 
-        <label className="mb-2 block text-xs text-gray-500">
-          Jarak baris
-        </label>
-
-        <input
-          type="range"
-          min="1.4"
-          max="2.4"
-          step="0.1"
-          value={lineHeight}
-          onChange={event =>
-            setLineHeight(
-              Number(event.target.value)
-            )
-          }
-          className="accent-[#42A5F5]"
-        />
-
+          <input
+            id="novel-line-height"
+            type="range"
+            min="1.4"
+            max="2.4"
+            step="0.1"
+            value={lineHeight}
+            onChange={(event) =>
+              setLineHeight(Number(event.target.value))
+            }
+            className="w-full accent-sky-200"
+          />
+        </div>
       </div>
-
     </main>
   )
 }

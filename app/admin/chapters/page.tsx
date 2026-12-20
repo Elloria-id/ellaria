@@ -1,1514 +1,554 @@
+
 'use client'
 
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react'
 import {
-  ChangeEvent,
-  FormEvent,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  AlertCircle,
-  FileImage,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Trash2,
-  UploadCloud,
-  X,
+  ArrowDown, ArrowUp, AlertCircle, Check, FileImage, Loader2,
+  Plus, RefreshCw, Trash2, UploadCloud, X, Search,
 } from 'lucide-react'
 
-type Series = {
-  id: string
-  title: string
-}
-
+type Series = { id: string; title: string }
 type Chapter = {
   id: string
   number?: number
   chapterNumber?: number
-  title: string
-  slug?: string
+  title: string | null
+  slug?: string | null
   coinPrice: number
   contentType?: 'IMAGE' | 'NOVEL'
+  isPublished?: boolean
   series: Series
 }
-
 type UploadedImage = {
   id: string
   pageNumber: number
   url: string | null
   storageKey: string
-  width?: number | null
-  height?: number | null
 }
-
-type PendingStatus =
-  | 'queued'
-  | 'uploading'
-  | 'uploaded'
-  | 'error'
-
 type PendingFile = {
   id: string
   file: File
-  previewUrl: string
-  status: PendingStatus
+  preview: string
+  status: 'queued' | 'uploading' | 'done' | 'error'
   error?: string
-  pageNumber?: number
 }
 
-type UploadProgress = {
-  completed: number
-  total: number
-  activeId: string | null
-}
-
-const allowedTypes = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-]
-
-const MAX_FILE_SIZE = 5 * 1024 * 1024
-
-function getChapterNumber(chapter: Chapter) {
-  return chapter.chapterNumber ?? chapter.number ?? 0
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1024 * 1024) {
-    return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  }
-
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function getStatusLabel(status: PendingStatus) {
-  if (status === 'uploading') return 'Sedang diupload'
-  if (status === 'uploaded') return 'Tersimpan'
-  if (status === 'error') return 'Gagal'
-  return 'Menunggu'
-}
-
-function getStatusClass(status: PendingStatus) {
-  if (status === 'uploading') {
-    return 'border-sky-300/20 bg-sky-300/10 text-sky-200'
-  }
-
-  if (status === 'uploaded') {
-    return 'border-emerald-300/20 bg-emerald-300/10 text-emerald-200'
-  }
-
-  if (status === 'error') {
-    return 'border-rose-300/20 bg-rose-300/10 text-rose-200'
-  }
-
-  return 'border-white/10 bg-white/[0.04] text-slate-400'
-}
+const allowed = ['image/jpeg', 'image/png', 'image/webp']
+const maxSize = 5 * 1024 * 1024
+const chapterNo = (c: Chapter) => c.chapterNumber ?? c.number ?? 0
+const glass = 'border border-violet-300/15 bg-white/[0.045] shadow-xl shadow-violet-950/10 backdrop-blur-xl'
+const inputClass = 'mt-2 w-full min-w-0 rounded-xl border border-violet-300/15 bg-[#100b1c]/80 px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-violet-400/60 focus:ring-2 focus:ring-violet-500/15'
+const buttonClass = 'rounded-xl bg-violet-300 px-5 py-3 text-sm font-semibold text-[#170d2a] shadow-lg shadow-violet-950/20 transition hover:bg-violet-200 disabled:cursor-not-allowed disabled:opacity-50'
 
 export default function AdminChaptersPage() {
   const [chapters, setChapters] = useState<Chapter[]>([])
   const [series, setSeries] = useState<Series[]>([])
-
+  const [seriesSearch, setSeriesSearch] = useState('')
+  const [seriesLoading, setSeriesLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [loadingImages, setLoadingImages] = useState(false)
-  const [reordering, setReordering] = useState(false)
-
   const [showForm, setShowForm] = useState(false)
   const [showUpload, setShowUpload] = useState(false)
-
   const [search, setSearch] = useState('')
-  const [seriesId, setSeriesId] = useState('')
-  const [selectedChapterId, setSelectedChapterId] = useState('')
-
-  const [error, setError] = useState('')
-  const [uploadError, setUploadError] = useState('')
-  const [uploadSuccess, setUploadSuccess] = useState('')
-  const [reorderError, setReorderError] = useState('')
-
+  const [seriesFilter, setSeriesFilter] = useState('')
+  const [selectedId, setSelectedId] = useState('')
   const [images, setImages] = useState<UploadedImage[]>([])
-  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
-  const [uploadProgress, setUploadProgress] =
-    useState<UploadProgress | null>(null)
+  const [pending, setPending] = useState<PendingFile[]>([])
+  const [error, setError] = useState('')
+  const [uploadMessage, setUploadMessage] = useState('')
+  const [form, setForm] = useState({ seriesId: '', number: '', title: '', slug: '', coinPrice: '0' })
+  const fileRef = useRef<HTMLInputElement>(null)
+  const selected = chapters.find(c => c.id === selectedId)
+  const selectedSeries = series.find(s => s.id === form.seriesId)
 
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const pendingFilesRef = useRef<PendingFile[]>([])
-
-  const [form, setForm] = useState({
-    seriesId: '',
-    number: '',
-    title: '',
-    slug: '',
-    coinPrice: '0',
-  })
-
-  const selectedChapter = chapters.find(
-    chapter => chapter.id === selectedChapterId
-  )
-
-  useEffect(() => {
-    pendingFilesRef.current = pendingFiles
-  }, [pendingFiles])
-
-  useEffect(() => {
-    return () => {
-      pendingFilesRef.current.forEach(item =>
-        URL.revokeObjectURL(item.previewUrl)
-      )
-    }
-  }, [])
-
-  async function loadSeries() {
+  async function loadSeries(query = '') {
+    setSeriesLoading(true)
     try {
-      const response = await fetch(
-        '/api/admin/series?limit=100'
-      )
-      const result = await response.json()
-
-      if (result.success) {
-        setSeries(result.data || [])
-      }
-    } catch {
-      // The chapter list remains usable if the series filter cannot load.
+      const params = new URLSearchParams({ page: '1', limit: '100' })
+      if (query.trim()) params.set('search', query.trim())
+      const r = await fetch(`/api/admin/series?${params.toString()}`, { cache: 'no-store' })
+      const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j.message || 'Gagal mengambil series')
+      setSeries(j.data || [])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal mengambil series')
+    } finally {
+      setSeriesLoading(false)
     }
   }
 
   async function loadChapters() {
+    setLoading(true)
+    setError('')
     try {
-      setLoading(true)
-      setError('')
-
-      const params = new URLSearchParams()
-
-      if (seriesId) {
-        params.set('seriesId', seriesId)
-      }
-
-      if (search.trim()) {
-        params.set('search', search.trim())
-      }
-
-      const response = await fetch(
-        `/api/admin/chapters?${params.toString()}`,
-        { cache: 'no-store' }
-      )
-      const result = await response.json()
-
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || 'Gagal mengambil chapter'
-        )
-      }
-
-      setChapters(result.data || [])
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Terjadi kesalahan'
-      )
+      const p = new URLSearchParams()
+      if (seriesFilter) p.set('seriesId', seriesFilter)
+      if (search.trim()) p.set('search', search.trim())
+      const r = await fetch(`/api/admin/chapters?${p}`, { cache: 'no-store' })
+      const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j.message || 'Gagal mengambil chapter')
+      setChapters(j.data || [])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal mengambil chapter')
     } finally {
       setLoading(false)
     }
   }
 
+  useEffect(() => { loadSeries() }, [])
   useEffect(() => {
-    loadSeries()
-  }, [])
+    const timer = window.setTimeout(() => loadSeries(seriesSearch), 300)
+    return () => window.clearTimeout(timer)
+  }, [seriesSearch])
+  useEffect(() => { loadChapters() }, [seriesFilter])
 
-  useEffect(() => {
-    loadChapters()
-  }, [seriesId])
-
-  async function createChapter(event: FormEvent) {
-    event.preventDefault()
-
+  async function createChapter(e: FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    setError('')
     try {
-      setSaving(true)
-      setError('')
-
-      if (!form.seriesId) {
-        throw new Error('Pilih series terlebih dahulu')
-      }
-
-      if (!form.number) {
-        throw new Error('Nomor chapter wajib diisi')
-      }
-
-      if (!form.title.trim()) {
-        throw new Error('Judul chapter wajib diisi')
-      }
-
-      const response = await fetch('/api/admin/chapters', {
+      if (!form.seriesId) throw new Error('Pilih series terlebih dahulu')
+      if (form.number.trim() === '') throw new Error('Nomor chapter wajib diisi')
+      const n = Number(form.number)
+      if (!Number.isFinite(n) || n < 0) throw new Error('Nomor chapter harus 0 atau lebih')
+      const r = await fetch('/api/admin/chapters', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           seriesId: form.seriesId,
-          number: Number(form.number),
+          number: n,
           title: form.title.trim(),
           slug: form.slug.trim(),
           coinPrice: Number(form.coinPrice || 0),
         }),
       })
-      const result = await response.json()
-
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || 'Gagal membuat chapter'
-        )
-      }
-
-      const createdChapterId = result.data?.id
-
-      setForm({
-        seriesId: '',
-        number: '',
-        title: '',
-        slug: '',
-        coinPrice: '0',
-      })
+      const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j.message || 'Gagal membuat chapter')
+      const id = j.data?.id
+      setForm({ seriesId: '', number: '', title: '', slug: '', coinPrice: '0' })
+      setSeriesSearch('')
       setShowForm(false)
       await loadChapters()
-
-      if (createdChapterId) {
-        setSelectedChapterId(createdChapterId)
-        setShowUpload(true)
-        await loadImages(createdChapterId)
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Gagal membuat chapter'
-      )
+      if (id) openUpload(id)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal membuat chapter')
     } finally {
       setSaving(false)
     }
   }
 
-  async function loadImages(
-    chapterId: string,
-    clearError = true
-  ) {
+  async function togglePublish(c: Chapter) {
+    const next = !(c.isPublished ?? true)
+    setError('')
     try {
-      setLoadingImages(true)
-
-      if (clearError) {
-        setUploadError('')
-      }
-
-      const response = await fetch(
-        `/api/admin/chapters/${chapterId}/images`,
-        { cache: 'no-store' }
-      )
-      const result = await response.json()
-
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || 'Gagal mengambil gambar'
-        )
-      }
-
-      setImages(result.data || [])
-    } catch (err) {
-      setUploadError(
-        err instanceof Error
-          ? err.message
-          : 'Gagal mengambil gambar'
-      )
-    } finally {
-      setLoadingImages(false)
+      const r = await fetch(`/api/admin/chapters/${c.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isPublished: next }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j.message || 'Gagal mengubah status')
+      setChapters(old => old.map(x => x.id === c.id ? { ...x, isPublished: next } : x))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal mengubah status')
     }
   }
 
-  function openUpload(chapterId: string) {
-    const chapter = chapters.find(
-      item => item.id === chapterId
-    )
-
-    if (chapter?.contentType === 'NOVEL') {
-      return
+  async function deleteChapter(c: Chapter) {
+    if (!window.confirm(`Hapus chapter "${c.title || `Chapter ${chapterNo(c)}`}" beserta seluruh halamannya? Tindakan ini tidak dapat dibatalkan.`)) return
+    setError('')
+    try {
+      const r = await fetch(`/api/admin/chapters/${c.id}`, { method: 'DELETE' })
+      const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j.message || 'Gagal menghapus chapter')
+      setChapters(old => old.filter(x => x.id !== c.id))
+      if (selectedId === c.id) closeUpload()
+      if (j.warning) setError(j.warning)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal menghapus chapter')
     }
+  }
 
-    setSelectedChapterId(chapterId)
-    setUploadError('')
-    setUploadSuccess('')
-    setReorderError('')
+  async function loadImages(id: string) {
+    const r = await fetch(`/api/admin/chapters/${id}/images`, { cache: 'no-store' })
+    const j = await r.json()
+    if (!r.ok || !j.success) throw new Error(j.message || 'Gagal mengambil halaman')
+    setImages(j.data || [])
+  }
+
+  async function openUpload(id: string) {
+    const c = chapters.find(x => x.id === id)
+    if (c?.contentType === 'NOVEL') return
+    setSelectedId(id)
+    setPending([])
     setImages([])
+    setUploadMessage('')
     setShowUpload(true)
-    loadImages(chapterId)
+    try {
+      await loadImages(id)
+    } catch (e) {
+      setUploadMessage(e instanceof Error ? e.message : 'Gagal mengambil halaman')
+    }
   }
 
   function closeUpload() {
-    if (uploading || reordering) return
-
-    pendingFiles.forEach(item =>
-      URL.revokeObjectURL(item.previewUrl)
-    )
-
-    setShowUpload(false)
-    setSelectedChapterId('')
-    setPendingFiles([])
+    if (uploading) return
+    pending.forEach(x => URL.revokeObjectURL(x.preview))
+    setPending([])
     setImages([])
-    setUploadError('')
-    setUploadSuccess('')
-    setReorderError('')
-    setUploadProgress(null)
-
-    if (fileInputRef.current) {
-      fileInputRef.current.value = ''
-    }
+    setSelectedId('')
+    setShowUpload(false)
+    if (fileRef.current) fileRef.current.value = ''
   }
 
-  function handleFileChange(
-    event: ChangeEvent<HTMLInputElement>
-  ) {
-    const files = Array.from(event.target.files || [])
-
-    if (files.length === 0) return
-
-    const invalidFiles = files.filter(
-      file => !allowedTypes.includes(file.type)
-    )
-    const tooLargeFiles = files.filter(
-      file => file.size > MAX_FILE_SIZE
-    )
-    const validFiles = files.filter(
-      file =>
-        allowedTypes.includes(file.type) &&
-        file.size <= MAX_FILE_SIZE
-    )
-
-    const existingKeys = new Set(
-      pendingFiles.map(
-        item =>
-          `${item.file.name}-${item.file.size}-${item.file.lastModified}`
-      )
-    )
-    const uniqueFiles = validFiles.filter(file => {
-      const key = `${file.name}-${file.size}-${file.lastModified}`
-      if (existingKeys.has(key)) return false
-      existingKeys.add(key)
+  function chooseFiles(e: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || [])
+    const valid = files.filter(f => allowed.includes(f.type) && f.size <= maxSize)
+    const invalidCount = files.length - valid.length
+    const existing = new Set(pending.map(x => `${x.file.name}-${x.file.size}-${x.file.lastModified}`))
+    const unique = valid.filter(f => {
+      const key = `${f.name}-${f.size}-${f.lastModified}`
+      if (existing.has(key)) return false
+      existing.add(key)
       return true
     })
-
-    if (invalidFiles.length || tooLargeFiles.length) {
-      const messages = [
-        invalidFiles.length
-          ? `${invalidFiles.length} file memiliki format yang tidak didukung`
-          : '',
-        tooLargeFiles.length
-          ? `${tooLargeFiles.length} file melebihi 5MB`
-          : '',
-      ].filter(Boolean)
-
-      setUploadError(`${messages.join('; ')}.`)
-    } else {
-      setUploadError('')
-    }
-
-    if (uniqueFiles.length > 0) {
-      const nextFiles = uniqueFiles.map(file => ({
-        id: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
-        file,
-        previewUrl: URL.createObjectURL(file),
-        status: 'queued' as PendingStatus,
-      }))
-
-      setPendingFiles(current => [
-        ...current,
-        ...nextFiles,
-      ])
-      setUploadSuccess('')
-    }
-
-    event.target.value = ''
+    const sorted = unique.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+    setPending(old => [...old, ...sorted.map(file => ({
+      id: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
+      file,
+      preview: URL.createObjectURL(file),
+      status: 'queued' as const,
+    }))])
+    setUploadMessage(invalidCount ? `${invalidCount} file dilewati. Gunakan JPG, PNG, WebP maksimal 5MB.` : '')
+    e.target.value = ''
   }
 
-  function removePendingFile(id: string) {
-    if (uploading) return
-
-    const file = pendingFiles.find(item => item.id === id)
-    if (file) {
-      URL.revokeObjectURL(file.previewUrl)
-    }
-
-    setPendingFiles(current =>
-      current.filter(item => item.id !== id)
-    )
-  }
-
-  function movePendingFile(
-    id: string,
-    direction: 'up' | 'down'
-  ) {
-    if (uploading) return
-
-    setPendingFiles(current => {
-      const index = current.findIndex(item => item.id === id)
-      const targetIndex =
-        direction === 'up' ? index - 1 : index + 1
-
-      if (
-        index < 0 ||
-        targetIndex < 0 ||
-        targetIndex >= current.length
-      ) {
-        return current
-      }
-
-      const next = [...current]
-      const [moved] = next.splice(index, 1)
-      next.splice(targetIndex, 0, moved)
+  function movePending(id: string, direction: -1 | 1) {
+    setPending(old => {
+      const i = old.findIndex(x => x.id === id)
+      const to = i + direction
+      if (i < 0 || to < 0 || to >= old.length) return old
+      const next = [...old]
+      const [item] = next.splice(i, 1)
+      next.splice(to, 0, item)
       return next
     })
   }
 
-  function fileToBase64(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader()
-
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          resolve(reader.result)
-        } else {
-          reject(new Error('Gagal membaca file'))
-        }
-      }
-
-      reader.onerror = () =>
-        reject(new Error('Gagal membaca file'))
-      reader.readAsDataURL(file)
-    })
-  }
-
-  function getImageDimensions(
-    file: File
-  ): Promise<{ width: number; height: number }> {
-    return new Promise(resolve => {
-      const image = new Image()
-      const objectUrl = URL.createObjectURL(file)
-
-      image.onload = () => {
-        resolve({
-          width: image.width,
-          height: image.height,
-        })
-        URL.revokeObjectURL(objectUrl)
-      }
-
-      image.onerror = () => {
-        resolve({ width: 0, height: 0 })
-        URL.revokeObjectURL(objectUrl)
-      }
-
-      image.src = objectUrl
-    })
-  }
-
-  function updatePendingFile(
-    id: string,
-    update: Partial<PendingFile>
-  ) {
-    setPendingFiles(current =>
-      current.map(item =>
-        item.id === id ? { ...item, ...update } : item
-      )
-    )
-  }
-
-  async function uploadImages() {
-    if (!selectedChapterId) {
-      setUploadError('Chapter belum dipilih.')
-      return
-    }
-
-    const queue = pendingFiles.filter(
-      item =>
-        item.status === 'queued' ||
-        item.status === 'error'
-    )
-
-    if (queue.length === 0) {
-      setUploadError('Pilih gambar terlebih dahulu.')
-      return
-    }
-
+  async function uploadAll() {
+    if (!selectedId || uploading) return
+    const queue = pending.filter(x => x.status === 'queued' || x.status === 'error')
+    if (!queue.length) return
+    setUploading(true)
+    setUploadMessage('')
     try {
-      setUploading(true)
-      setUploadError('')
-      setUploadSuccess('')
-
-      let nextPageNumber =
-        images.reduce(
-          (highest, image) =>
-            Math.max(highest, image.pageNumber),
-          0
-        ) + 1
-      const failures: string[] = []
-
-      setUploadProgress({
-        completed: 0,
-        total: queue.length,
-        activeId: null,
-      })
-
-      for (let index = 0; index < queue.length; index++) {
-        const item = queue[index]
-        const pageNumber = nextPageNumber
-
-        updatePendingFile(item.id, {
-          status: 'uploading',
-          error: undefined,
-          pageNumber,
-        })
-        setUploadProgress({
-          completed: index,
-          total: queue.length,
-          activeId: item.id,
-        })
-
+      let nextPage = images.reduce((n, x) => Math.max(n, x.pageNumber), 0) + 1
+      for (const item of queue) {
+        setPending(old => old.map(x => x.id === item.id ? { ...x, status: 'uploading' } : x))
         try {
-          const [base64, dimensions] = await Promise.all([
-            fileToBase64(item.file),
-            getImageDimensions(item.file),
-          ])
-
-          const uploadResponse = await fetch('/api/upload', {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Gagal membaca file'))
+            reader.onerror = () => reject(new Error('Gagal membaca file'))
+            reader.readAsDataURL(item.file)
+          })
+          const dimensions = await new Promise<{ width: number; height: number }>(resolve => {
+            const img = new Image()
+            const url = URL.createObjectURL(item.file)
+            img.onload = () => { resolve({ width: img.width, height: img.height }); URL.revokeObjectURL(url) }
+            img.onerror = () => { resolve({ width: 0, height: 0 }); URL.revokeObjectURL(url) }
+            img.src = url
+          })
+          const up = await fetch('/api/upload', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              file: base64,
+              file: dataUrl,
               fileName: item.file.name,
               mimeType: item.file.type,
               folder: 'chapters',
+              chapterId: selectedId,
             }),
           })
-          const uploadResult = await uploadResponse.json()
-
-          if (!uploadResponse.ok || !uploadResult.success) {
-            throw new Error(
-              uploadResult.message ||
-                `Gagal upload ${item.file.name}`
-            )
-          }
-
-          const imageData = uploadResult.data
-          const saveResponse = await fetch(
-            `/api/admin/chapters/${selectedChapterId}/images`,
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                storageKey: imageData.storageKey,
-                url: imageData.url,
-                pageNumber,
-                width: dimensions.width || null,
-                height: dimensions.height || null,
-              }),
-            }
-          )
-          const saveResult = await saveResponse.json()
-
-          if (!saveResponse.ok || !saveResult.success) {
-            throw new Error(
-              saveResult.message ||
-                `Gagal menyimpan ${item.file.name}`
-            )
-          }
-
-          const savedImage = saveResult.data as UploadedImage
-          setImages(current =>
-            [...current, savedImage].sort(
-              (first, second) =>
-                first.pageNumber - second.pageNumber
-            )
-          )
-          updatePendingFile(item.id, {
-            status: 'uploaded',
-            pageNumber,
+          const uj = await up.json()
+          if (!up.ok || !uj.success) throw new Error(uj.message || `Gagal upload ${item.file.name}`)
+          const save = await fetch(`/api/admin/chapters/${selectedId}/images`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              storageKey: uj.data.storageKey,
+              url: uj.data.url,
+              pageNumber: nextPage,
+              width: dimensions.width || null,
+              height: dimensions.height || null,
+            }),
           })
-          nextPageNumber += 1
-        } catch (err) {
-          const message =
-            err instanceof Error
-              ? err.message
-              : `Gagal upload ${item.file.name}`
-
-          failures.push(item.file.name)
-          updatePendingFile(item.id, {
+          const sj = await save.json()
+          if (!save.ok || !sj.success) throw new Error(sj.message || `Gagal menyimpan ${item.file.name}`)
+          nextPage++
+          setPending(old => old.map(x => x.id === item.id ? { ...x, status: 'done' } : x))
+        } catch (e) {
+          setPending(old => old.map(x => x.id === item.id ? {
+            ...x,
             status: 'error',
-            error: message,
-          })
-        } finally {
-          setUploadProgress({
-            completed: index + 1,
-            total: queue.length,
-            activeId:
-              index === queue.length - 1
-                ? null
-                : queue[index + 1].id,
-          })
+            error: e instanceof Error ? e.message : 'Upload gagal',
+          } : x))
         }
       }
-
-      await loadImages(selectedChapterId, false)
-
-      if (fileInputRef.current) {
-        fileInputRef.current.value = ''
-      }
-
-      if (failures.length > 0) {
-        setUploadError(
-          `${failures.length} halaman gagal diupload. Periksa status file lalu coba lagi.`
-        )
-        setUploadSuccess(
-          `${queue.length - failures.length} halaman berhasil disimpan.`
-        )
-      } else {
-        setUploadSuccess(
-          `${queue.length} halaman berhasil disimpan berurutan.`
-        )
-      }
-    } catch (err) {
-      setUploadError(
-        err instanceof Error
-          ? err.message
-          : 'Upload gagal'
-      )
+      await loadImages(selectedId)
+      setUploadMessage('Proses upload selesai. Periksa status file jika ada yang gagal.')
+    } catch (e) {
+      setUploadMessage(e instanceof Error ? e.message : 'Upload gagal')
     } finally {
       setUploading(false)
-      setUploadProgress(null)
     }
   }
 
-  async function persistImageOrder(
-    orderedImages: UploadedImage[],
-  ) {
-    if (!selectedChapterId || orderedImages.length === 0) return
-
-    const response = await fetch(
-      `/api/admin/chapters/${selectedChapterId}/images`,
-      {
+  async function moveSaved(id: string, direction: -1 | 1) {
+    const i = images.findIndex(x => x.id === id)
+    const to = i + direction
+    if (i < 0 || to < 0 || to >= images.length || !selectedId) return
+    const next = [...images]
+    const [item] = next.splice(i, 1)
+    next.splice(to, 0, item)
+    const ordered = next.map((x, index) => ({ ...x, pageNumber: index + 1 }))
+    setImages(ordered)
+    try {
+      const r = await fetch(`/api/admin/chapters/${selectedId}/images`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pages: orderedImages.map((image, index) => ({
-            id: image.id,
-            pageNumber: index + 1,
-          })),
-        }),
-      }
-    )
-    const result = await response.json()
-
-    if (!response.ok || !result.success) {
-      throw new Error(
-        result.message || 'Gagal menyimpan urutan halaman'
-      )
+        body: JSON.stringify({ pages: ordered.map(x => ({ id: x.id, pageNumber: x.pageNumber })) }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j.message || 'Gagal menyimpan urutan')
+      await loadImages(selectedId)
+    } catch (e) {
+      setUploadMessage(e instanceof Error ? e.message : 'Gagal menyimpan urutan')
+      await loadImages(selectedId)
     }
   }
 
-  async function movePersistedImage(
-    imageId: string,
-    direction: 'up' | 'down'
-  ) {
-    if (uploading || reordering) return
-
-    const index = images.findIndex(
-      image => image.id === imageId
-    )
-    const targetIndex =
-      direction === 'up' ? index - 1 : index + 1
-
-    if (
-      index < 0 ||
-      targetIndex < 0 ||
-      targetIndex >= images.length
-    ) {
-      return
-    }
-
-    const previous = images
-    const next = [...images]
-    const [moved] = next.splice(index, 1)
-    next.splice(targetIndex, 0, moved)
-    const orderedNext = next.map((image, pageIndex) => ({
-      ...image,
-      pageNumber: pageIndex + 1,
-    }))
-
-    setImages(orderedNext)
-    setReordering(true)
-    setReorderError('')
-    setUploadError('')
-
+  async function deleteImage(id: string) {
+    if (!selectedId || !window.confirm('Hapus halaman ini?')) return
     try {
-      await persistImageOrder(orderedNext)
-      await loadImages(selectedChapterId, false)
-      setUploadSuccess('Urutan halaman berhasil disimpan.')
-    } catch (err) {
-      setImages(previous)
-      setReorderError(
-        err instanceof Error
-          ? err.message
-          : 'Gagal menyimpan urutan halaman'
-      )
-    } finally {
-      setReordering(false)
+      const r = await fetch(`/api/admin/chapters/${selectedId}/images`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageId: id }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j.message || 'Gagal menghapus halaman')
+      await loadImages(selectedId)
+    } catch (e) {
+      setUploadMessage(e instanceof Error ? e.message : 'Gagal menghapus halaman')
     }
   }
 
-  async function deleteImage(imageId: string) {
-    if (!selectedChapterId || uploading || reordering) {
-      return
-    }
-
-    const confirmed = window.confirm(
-      'Hapus halaman ini dari chapter? Tindakan ini tidak dapat dibatalkan.'
-    )
-    if (!confirmed) return
-
-    try {
-      setUploadError('')
-      setUploadSuccess('')
-
-      const response = await fetch(
-        `/api/admin/chapters/${selectedChapterId}/images`,
-        {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageId }),
-        }
-      )
-      const result = await response.json()
-
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || 'Gagal menghapus gambar'
-        )
-      }
-
-      setImages(current =>
-        current.filter(image => image.id !== imageId)
-      )
-      setUploadSuccess('Halaman berhasil dihapus.')
-      await loadImages(selectedChapterId, false)
-    } catch (err) {
-      setUploadError(
-        err instanceof Error
-          ? err.message
-          : 'Gagal menghapus gambar'
-      )
-    }
-  }
-
-  const pendingToUpload = pendingFiles.filter(
-    item =>
-      item.status === 'queued' ||
-      item.status === 'error'
-  ).length
+  const queued = pending.filter(x => x.status === 'queued' || x.status === 'error').length
 
   return (
-    <main className="min-h-screen bg-[#070a0f] px-4 py-6 text-slate-100 md:px-8">
-      <div className="mx-auto max-w-7xl">
-        <div className="mb-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.22em] text-sky-300/80">
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-300" />
-              Studio chapter
-            </div>
-            <h1 className="text-3xl font-semibold tracking-tight text-white">
-              Admin Chapters
-            </h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-400">
-              Kelola metadata, harga coin, dan halaman
-              chapter IMAGE dari satu ruang kerja.
-            </p>
+    <main className="min-h-screen bg-[#090611] px-3 py-5 text-slate-100 sm:px-5 md:px-8 md:py-7">
+      <div className="pointer-events-none fixed inset-0 -z-0 bg-[radial-gradient(ellipse_at_12%_0%,rgba(124,58,237,0.18),transparent_42%),radial-gradient(ellipse_at_90%_35%,rgba(167,139,250,0.10),transparent_38%)]" />
+      <div className="relative z-10 mx-auto max-w-7xl">
+        <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-violet-300">Studio chapter</p>
+            <h1 className="mt-2 text-2xl font-semibold sm:text-3xl">Admin Chapters</h1>
+            <p className="mt-2 text-sm text-slate-400">Kelola chapter, publikasi, dan halaman komik.</p>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setShowForm(current => !current)}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-300 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-200"
-          >
-            {showForm ? <X size={17} /> : <Plus size={17} />}
-            {showForm ? 'Tutup Form' : 'Tambah Chapter'}
+          <button type="button" onClick={() => setShowForm(x => !x)} className={buttonClass}>
+            <Plus size={16} className="mr-2 inline" />{showForm ? 'Tutup Form' : 'Tambah Chapter'}
           </button>
-        </div>
+        </header>
 
         {showForm && (
-          <form
-            onSubmit={createChapter}
-            className="mb-7 rounded-2xl border border-white/10 bg-[#0d131b] p-5 shadow-[0_20px_70px_rgba(0,0,0,0.24)]"
-          >
-            <div className="mb-5 flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-300">
-                  Metadata baru
-                </p>
-                <h2 className="mt-1 text-lg font-semibold text-white">
-                  Tambah Chapter
-                </h2>
-              </div>
-              <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-slate-400">
-                IMAGE
-              </span>
+          <form onSubmit={createChapter} className={`${glass} mb-6 rounded-2xl p-4 sm:p-6`}>
+            <div className="mb-5">
+              <p className="text-xs font-semibold uppercase tracking-widest text-violet-300">Chapter baru</p>
+              <h2 className="mt-1 text-lg font-semibold">Buat chapter baru</h2>
+              <p className="mt-1 text-xs text-slate-400">Cari dan pilih series terlebih dahulu, lalu lengkapi detail chapter.</p>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="space-y-2 text-sm text-slate-300">
-                <span>Series</span>
-                <select
-                  value={form.seriesId}
-                  onChange={event =>
-                    setForm(current => ({
-                      ...current,
-                      seriesId: event.target.value,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-white/10 bg-[#080c12] px-4 py-3 text-sm outline-none transition focus:border-sky-300/60"
-                >
-                  <option value="">Pilih Series</option>
-                  {series.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-2 text-sm text-slate-300">
-                <span>Nomor chapter</span>
+            <div className="mb-4">
+              <label className="mb-2 block text-sm font-medium text-slate-300">Cari series</label>
+              <div className="relative">
+                <Search size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-violet-300" />
                 <input
-                  type="number"
-                  min="1"
-                  value={form.number}
-                  onChange={event =>
-                    setForm(current => ({
-                      ...current,
-                      number: event.target.value,
-                    }))
-                  }
-                  placeholder="Contoh: 12"
-                  className="w-full rounded-xl border border-white/10 bg-[#080c12] px-4 py-3 text-sm outline-none transition focus:border-sky-300/60"
+                  value={seriesSearch}
+                  onChange={e => setSeriesSearch(e.target.value)}
+                  placeholder="Ketik judul series yang ingin dicari..."
+                  className="w-full min-w-0 rounded-xl border border-violet-300/20 bg-[#100b1c]/85 py-3 pl-11 pr-4 text-sm outline-none placeholder:text-slate-500 focus:border-violet-400/70 focus:ring-2 focus:ring-violet-500/15"
                 />
-              </label>
-
-              <label className="space-y-2 text-sm text-slate-300">
-                <span>Judul chapter</span>
-                <input
-                  value={form.title}
-                  onChange={event =>
-                    setForm(current => ({
-                      ...current,
-                      title: event.target.value,
-                    }))
-                  }
-                  placeholder="Judul yang tampil ke pembaca"
-                  className="w-full rounded-xl border border-white/10 bg-[#080c12] px-4 py-3 text-sm outline-none transition focus:border-sky-300/60"
-                />
-              </label>
-
-              <label className="space-y-2 text-sm text-slate-300">
-                <span>Slug</span>
-                <input
-                  value={form.slug}
-                  onChange={event =>
-                    setForm(current => ({
-                      ...current,
-                      slug: event.target.value
-                        .toLowerCase()
-                        .replace(/\s+/g, '-'),
-                    }))
-                  }
-                  placeholder="chapter-12"
-                  className="w-full rounded-xl border border-white/10 bg-[#080c12] px-4 py-3 text-sm outline-none transition focus:border-sky-300/60"
-                />
-              </label>
-
-              <label className="space-y-2 text-sm text-slate-300">
-                <span>Harga coin</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={form.coinPrice}
-                  onChange={event =>
-                    setForm(current => ({
-                      ...current,
-                      coinPrice: event.target.value,
-                    }))
-                  }
-                  placeholder="0"
-                  className="w-full rounded-xl border border-white/10 bg-[#080c12] px-4 py-3 text-sm outline-none transition focus:border-sky-300/60"
-                />
-              </label>
+                {seriesSearch && (
+                  <button type="button" onClick={() => setSeriesSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:text-white" aria-label="Hapus pencarian">
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              <div className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-violet-300/15 bg-[#100b1c]/75">
+                {seriesLoading ? (
+                  <p className="p-3 text-sm text-slate-400"><Loader2 size={15} className="mr-2 inline animate-spin" />Mencari series...</p>
+                ) : series.length === 0 ? (
+                  <p className="p-3 text-sm text-slate-500">{seriesSearch ? 'Series tidak ditemukan.' : 'Belum ada series.'}</p>
+                ) : (
+                  series.map(s => (
+                    <button
+                      type="button"
+                      key={s.id}
+                      onClick={() => setForm(current => ({ ...current, seriesId: s.id }))}
+                      className={`flex w-full items-center justify-between gap-3 border-b border-white/[0.06] px-4 py-3 text-left text-sm last:border-0 transition hover:bg-violet-400/10 ${form.seriesId === s.id ? 'bg-violet-400/15 text-violet-100' : 'text-slate-300'}`}
+                    >
+                      <span className="min-w-0 truncate">{s.title}</span>
+                      {form.seriesId === s.id && <Check size={16} className="shrink-0 text-violet-300" />}
+                    </button>
+                  ))
+                )}
+              </div>
+              <p className="mt-2 text-xs text-slate-500">
+                {selectedSeries ? <>Dipilih: <span className="font-medium text-violet-200">{selectedSeries.title}</span></> : 'Belum ada series yang dipilih.'}
+              </p>
             </div>
 
-            {error && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-300/20 bg-rose-300/10 p-3 text-sm text-rose-200">
-                <AlertCircle className="mt-0.5 shrink-0" size={16} />
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={saving}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-sky-300 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving && <Loader2 size={16} className="animate-spin" />}
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <label className="block min-w-0 text-sm text-slate-300">
+                Nomor chapter (0 untuk prolog)
+                <input required type="number" min="0" step="any" value={form.number} onChange={e => setForm({ ...form, number: e.target.value })} placeholder="Contoh: 0 atau 12" className={inputClass} />
+              </label>
+              <label className="block min-w-0 text-sm text-slate-300">
+                Judul (boleh kosong)
+                <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Kosong = Prolog / Chapter nomor" className={inputClass} />
+              </label>
+              <label className="block min-w-0 text-sm text-slate-300">
+                Slug (opsional)
+                <input value={form.slug} onChange={e => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/\s+/g, '-') })} placeholder="chapter-12" className={inputClass} />
+              </label>
+              <label className="block min-w-0 text-sm text-slate-300">
+                Harga coin
+                <input type="number" min="0" value={form.coinPrice} onChange={e => setForm({ ...form, coinPrice: e.target.value })} className={inputClass} />
+              </label>
+            </div>
+            <button type="submit" disabled={saving || !form.seriesId} className={`${buttonClass} mt-5 w-full sm:w-auto`}>
               {saving ? 'Menyimpan...' : 'Simpan Chapter'}
             </button>
           </form>
         )}
 
-        <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0b1017] p-3 md:flex-row">
-          <input
-            value={search}
-            onChange={event => setSearch(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter') {
-                loadChapters()
-              }
-            }}
-            placeholder="Cari judul chapter..."
-            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#070a0f] px-4 py-3 text-sm outline-none transition focus:border-sky-300/60"
-          />
-
-          <select
-            value={seriesId}
-            onChange={event => setSeriesId(event.target.value)}
-            className="rounded-xl border border-white/10 bg-[#070a0f] px-4 py-3 text-sm outline-none transition focus:border-sky-300/60"
-          >
-            <option value="">Semua Series</option>
-            {series.map(item => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={loadChapters}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-300 px-6 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-200"
-          >
-            <RefreshCw size={16} />
-            Cari
-          </button>
-        </div>
-
-        {error && !showForm && (
-          <div className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-rose-300/20 bg-rose-300/10 p-4 text-sm text-rose-200">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="mt-0.5 shrink-0" size={16} />
-              {error}
-            </div>
-            <button
-              type="button"
-              onClick={loadChapters}
-              className="shrink-0 rounded-lg border border-rose-200/20 px-3 py-1.5 text-xs font-semibold hover:bg-rose-200/10"
-            >
-              Coba lagi
+        <div className={`${glass} mb-5 rounded-2xl p-3 sm:p-4`}>
+          <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,240px)_auto]">
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && loadChapters()}
+              placeholder="Cari chapter..."
+              className="w-full min-w-0 rounded-xl border border-violet-300/15 bg-[#100b1c]/80 px-4 py-3 text-sm outline-none placeholder:text-slate-500 focus:border-violet-400/60"
+            />
+            <select value={seriesFilter} onChange={e => setSeriesFilter(e.target.value)} className="w-full min-w-0 rounded-xl border border-violet-300/15 bg-[#100b1c]/80 px-4 py-3 text-sm outline-none focus:border-violet-400/60">
+              <option value="">Semua series</option>
+              {series.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+            </select>
+            <button type="button" onClick={loadChapters} className={`${buttonClass} w-full sm:w-auto`}>
+              <RefreshCw size={15} className="mr-2 inline" />Cari
             </button>
           </div>
-        )}
-
-        <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0c121a] shadow-[0_20px_80px_rgba(0,0,0,0.2)]">
-          {loading ? (
-            <div className="divide-y divide-white/5">
-              {[1, 2, 3].map(item => (
-                <div
-                  key={item}
-                  className="flex items-center justify-between gap-4 p-5"
-                >
-                  <div className="flex-1 space-y-3">
-                    <div className="h-4 w-2/5 animate-pulse rounded bg-white/10" />
-                    <div className="h-3 w-1/4 animate-pulse rounded bg-white/5" />
-                  </div>
-                  <div className="h-9 w-28 animate-pulse rounded-lg bg-white/5" />
-                </div>
-              ))}
-            </div>
-          ) : chapters.length === 0 ? (
-            <div className="px-6 py-16 text-center">
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
-                <FileImage size={20} className="text-slate-500" />
-              </div>
-              <h2 className="text-sm font-semibold text-slate-200">
-                Belum ada chapter
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Buat chapter pertama untuk mulai mengisi
-                konten.
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-white/5">
-              {chapters.map(chapter => {
-                const isNovel =
-                  chapter.contentType === 'NOVEL'
-                const chapterNumber = getChapterNumber(chapter)
-
-                return (
-                  <div
-                    key={chapter.id}
-                    className="flex flex-col gap-4 p-5 transition hover:bg-white/[0.025] sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs text-sky-300">
-                          CH {String(chapterNumber).padStart(2, '0')}
-                        </span>
-                        <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] font-semibold tracking-[0.16em] text-slate-500">
-                          {isNovel ? 'NOVEL' : 'IMAGE'}
-                        </span>
-                      </div>
-                      <p className="truncate font-semibold text-white">
-                        {chapter.title}
-                      </p>
-                      <p className="mt-1 truncate text-xs text-slate-500">
-                        {chapter.series.title}
-                        {chapter.slug ? ` · /${chapter.slug}` : ''}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="rounded-lg border border-sky-300/15 bg-sky-300/10 px-3 py-2 text-sm text-sky-200">
-                        {chapter.coinPrice} Coin
-                      </div>
-
-                      {isNovel ? (
-                        <span className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-500">
-                          Kelola teks di editor novel
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => openUpload(chapter.id)}
-                          className="inline-flex items-center gap-2 rounded-lg border border-sky-300/30 bg-sky-300/10 px-3 py-2 text-sm font-medium text-sky-200 transition hover:bg-sky-300/20"
-                        >
-                          <UploadCloud size={16} />
-                          Kelola Halaman
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
         </div>
 
-        {showUpload && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#020407]/85 p-3 backdrop-blur-md sm:p-6">
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="chapter-upload-title"
-              className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-3xl border border-white/10 bg-[#0a1017] shadow-[0_30px_120px_rgba(0,0,0,0.55)]"
-            >
-              <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-white/10 bg-[#0a1017]/95 p-5 backdrop-blur sm:p-6">
+        {error && <p className="mb-4 rounded-xl border border-rose-300/20 bg-rose-300/10 p-3 text-sm text-rose-200"><AlertCircle size={15} className="mr-2 inline" />{error}</p>}
+
+        <section className={`${glass} overflow-hidden rounded-2xl`}>
+          {loading ? (
+            <p className="p-8 text-slate-400">Memuat chapter...</p>
+          ) : chapters.length === 0 ? (
+            <p className="p-10 text-center text-slate-400">Belum ada chapter.</p>
+          ) : chapters.map(c => {
+            const n = chapterNo(c)
+            const published = c.isPublished ?? true
+            return (
+              <article key={c.id} className="flex flex-col justify-between gap-4 border-b border-violet-200/[0.07] p-4 last:border-0 sm:flex-row sm:items-center sm:p-5">
                 <div className="min-w-0">
-                  <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">
-                    <FileImage size={15} />
-                    Chapter IMAGE
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs text-violet-300">CH {String(n).padStart(2, '0')}</span>
+                    <span className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-slate-400">{c.contentType || 'IMAGE'}</span>
+                    <span className={`rounded-full px-2 py-1 text-[10px] ${published ? 'bg-emerald-300/10 text-emerald-200' : 'bg-amber-300/10 text-amber-200'}`}>{published ? 'PUBLISHED' : 'DRAFT'}</span>
                   </div>
-                  <h2
-                    id="chapter-upload-title"
-                    className="truncate text-xl font-semibold text-white"
-                  >
-                    {selectedChapter?.title ||
-                      'Kelola halaman'}
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-400">
-                    Susun urutan halaman sebelum dan
-                    sesudah upload.
-                  </p>
+                  <p className="break-words font-semibold">{c.title || (n === 0 ? 'Prolog' : `Chapter ${n}`)}</p>
+                  <p className="mt-1 break-words text-xs text-slate-500">{c.series?.title} {c.slug ? ` · /${c.slug}` : ''} · {c.coinPrice} Coin</p>
                 </div>
+                <div className="flex flex-wrap gap-2">
+                  {c.contentType !== 'NOVEL' && <button type="button" onClick={() => openUpload(c.id)} className="rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-sm text-violet-200"><UploadCloud size={15} className="mr-1 inline" />Halaman</button>}
+                  <button type="button" onClick={() => togglePublish(c)} className="rounded-lg border border-white/10 px-3 py-2 text-sm hover:bg-white/5">{published ? 'Jadikan Draft' : 'Publikasikan'}</button>
+                  <button type="button" onClick={() => deleteChapter(c)} className="rounded-lg border border-rose-300/20 px-3 py-2 text-sm text-rose-200"><Trash2 size={14} className="mr-1 inline" />Hapus</button>
+                </div>
+              </article>
+            )
+          })}
+        </section>
 
-                <button
-                  type="button"
-                  onClick={closeUpload}
-                  disabled={uploading || reordering}
-                  aria-label="Tutup pengelola halaman"
-                  className="rounded-xl border border-white/10 p-2 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <X size={18} />
-                </button>
+        {showUpload && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-sm sm:p-4">
+            <div className={`${glass} max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-[#100b1c]/95 p-4 sm:p-6`}>
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="truncate text-xl font-semibold">{selected?.title || `Chapter ${selected ? chapterNo(selected) : ''}`}</h2>
+                  <p className="text-sm text-slate-400">Urutkan file sebelum upload. Urutan bisa diubah manual.</p>
+                </div>
+                <button type="button" onClick={closeUpload} disabled={uploading} className="shrink-0 rounded-lg border border-white/10 p-2"><X /></button>
               </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-violet-300/25 bg-violet-400/10 px-4 py-3 text-violet-200">
+                <Plus size={16} />Pilih gambar
+                <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={chooseFiles} className="sr-only" disabled={uploading} />
+              </label>
+              <p className="mt-2 text-xs text-slate-500">JPG, PNG, WebP · maksimal 5MB per file. Nama file otomatis diurutkan secara numerik saat dipilih.</p>
 
-              <div className="space-y-6 p-5 sm:p-6">
-                <section className="rounded-2xl border border-sky-300/15 bg-sky-300/[0.04] p-4 sm:p-5">
-                  <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.17em] text-sky-300">
-                        01 · Antrian upload
-                      </p>
-                      <h3 className="mt-1 text-base font-semibold text-white">
-                        Tambahkan halaman
-                      </h3>
-                      <p className="mt-1 text-xs leading-5 text-slate-400">
-                        JPEG, PNG, atau WebP. Maksimal 5MB
-                        per file. File dikirim satu per satu
-                        mengikuti urutan di bawah.
-                      </p>
-                    </div>
-
-                    <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-sky-300/30 bg-sky-300/10 px-4 py-2.5 text-sm font-semibold text-sky-200 transition hover:bg-sky-300/20 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
-                      <Plus size={16} />
-                      Pilih gambar
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        multiple
-                        onChange={handleFileChange}
-                        disabled={uploading}
-                        className="sr-only"
-                      />
-                    </label>
-                  </div>
-
-                  {pendingFiles.length > 0 ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {pendingFiles.map((item, index) => (
-                        <div
-                          key={item.id}
-                          className="flex gap-3 rounded-2xl border border-white/10 bg-[#080d13] p-3"
-                        >
-                          <div className="relative h-24 w-[4.5rem] shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/30">
-                            <img
-                              src={item.previewUrl}
-                              alt={`Preview ${item.file.name}`}
-                              className="h-full w-full object-cover"
-                            />
-                            <span className="absolute left-1.5 top-1.5 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">
-                              {String(index + 1).padStart(2, '0')}
-                            </span>
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="truncate text-sm font-medium text-slate-200">
-                                {item.file.name}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  removePendingFile(item.id)
-                                }
-                                disabled={uploading}
-                                aria-label={`Hapus ${item.file.name} dari antrian`}
-                                className="shrink-0 rounded-md p-1 text-slate-500 transition hover:bg-rose-300/10 hover:text-rose-200 disabled:opacity-50"
-                              >
-                                <X size={15} />
-                              </button>
-                            </div>
-                            <p className="mt-1 text-xs text-slate-500">
-                              {formatBytes(item.file.size)}
-                              {item.pageNumber
-                                ? ` · Halaman ${item.pageNumber}`
-                                : ''}
-                            </p>
-                            <div className="mt-3 flex items-center justify-between gap-2">
-                              <span
-                                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-semibold ${getStatusClass(item.status)}`}
-                              >
-                                {item.status === 'uploading' && (
-                                  <Loader2
-                                    size={11}
-                                    className="animate-spin"
-                                  />
-                                )}
-                                {item.status === 'uploaded' && (
-                                  <Check size={11} />
-                                )}
-                                {getStatusLabel(item.status)}
-                              </span>
-
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    movePendingFile(
-                                      item.id,
-                                      'up'
-                                    )
-                                  }
-                                  disabled={
-                                    uploading || index === 0
-                                  }
-                                  aria-label={`Naikkan ${item.file.name}`}
-                                  className="rounded-md border border-white/10 p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-25"
-                                >
-                                  <ArrowUp size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    movePendingFile(
-                                      item.id,
-                                      'down'
-                                    )
-                                  }
-                                  disabled={
-                                    uploading ||
-                                    index ===
-                                      pendingFiles.length - 1
-                                  }
-                                  aria-label={`Turunkan ${item.file.name}`}
-                                  className="rounded-md border border-white/10 p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-25"
-                                >
-                                  <ArrowDown size={13} />
-                                </button>
-                              </div>
-                            </div>
-                            {item.error && (
-                              <p className="mt-2 line-clamp-2 text-[11px] text-rose-300">
-                                {item.error}
-                              </p>
-                            )}
-                          </div>
+              {pending.length > 0 && (
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {pending.map((x, i) => (
+                    <div key={x.id} className="flex min-w-0 gap-3 rounded-xl border border-violet-300/15 bg-white/[0.025] p-3">
+                      <img src={x.preview} alt={x.file.name} className="h-24 w-16 shrink-0 rounded-lg object-cover" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm">{i + 1}. {x.file.name}</p>
+                        <p className="mt-1 text-xs text-slate-400">{(x.file.size / 1024).toFixed(0)} KB · {x.status}</p>
+                        {x.error && <p className="break-words text-xs text-rose-300">{x.error}</p>}
+                        <div className="mt-2 flex gap-2">
+                          <button type="button" disabled={uploading || i === 0} onClick={() => movePending(x.id, -1)} className="rounded border border-white/10 p-1 disabled:opacity-30"><ArrowUp size={14} /></button>
+                          <button type="button" disabled={uploading || i === pending.length - 1} onClick={() => movePending(x.id, 1)} className="rounded border border-white/10 p-1 disabled:opacity-30"><ArrowDown size={14} /></button>
+                          <button type="button" disabled={uploading} onClick={() => { URL.revokeObjectURL(x.preview); setPending(old => old.filter(y => y.id !== x.id)) }} className="rounded border border-rose-300/20 p-1 text-rose-200"><Trash2 size={14} /></button>
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="rounded-2xl border border-dashed border-white/10 px-5 py-8 text-center">
-                      <UploadCloud
-                        size={24}
-                        className="mx-auto text-slate-600"
-                      />
-                      <p className="mt-3 text-sm font-medium text-slate-400">
-                        Belum ada file di antrian
-                      </p>
-                      <p className="mt-1 text-xs text-slate-600">
-                        Preview akan muncul saat gambar
-                        dipilih.
-                      </p>
-                    </div>
-                  )}
-
-                  {uploadProgress && (
-                    <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                      <div className="mb-2 flex items-center justify-between text-xs">
-                        <span className="text-slate-400">
-                          Mengirim halaman secara berurutan
-                        </span>
-                        <span className="font-mono text-sky-200">
-                          {uploadProgress.completed}/
-                          {uploadProgress.total}
-                        </span>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                        <div
-                          className="h-full rounded-full bg-sky-300 transition-[width] duration-300"
-                          style={{
-                            width: `${
-                              uploadProgress.total
-                                ? (uploadProgress.completed /
-                                    uploadProgress.total) *
-                                  100
-                                : 0
-                            }%`,
-                          }}
-                        />
                       </div>
                     </div>
-                  )}
+                  ))}
+                </div>
+              )}
 
-                  {uploadError && (
-                    <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-300/20 bg-rose-300/10 p-3 text-sm text-rose-200">
-                      <AlertCircle
-                        className="mt-0.5 shrink-0"
-                        size={16}
-                      />
-                      <span>{uploadError}</span>
-                    </div>
-                  )}
+              <button type="button" disabled={uploading || queued === 0} onClick={uploadAll} className={`${buttonClass} mt-4 w-full`}>
+                {uploading ? <><Loader2 size={16} className="mr-2 inline animate-spin" />Mengupload...</> : `Upload ${queued} halaman`}
+              </button>
+              {uploadMessage && <p className="mt-3 rounded-xl border border-violet-300/15 bg-white/[0.03] p-3 text-sm text-slate-300">{uploadMessage}</p>}
 
-                  {uploadSuccess && (
-                    <div className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-300/20 bg-emerald-300/10 p-3 text-sm text-emerald-200">
-                      <Check
-                        className="mt-0.5 shrink-0"
-                        size={16}
-                      />
-                      <span>{uploadSuccess}</span>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={uploadImages}
-                    disabled={
-                      uploading ||
-                      reordering ||
-                      pendingToUpload === 0
-                    }
-                    className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-300 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {uploading ? (
-                      <Loader2
-                        size={16}
-                        className="animate-spin"
-                      />
-                    ) : (
-                      <UploadCloud size={16} />
-                    )}
-                    {uploading
-                      ? 'Mengupload halaman...'
-                      : `Upload ${pendingToUpload || ''} halaman`}
-                  </button>
-                </section>
-
-                <section>
-                  <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.17em] text-slate-500">
-                        02 · Halaman tersimpan
-                      </p>
-                      <h3 className="mt-1 text-base font-semibold text-white">
-                        Urutan yang tampil ke pembaca
-                      </h3>
-                    </div>
-                    <span className="font-mono text-xs text-slate-500">
-                      {images.length} halaman
-                    </span>
-                  </div>
-
-                  {reorderError && (
-                    <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-300/20 bg-rose-300/10 p-3 text-sm text-rose-200">
-                      <AlertCircle
-                        className="mt-0.5 shrink-0"
-                        size={16}
-                      />
-                      {reorderError}
-                    </div>
-                  )}
-
-                  {loadingImages ? (
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                      {[1, 2, 3, 4, 5].map(item => (
-                        <div
-                          key={item}
-                          className="aspect-[3/4] animate-pulse rounded-2xl border border-white/5 bg-white/[0.04]"
-                        />
-                      ))}
-                    </div>
-                  ) : images.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-white/10 px-5 py-12 text-center">
-                      <FileImage
-                        size={26}
-                        className="mx-auto text-slate-600"
-                      />
-                      <p className="mt-3 text-sm font-medium text-slate-400">
-                        Belum ada halaman tersimpan
-                      </p>
-                      <p className="mt-1 text-xs text-slate-600">
-                        Tambahkan file di antrian untuk
-                        mengisi chapter ini.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                      {images.map((image, index) => (
-                        <div
-                          key={image.id}
-                          className="group overflow-hidden rounded-2xl border border-white/10 bg-[#080d13]"
-                        >
-                          <div className="relative aspect-[3/4] overflow-hidden bg-black/30">
-                            {image.url ? (
-                              <img
-                                src={image.url}
-                                alt={`Halaman ${image.pageNumber}`}
-                                className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                              />
-                            ) : (
-                              <div className="flex h-full items-center justify-center px-3 text-center text-xs text-slate-500">
-                                Preview tidak tersedia
-                              </div>
-                            )}
-                            <span className="absolute left-2 top-2 rounded-lg border border-white/10 bg-black/75 px-2 py-1 font-mono text-xs text-white">
-                              {String(image.pageNumber).padStart(
-                                2,
-                                '0'
-                              )}
-                            </span>
-                            {reordering && (
-                              <div className="absolute inset-0 flex items-center justify-center bg-black/45">
-                                <Loader2
-                                  size={22}
-                                  className="animate-spin text-sky-200"
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2 border-t border-white/10 p-2">
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  movePersistedImage(
-                                    image.id,
-                                    'up'
-                                  )
-                                }
-                                disabled={
-                                  uploading ||
-                                  reordering ||
-                                  index === 0
-                                }
-                                aria-label={`Pindahkan halaman ${image.pageNumber} ke atas`}
-                                className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-25"
-                              >
-                                <ArrowUp size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  movePersistedImage(
-                                    image.id,
-                                    'down'
-                                  )
-                                }
-                                disabled={
-                                  uploading ||
-                                  reordering ||
-                                  index === images.length - 1
-                                }
-                                aria-label={`Pindahkan halaman ${image.pageNumber} ke bawah`}
-                                className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-25"
-                              >
-                                <ArrowDown size={14} />
-                              </button>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => deleteImage(image.id)}
-                              disabled={uploading || reordering}
-                              aria-label={`Hapus halaman ${image.pageNumber}`}
-                              className="rounded-lg border border-rose-300/15 p-1.5 text-rose-300/80 transition hover:bg-rose-300/10 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-25"
-                            >
-                              <Trash2 size={14} />
-                            </button>
+              <div className="mt-7">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h3 className="font-semibold">Halaman tersimpan</h3>
+                  <span className="text-xs text-slate-400">{images.length} halaman</span>
+                </div>
+                {images.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-violet-300/20 p-8 text-center text-sm text-slate-500"><FileImage className="mx-auto mb-2" />Belum ada halaman tersimpan.</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-5">
+                    {images.map((im, i) => (
+                      <div key={im.id} className="overflow-hidden rounded-xl border border-violet-300/15 bg-white/[0.025]">
+                        <div className="aspect-[3/4] bg-black/30">{im.url && <img src={im.url} alt={`Halaman ${im.pageNumber}`} className="h-full w-full object-cover" />}</div>
+                        <div className="flex items-center justify-between gap-1 p-2">
+                          <span className="text-xs">Hal. {im.pageNumber}</span>
+                          <div className="flex gap-1">
+                            <button type="button" disabled={i === 0} onClick={() => moveSaved(im.id, -1)} className="rounded border border-white/10 p-1 disabled:opacity-30"><ArrowUp size={13} /></button>
+                            <button type="button" disabled={i === images.length - 1} onClick={() => moveSaved(im.id, 1)} className="rounded border border-white/10 p-1 disabled:opacity-30"><ArrowDown size={13} /></button>
+                            <button type="button" onClick={() => deleteImage(im.id)} className="rounded border border-rose-300/20 p-1 text-rose-200"><Trash2 size={13} /></button>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

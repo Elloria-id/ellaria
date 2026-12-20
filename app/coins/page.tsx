@@ -1,0 +1,786 @@
+
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import {
+  Coins,
+  RefreshCw,
+  ArrowLeft,
+  CreditCard,
+  CheckCircle2,
+  AlertCircle,
+  ExternalLink,
+  Upload,
+  Image as ImageIcon,
+  Clock,
+  X,
+} from 'lucide-react'
+
+type CoinPackage = {
+  id: string
+  name: string
+  description: string | null
+  coins: number
+  price: number
+}
+
+type PaymentResult = {
+  paymentId: string
+  amount: number
+  status: string
+  provider: string
+  checkoutUrl: string | null
+  qrUrl: string | null
+  expiredAt: string | null
+  instructions?: string
+  proofImage?: string | null
+}
+
+function formatRupiah(value: number) {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
+function formatCoins(value: number) {
+  return value.toLocaleString('id-ID')
+}
+
+function formatDate(value: string) {
+  const date = new Date(value)
+
+  if (Number.isNaN(date.getTime())) return '-'
+
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date)
+}
+
+function getStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    PENDING: 'Menunggu pembayaran',
+    PAID: 'Pembayaran berhasil',
+    REJECTED: 'Pembayaran ditolak',
+    EXPIRED: 'Kedaluwarsa',
+    FAILED: 'Pembayaran gagal',
+  }
+
+  return labels[status] || status
+}
+
+export default function CoinsPage() {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const [packages, setPackages] = useState<CoinPackage[]>([])
+  const [selectedId, setSelectedId] = useState('')
+  const [payment, setPayment] = useState<PaymentResult | null>(null)
+  const [proofFile, setProofFile] = useState<File | null>(null)
+  const [proofPreview, setProofPreview] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [creating, setCreating] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const loadPackages = useCallback(async () => {
+    try {
+      setLoading(true)
+      setError('')
+
+      const response = await fetch('/api/coins/packages', {
+        cache: 'no-store',
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Gagal mengambil paket koin.'
+        )
+      }
+
+      const data = Array.isArray(result.data)
+        ? result.data
+        : []
+
+      setPackages(data)
+      setSelectedId((current) =>
+        data.some((item: CoinPackage) => item.id === current)
+          ? current
+          : data[0]?.id || ''
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadPackages()
+  }, [loadPackages])
+
+  useEffect(() => {
+    return () => {
+      if (proofPreview.startsWith('blob:')) {
+        URL.revokeObjectURL(proofPreview)
+      }
+    }
+  }, [proofPreview])
+
+  async function createPayment() {
+    if (!selectedId || creating) return
+
+    try {
+      setCreating(true)
+      setError('')
+      setNotice('')
+      setPayment(null)
+      clearProof()
+
+      const response = await fetch('/api/payments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          packageId: selectedId,
+          method: 'QRIS2',
+        }),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Gagal membuat pembayaran.'
+        )
+      }
+
+      const nextPayment: PaymentResult = {
+        paymentId: result.paymentId,
+        amount: result.amount,
+        status: result.status || 'PENDING',
+        provider: result.provider || '',
+        checkoutUrl: result.checkoutUrl || null,
+        qrUrl: result.qrUrl || null,
+        expiredAt: result.expiredAt || null,
+        instructions: result.instructions || '',
+        proofImage: null,
+      }
+
+      setPayment(nextPayment)
+
+      if (nextPayment.checkoutUrl) {
+        window.location.assign(nextPayment.checkoutUrl)
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Pembayaran gagal dibuat.'
+      )
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  function clearProof() {
+    setProofFile(null)
+    setProofPreview((current) => {
+      if (current.startsWith('blob:')) {
+        URL.revokeObjectURL(current)
+      }
+      return ''
+    })
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
+  function selectProof(file?: File) {
+    setError('')
+    setNotice('')
+
+    if (!file) return
+
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]
+
+    if (!allowedTypes.includes(file.type)) {
+      setError('Format bukti harus JPG, PNG, atau WEBP.')
+      return
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Ukuran bukti maksimal 5 MB.')
+      return
+    }
+
+    clearProof()
+    setProofFile(file)
+    setProofPreview(URL.createObjectURL(file))
+  }
+
+  async function uploadProof() {
+    if (!payment || !proofFile || uploading) return
+
+    try {
+      setUploading(true)
+      setError('')
+      setNotice('')
+
+      const base64 = await new Promise<string>(
+        (resolve, reject) => {
+          const reader = new FileReader()
+
+          reader.onload = () => {
+            if (typeof reader.result !== 'string') {
+              reject(new Error('Gagal membaca gambar.'))
+              return
+            }
+
+            resolve(reader.result)
+          }
+
+          reader.onerror = () => {
+            reject(new Error('Gagal membaca file gambar.'))
+          }
+
+          reader.readAsDataURL(proofFile)
+        }
+      )
+
+      const uploadResponse = await fetch('/api/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          file: base64,
+          fileName: proofFile.name,
+          mimeType: proofFile.type,
+          folder: 'proofs',
+        }),
+      })
+
+      const uploadResult = await uploadResponse.json()
+
+      if (
+        !uploadResponse.ok ||
+        !uploadResult.success ||
+        !uploadResult.data?.storageKey
+      ) {
+        throw new Error(
+          uploadResult.message || 'Gagal mengunggah bukti.'
+        )
+      }
+
+      const proofResponse = await fetch(
+        `/api/payments/${encodeURIComponent(payment.paymentId)}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            storageKey: uploadResult.data.storageKey,
+          }),
+        }
+      )
+
+      const proofResult = await proofResponse.json()
+
+      if (!proofResponse.ok || !proofResult.success) {
+        throw new Error(
+          proofResult.message || 'Gagal mengirim bukti pembayaran.'
+        )
+      }
+
+      setPayment((current) =>
+        current
+          ? { ...current, proofImage: uploadResult.data.storageKey }
+          : current
+      )
+
+      clearProof()
+      setNotice(
+        'Bukti berhasil dikirim. Pembayaran menunggu pemeriksaan admin.'
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengirim bukti pembayaran.'
+      )
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  async function checkPaymentStatus() {
+    if (!payment || checking) return
+
+    try {
+      setChecking(true)
+      setError('')
+      setNotice('')
+
+      const response = await fetch(
+        `/api/payments/${encodeURIComponent(payment.paymentId)}`,
+        { cache: 'no-store' }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Gagal memeriksa pembayaran.'
+        )
+      }
+
+      const data = result.data
+
+      setPayment((current) =>
+        current
+          ? {
+              ...current,
+              status: data.status || current.status,
+              proofImage: data.proofImage || null,
+              expiredAt: data.expiresAt || current.expiredAt,
+            }
+          : current
+      )
+
+      setNotice('Status pembayaran berhasil diperbarui.')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memeriksa status pembayaran.'
+      )
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const selectedPackage = packages.find(
+    (item) => item.id === selectedId
+  )
+
+  const isManual = payment?.provider.toLowerCase() === 'manual'
+  const isPending = payment?.status === 'PENDING'
+  const isExpired =
+    !!payment?.expiredAt &&
+    new Date(payment.expiredAt).getTime() <= Date.now()
+
+  const canUploadProof =
+    !!payment &&
+    isManual &&
+    isPending &&
+    !payment.proofImage &&
+    !isExpired
+
+  return (
+    <main className="min-h-screen bg-[#080B11] px-4 py-8 text-white">
+      <div className="mx-auto max-w-5xl">
+        <Link
+          href="/shop"
+          className="mb-7 inline-flex items-center gap-2 text-sm text-white/50 transition hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Kembali ke Shop
+        </Link>
+
+        <header className="mb-8">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-300">
+            <Coins className="h-6 w-6" />
+          </div>
+
+          <h1 className="text-3xl font-bold">Ellaria Coin</h1>
+
+          <p className="mt-2 max-w-xl text-sm leading-6 text-white/50">
+            Pilih paket koin untuk membuka chapter premium
+            dan menikmati fitur Ellaria lainnya.
+          </p>
+        </header>
+
+        {error && (
+          <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            <p>{error}</p>
+          </div>
+        )}
+
+        {notice && (
+          <div className="mb-6 flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-sm text-emerald-300">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+            <p>{notice}</p>
+          </div>
+        )}
+
+        {payment ? (
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+            <div className="mb-5 flex items-center gap-3">
+              {payment.status === 'PAID' ? (
+                <CheckCircle2 className="h-6 w-6 text-emerald-400" />
+              ) : (
+                <Clock className="h-6 w-6 text-amber-300" />
+              )}
+
+              <div>
+                <h2 className="font-semibold">
+                  Detail Pembayaran
+                </h2>
+                <p className="text-xs text-white/40">
+                  {getStatusLabel(payment.status)}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl bg-black/20 p-4 text-sm">
+              <div className="flex justify-between gap-3">
+                <span className="text-white/50">ID Pembayaran</span>
+                <span className="break-all text-right">
+                  {payment.paymentId}
+                </span>
+              </div>
+
+              <div className="flex justify-between">
+                <span className="text-white/50">Nominal</span>
+                <strong>{formatRupiah(payment.amount)}</strong>
+              </div>
+
+              <div className="flex justify-between gap-3">
+                <span className="text-white/50">Status</span>
+                <span className={
+                  payment.status === 'PAID'
+                    ? 'text-emerald-300'
+                    : payment.status === 'PENDING'
+                      ? 'text-amber-300'
+                      : 'text-red-300'
+                }>
+                  {getStatusLabel(payment.status)}
+                </span>
+              </div>
+
+              {payment.expiredAt && (
+                <div className="flex justify-between gap-3">
+                  <span className="text-white/50">Batas pembayaran</span>
+                  <span className="text-right">
+                    {formatDate(payment.expiredAt)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {payment.qrUrl && isPending && !isExpired && (
+              <div className="mt-5 flex flex-col items-center rounded-xl bg-white p-5">
+                <img
+                  src={payment.qrUrl}
+                  alt="QR pembayaran"
+                  className="h-64 w-64 max-w-full object-contain"
+                />
+                <p className="mt-3 text-sm text-gray-600">
+                  Pindai QR untuk melakukan pembayaran.
+                </p>
+              </div>
+            )}
+
+            {payment.instructions && isManual && isPending && (
+              <p className="mt-4 rounded-xl bg-violet-500/10 p-4 text-sm leading-6 text-violet-200">
+                {payment.instructions}
+              </p>
+            )}
+
+            {payment.checkoutUrl && (
+              <a
+                href={payment.checkoutUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3 font-semibold text-white transition hover:bg-violet-400"
+              >
+                Buka Halaman Pembayaran
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            )}
+
+            {canUploadProof && (
+              <div className="mt-6 rounded-xl border border-white/10 p-4">
+                <h3 className="font-semibold">
+                  Unggah Bukti Pembayaran
+                </h3>
+
+                <p className="mt-2 text-xs leading-5 text-white/40">
+                  Pilih gambar bukti pembayaran yang jelas.
+                  Format JPG, PNG, atau WEBP dengan ukuran maksimal 5 MB.
+                </p>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(event) =>
+                    selectProof(event.target.files?.[0])
+                  }
+                />
+
+                {proofPreview ? (
+                  <div className="relative mt-4 overflow-hidden rounded-xl border border-white/10 bg-black/20 p-2">
+                    <img
+                      src={proofPreview}
+                      alt="Preview bukti pembayaran"
+                      className="mx-auto max-h-72 max-w-full rounded-lg object-contain"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={clearProof}
+                      disabled={uploading}
+                      aria-label="Hapus gambar"
+                      className="absolute right-3 top-3 rounded-lg bg-black/80 p-2 text-white hover:bg-black"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="mt-4 flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-white/20 px-4 py-8 text-white/50 transition hover:border-violet-400/50 hover:bg-violet-500/5"
+                  >
+                    <ImageIcon className="h-8 w-8" />
+                    <span className="text-sm">
+                      Pilih gambar bukti pembayaran
+                    </span>
+                  </button>
+                )}
+
+                {proofPreview && (
+                  <button
+                    type="button"
+                    onClick={uploadProof}
+                    disabled={uploading || !proofFile}
+                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3 font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {uploading ? (
+                      <>
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                        Mengirim Bukti...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-4 w-4" />
+                        Kirim Bukti Pembayaran
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {payment.proofImage && isPending && (
+              <div className="mt-5 flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-200">
+                <Clock className="mt-0.5 h-5 w-5 shrink-0" />
+                <p>
+                  Bukti pembayaran sudah dikirim dan sedang menunggu pemeriksaan admin.
+                </p>
+              </div>
+            )}
+
+            {isExpired && isPending && (
+              <p className="mt-5 rounded-xl bg-red-500/10 p-4 text-sm text-red-300">
+                Masa pembayaran telah berakhir. Silakan buat pembayaran baru.
+              </p>
+            )}
+
+            {payment.status === 'PAID' && (
+              <p className="mt-5 rounded-xl bg-emerald-500/10 p-4 text-sm text-emerald-300">
+                Pembayaran telah dikonfirmasi. Koin akan tersedia di akun sesuai hasil pemrosesan pembayaran.
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={checkPaymentStatus}
+              disabled={checking}
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm text-white/80 transition hover:bg-white/5 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`}
+              />
+              {checking ? 'Memeriksa Status...' : 'Periksa Status Pembayaran'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPayment(null)
+                setError('')
+                setNotice('')
+                clearProof()
+              }}
+              className="mt-3 w-full rounded-xl border border-white/10 px-4 py-3 text-sm text-white/50 transition hover:bg-white/5"
+            >
+              Kembali ke Paket
+            </button>
+          </section>
+        ) : (
+          <>
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold">
+                Pilih Paket Koin
+              </h2>
+
+              <button
+                type="button"
+                onClick={loadPackages}
+                disabled={loading}
+                className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60 hover:bg-white/5 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+                />
+                Refresh
+              </button>
+            </div>
+
+            {loading ? (
+              <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/10 p-12 text-white/50">
+                <RefreshCw className="h-7 w-7 animate-spin" />
+                <p className="text-sm">Memuat paket koin...</p>
+              </div>
+            ) : packages.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 p-10 text-center">
+                <Coins className="mx-auto mb-3 h-9 w-9 text-white/30" />
+                <h3 className="font-semibold">
+                  Belum Ada Paket Koin
+                </h3>
+                <p className="mt-2 text-sm text-white/40">
+                  Paket koin belum tersedia saat ini.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {packages.map((item) => {
+                    const selected = selectedId === item.id
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSelectedId(item.id)}
+                        className={`rounded-2xl border p-5 text-left transition ${
+                          selected
+                            ? 'border-violet-400 bg-violet-500/10'
+                            : 'border-white/10 bg-white/[0.03] hover:border-white/25'
+                        }`}
+                      >
+                        <div className="mb-4 flex items-center justify-between">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
+                            <Coins className="h-5 w-5" />
+                          </div>
+
+                          {selected && (
+                            <CheckCircle2 className="h-5 w-5 text-violet-300" />
+                          )}
+                        </div>
+
+                        <h3 className="font-semibold">{item.name}</h3>
+
+                        <p className="mt-2 text-2xl font-bold">
+                          {formatCoins(item.coins)}
+                          <span className="ml-1 text-sm font-medium text-violet-300">
+                            Coin
+                          </span>
+                        </p>
+
+                        {item.description && (
+                          <p className="mt-2 min-h-10 text-xs leading-5 text-white/40">
+                            {item.description}
+                          </p>
+                        )}
+
+                        <div className="mt-4 border-t border-white/10 pt-4">
+                          <p className="text-sm font-semibold text-violet-300">
+                            {formatRupiah(item.price)}
+                          </p>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                  <div className="mb-4 flex items-center gap-3">
+                    <CreditCard className="h-5 w-5 text-violet-300" />
+                    <h3 className="font-semibold">
+                      Ringkasan Pembelian
+                    </h3>
+                  </div>
+
+                  {selectedPackage ? (
+                    <div className="mb-5 flex items-center justify-between gap-3 text-sm">
+                      <div>
+                        <p className="font-medium">
+                          {selectedPackage.name}
+                        </p>
+                        <p className="mt-1 text-white/40">
+                          {formatCoins(selectedPackage.coins)} Coin
+                        </p>
+                      </div>
+
+                      <strong className="text-violet-300">
+                        {formatRupiah(selectedPackage.price)}
+                      </strong>
+                    </div>
+                  ) : (
+                    <p className="mb-5 text-sm text-white/40">
+                      Pilih paket terlebih dahulu.
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={createPayment}
+                    disabled={!selectedId || creating}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3 font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {creating ? (
+                      <>
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                        Membuat Pembayaran...
+                      </>
+                    ) : (
+                      'Lanjutkan Pembayaran'
+                    )}
+                  </button>
+
+                  <p className="mt-3 text-center text-xs text-white/30">
+                    Pastikan paket dan nominal sudah benar.
+                  </p>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  )
+}
+    

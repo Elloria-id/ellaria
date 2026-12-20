@@ -3,12 +3,18 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
 
+function privateJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers)
+  headers.set('Cache-Control', 'private, no-store, max-age=0')
+  return NextResponse.json(body, { ...init, headers })
+}
+
 export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions)
 
     if (!session?.user?.id) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           message: 'Unauthorized',
@@ -19,16 +25,15 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url)
 
-    const limit = Math.min(
-      50,
-      Math.max(1, Number(searchParams.get('limit') || 20))
-    )
+    const requestedLimit = Number(searchParams.get('limit') ?? 20)
+    const limit = Number.isFinite(requestedLimit)
+      ? Math.min(50, Math.max(1, Math.floor(requestedLimit)))
+      : 20
 
     const history = await prisma.readingHistory.findMany({
       where: {
         userId: session.user.id,
       },
-
       include: {
         series: {
           select: {
@@ -41,7 +46,6 @@ export async function GET(req: Request) {
             label: true,
           },
         },
-
         chapter: {
           select: {
             id: true,
@@ -51,22 +55,20 @@ export async function GET(req: Request) {
           },
         },
       },
-
       orderBy: {
         lastReadAt: 'desc',
       },
-
       take: limit,
     })
 
-    return NextResponse.json({
+    return privateJson({
       success: true,
       data: history,
     })
   } catch (error) {
     console.error('HISTORY_GET_ERROR:', error)
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         message: 'Gagal mengambil riwayat baca',
@@ -81,7 +83,7 @@ export async function POST(req: Request) {
     const session = await getServerSession(authOptions)
 
     if (!session?.user?.id) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           message: 'Unauthorized',
@@ -90,10 +92,31 @@ export async function POST(req: Request) {
       )
     }
 
-    const body = await req.json()
+    let body: {
+      seriesId?: unknown
+      chapterId?: unknown
+      progress?: unknown
+    }
 
-    if (!body.seriesId || !body.chapterId) {
-      return NextResponse.json(
+    try {
+      body = await req.json()
+    } catch {
+      return privateJson(
+        {
+          success: false,
+          message: 'Format JSON tidak valid',
+        },
+        { status: 400 }
+      )
+    }
+
+    const seriesId =
+      typeof body.seriesId === 'string' ? body.seriesId.trim() : ''
+    const chapterId =
+      typeof body.chapterId === 'string' ? body.chapterId.trim() : ''
+
+    if (!seriesId || !chapterId) {
+      return privateJson(
         {
           success: false,
           message: 'seriesId dan chapterId diperlukan',
@@ -102,21 +125,17 @@ export async function POST(req: Request) {
       )
     }
 
-    const chapter = await prisma.chapter.findUnique({
-      where: {
-        id: body.chapterId,
-      },
-      select: {
-        id: true,
-        seriesId: true,
-      },
-    })
-
-    if (!chapter || chapter.seriesId !== body.seriesId) {
-      return NextResponse.json(
+    if (
+      body.progress !== undefined &&
+      (typeof body.progress !== 'number' ||
+        !Number.isFinite(body.progress) ||
+        body.progress < 0 ||
+        body.progress > 100)
+    ) {
+      return privateJson(
         {
           success: false,
-          message: 'Chapter tidak valid',
+          message: 'Progress harus berupa angka antara 0 dan 100',
         },
         { status: 400 }
       )
@@ -127,24 +146,86 @@ export async function POST(req: Request) {
         ? Math.max(0, Math.min(100, body.progress))
         : 0
 
-    const history = await prisma.readingHistory.create({
-      data: {
-        userId: session.user.id,
-        seriesId: body.seriesId,
-        chapterId: body.chapterId,
-        progress,
-        lastReadAt: new Date(),
+    const chapter = await prisma.chapter.findFirst({
+      where: {
+        id: chapterId,
+        seriesId,
+        isPublished: true,
+        series: {
+          id: seriesId,
+          published: true,
+        },
+      },
+      select: {
+        id: true,
+        seriesId: true,
       },
     })
 
-    return NextResponse.json({
+    if (!chapter) {
+      return privateJson(
+        {
+          success: false,
+          message: 'Chapter atau karya tidak ditemukan atau belum dipublikasikan',
+        },
+        { status: 404 }
+      )
+    }
+
+    
+const now = new Date()
+
+await prisma.readingHistory.upsert({
+  where: {
+    userId_chapterId: {
+      userId: session.user.id,
+      chapterId: chapter.id,
+    },
+  },
+  update: {
+    seriesId: chapter.seriesId,
+    lastReadAt: now,
+  },
+  create: {
+    userId: session.user.id,
+    seriesId: chapter.seriesId,
+    chapterId: chapter.id,
+    progress,
+    lastReadAt: now,
+  },
+})
+
+// Progress hanya boleh naik, tidak boleh turun.
+await prisma.readingHistory.updateMany({
+  where: {
+    userId: session.user.id,
+    chapterId: chapter.id,
+    progress: {
+      lt: progress,
+    },
+  },
+  data: {
+    progress,
+  },
+})
+
+const history = await prisma.readingHistory.findUnique({
+  where: {
+    userId_chapterId: {
+      userId: session.user.id,
+      chapterId: chapter.id,
+    },
+  },
+})
+
+    return privateJson({
       success: true,
       data: history,
     })
   } catch (error) {
     console.error('HISTORY_POST_ERROR:', error)
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         message: 'Gagal menyimpan riwayat',
@@ -159,7 +240,7 @@ export async function DELETE(req: Request) {
     const session = await getServerSession(authOptions)
 
     if (!session?.user?.id) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           message: 'Unauthorized',
@@ -169,31 +250,57 @@ export async function DELETE(req: Request) {
     }
 
     const { searchParams } = new URL(req.url)
-    const historyId = searchParams.get('id')
+    const historyId = searchParams.get('id')?.trim() || ''
+    const deleteAll = searchParams.get('all') === 'true'
 
     if (historyId) {
-      await prisma.readingHistory.deleteMany({
+      const deleted = await prisma.readingHistory.deleteMany({
         where: {
           id: historyId,
           userId: session.user.id,
         },
       })
-    } else {
+
+      if (deleted.count === 0) {
+        return privateJson(
+          {
+            success: false,
+            message: 'Riwayat tidak ditemukan',
+          },
+          { status: 404 }
+        )
+      }
+
+      return privateJson({
+        success: true,
+        message: 'Riwayat berhasil dihapus',
+      })
+    }
+
+    if (deleteAll) {
       await prisma.readingHistory.deleteMany({
         where: {
           userId: session.user.id,
         },
       })
+
+      return privateJson({
+        success: true,
+        message: 'Seluruh riwayat berhasil dihapus',
+      })
     }
 
-    return NextResponse.json({
-      success: true,
-      message: 'Riwayat berhasil dihapus',
-    })
+    return privateJson(
+      {
+        success: false,
+        message: 'Parameter id atau all=true diperlukan',
+      },
+      { status: 400 }
+    )
   } catch (error) {
     console.error('HISTORY_DELETE_ERROR:', error)
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         message: 'Gagal menghapus riwayat',

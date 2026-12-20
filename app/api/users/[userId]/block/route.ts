@@ -1,0 +1,231 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+type Context = {
+  params: {
+    userId: string
+  }
+}
+
+export async function POST(_req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Anda harus login' },
+        { status: 401 }
+      )
+    }
+
+    const blockerId = session.user.id
+    const blockedId = params.userId
+
+    if (!blockedId || blockedId === blockerId) {
+      return NextResponse.json(
+        { success: false, message: 'User tidak valid' },
+        { status: 400 }
+      )
+    }
+
+    const target = await prisma.user.findUnique({
+      where: { id: blockedId },
+      select: { id: true },
+    })
+
+    if (!target) {
+      return NextResponse.json(
+        { success: false, message: 'User tidak ditemukan' },
+        { status: 404 }
+      )
+    }
+
+    const existingBlock = await prisma.userBlock.findUnique({
+      where: {
+        blockerId_blockedId: {
+          blockerId,
+          blockedId,
+        },
+      },
+    })
+
+    if (existingBlock) {
+      return NextResponse.json({
+        success: true,
+        blocked: true,
+        message: 'User sudah diblokir',
+      })
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.userBlock.create({
+        data: {
+          blockerId,
+          blockedId,
+        },
+      })
+
+      const follows = await tx.follow.findMany({
+        where: {
+          OR: [
+            { followerId: blockerId, followingId: blockedId },
+            { followerId: blockedId, followingId: blockerId },
+          ],
+        },
+        select: {
+          followerId: true,
+          followingId: true,
+        },
+      })
+
+      if (follows.length > 0) {
+        await tx.follow.deleteMany({
+          where: {
+            OR: [
+              { followerId: blockerId, followingId: blockedId },
+              { followerId: blockedId, followingId: blockerId },
+            ],
+          },
+        })
+
+        const blockerFollowing = follows.filter(
+          (follow) => follow.followerId === blockerId
+        ).length
+
+        const blockedFollowing = follows.filter(
+          (follow) => follow.followerId === blockedId
+        ).length
+
+        const blockerFollowers = follows.filter(
+          (follow) => follow.followingId === blockerId
+        ).length
+
+        const blockedFollowers = follows.filter(
+          (follow) => follow.followingId === blockedId
+        ).length
+
+        if (blockerFollowing > 0) {
+          await tx.user.update({
+            where: { id: blockerId },
+            data: {
+              followingCount: { decrement: blockerFollowing },
+            },
+          })
+        }
+
+        if (blockedFollowing > 0) {
+          await tx.user.update({
+            where: { id: blockedId },
+            data: {
+              followingCount: { decrement: blockedFollowing },
+            },
+          })
+        }
+
+        if (blockerFollowers > 0) {
+          await tx.user.update({
+            where: { id: blockerId },
+            data: {
+              followersCount: { decrement: blockerFollowers },
+            },
+          })
+        }
+
+        if (blockedFollowers > 0) {
+          await tx.user.update({
+            where: { id: blockedId },
+            data: {
+              followersCount: { decrement: blockedFollowers },
+            },
+          })
+        }
+      }
+    })
+
+    return NextResponse.json({
+      success: true,
+      blocked: true,
+      message: 'User berhasil diblokir',
+    })
+  } catch (error) {
+    console.error('USER_BLOCK_ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal memblokir user' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function DELETE(_req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Anda harus login' },
+        { status: 401 }
+      )
+    }
+
+    const result = await prisma.userBlock.deleteMany({
+      where: {
+        blockerId: session.user.id,
+        blockedId: params.userId,
+      },
+    })
+
+    return NextResponse.json({
+      success: true,
+      blocked: false,
+      message: result.count > 0
+        ? 'Blokir berhasil dibatalkan'
+        : 'User tidak sedang diblokir',
+    })
+  } catch (error) {
+    console.error('USER_UNBLOCK_ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal membuka blokir user' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function GET(_req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Anda harus login' },
+        { status: 401 }
+      )
+    }
+
+    const block = await prisma.userBlock.findUnique({
+      where: {
+        blockerId_blockedId: {
+          blockerId: session.user.id,
+          blockedId: params.userId,
+        },
+      },
+      select: { id: true },
+    })
+
+    return NextResponse.json({
+      success: true,
+      blocked: !!block,
+    })
+  } catch (error) {
+    console.error('USER_BLOCK_STATUS_ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal memeriksa status blokir' },
+      { status: 500 }
+    )
+  }
+}

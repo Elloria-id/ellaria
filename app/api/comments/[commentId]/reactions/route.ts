@@ -1,0 +1,234 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { randomUUID } from 'crypto'
+import { z } from 'zod'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+type Context = {
+  params: {
+    commentId: string
+  }
+}
+
+const schema = z.object({
+  reaction: z.enum([
+    'LIKE',
+    'LOVE',
+    'LAUGH',
+    'WOW',
+    'SAD',
+    'SUPPORT',
+  ]),
+})
+
+async function getComment(commentId: string) {
+  return prisma.comment.findFirst({
+    where: {
+      id: commentId,
+      isHidden: false,
+    },
+    select: {
+      id: true,
+    },
+  })
+}
+
+async function getCounts(commentId: string) {
+  const rows = await prisma.$queryRaw<
+    Array<{ reaction: string; count: number }>
+  >`
+    SELECT "reaction", COUNT(*)::int AS "count"
+    FROM "CommentReaction"
+    WHERE "commentId" = ${commentId}
+    GROUP BY "reaction"
+  `
+
+  return rows.map(row => ({
+    reaction: row.reaction,
+    count: Number(row.count),
+  }))
+}
+
+export async function GET(
+  _req: Request,
+  { params }: Context
+) {
+  try {
+    const comment = await getComment(params.commentId)
+
+    if (!comment) {
+      return NextResponse.json(
+        { success: false, message: 'Ulasan tidak ditemukan' },
+        { status: 404 }
+      )
+    }
+
+    const session = await getServerSession(authOptions)
+    const userId = session?.user?.id
+
+    const counts = await getCounts(comment.id)
+
+    let myReaction: string | null = null
+
+    if (userId) {
+      const mine = await prisma.$queryRaw<
+        Array<{ reaction: string }>
+      >`
+        SELECT "reaction"
+        FROM "CommentReaction"
+        WHERE "commentId" = ${comment.id}
+          AND "userId" = ${userId}
+        LIMIT 1
+      `
+
+      myReaction = mine[0]?.reaction ?? null
+    }
+
+    return NextResponse.json({
+      success: true,
+      counts,
+      myReaction,
+    })
+  } catch (error) {
+    console.error('GET COMMENT REACTIONS ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal mengambil reaksi' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function POST(
+  req: Request,
+  { params }: Context
+) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        { status: 401 }
+      )
+    }
+
+    const comment = await getComment(params.commentId)
+
+    if (!comment) {
+      return NextResponse.json(
+        { success: false, message: 'Ulasan tidak ditemukan' },
+        { status: 404 }
+      )
+    }
+
+    const data = schema.parse(await req.json())
+
+    const activeReaction = await prisma.$transaction(async tx => {
+      const existing = await tx.$queryRaw<
+        Array<{ reaction: string }>
+      >`
+        SELECT "reaction"
+        FROM "CommentReaction"
+        WHERE "commentId" = ${comment.id}
+          AND "userId" = ${session.user.id}
+        LIMIT 1
+      `
+
+      if (existing[0]?.reaction === data.reaction) {
+        await tx.$executeRaw`
+          DELETE FROM "CommentReaction"
+          WHERE "commentId" = ${comment.id}
+            AND "userId" = ${session.user.id}
+        `
+
+        return null
+      }
+
+      await tx.$executeRaw`
+        INSERT INTO "CommentReaction"
+          ("id", "commentId", "userId", "reaction", "createdAt")
+        VALUES (
+          ${randomUUID()},
+          ${comment.id},
+          ${session.user.id},
+          ${data.reaction},
+          CURRENT_TIMESTAMP
+        )
+        ON CONFLICT ("commentId", "userId")
+        DO UPDATE SET
+          "reaction" = EXCLUDED."reaction",
+          "createdAt" = CURRENT_TIMESTAMP
+      `
+
+      return data.reaction
+    })
+
+    return NextResponse.json({
+      success: true,
+      myReaction: activeReaction,
+      counts: await getCounts(comment.id),
+    })
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json(
+        { success: false, message: 'Jenis reaksi tidak valid' },
+        { status: 400 }
+      )
+    }
+
+    console.error('POST COMMENT REACTION ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal memberikan reaksi' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  { params }: Context
+) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        { status: 401 }
+      )
+    }
+
+    const comment = await getComment(params.commentId)
+
+    if (!comment) {
+      return NextResponse.json(
+        { success: false, message: 'Ulasan tidak ditemukan' },
+        { status: 404 }
+      )
+    }
+
+    await prisma.$executeRaw`
+      DELETE FROM "CommentReaction"
+      WHERE "commentId" = ${comment.id}
+        AND "userId" = ${session.user.id}
+    `
+
+    return NextResponse.json({
+      success: true,
+      myReaction: null,
+      counts: await getCounts(comment.id),
+    })
+  } catch (error) {
+    console.error('DELETE COMMENT REACTION ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal menghapus reaksi' },
+      { status: 500 }
+    )
+  }
+}
+    

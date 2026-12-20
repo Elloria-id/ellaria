@@ -1,5 +1,8 @@
+
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { getServerSession } from 'next-auth'
+import { Prisma } from '@prisma/client'
 import {
   ArrowLeft,
   BookOpen,
@@ -12,73 +15,69 @@ import {
   Languages,
 } from 'lucide-react'
 
+import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
+import ProfileStories from '@/components/profile/ProfileStories'
 
 type Props = {
-  params: Promise<{
-    username: string
-  }>
+  params: Promise<{ username: string }>
 }
 
-export default async function PublicProfilePage({
-  params,
-}: Props) {
-  const { username } = await params
+const ROLE_LABELS: Record<string, string> = {
+  FOUNDER: 'Founder',
+  ADMIN: 'Admin',
+  MODERATOR: 'Moderator',
+  CREATOR: 'Creator',
+  TRANSLATOR: 'Translator',
+  USER: 'Reader',
+}
 
+export default async function PublicProfilePage({ params }: Props) {
+  const { username } = await params
   const decodedUsername = decodeURIComponent(username)
+  const session = await getServerSession(authOptions)
+  const viewerId = session?.user?.id ?? null
 
   const user = await prisma.user.findUnique({
-    where: {
-      username: decodedUsername,
-    },
+    where: { username: decodedUsername },
     select: {
       id: true,
+      displayName: true,
       username: true,
       avatar: true,
       bio: true,
       role: true,
+      isBanned: true,
+      userRoles: { select: { role: true } },
       exp: true,
       level: true,
       followersCount: true,
       followingCount: true,
       createdAt: true,
-
       creatorProfile: {
-        select: {
-          id: true,
-          displayName: true,
-          bio: true,
-        },
+        select: { id: true, displayName: true, bio: true },
       },
-
       translatorProfile: {
-        select: {
-          displayName: true,
-          bio: true,
-          languages: true,
-        },
+        select: { displayName: true, bio: true, languages: true },
       },
     },
   })
 
-  if (!user) {
-    notFound()
-  }
+  if (!user) notFound()
+
+  const isOwner = viewerId === user.id
+  const roles = Array.from(new Set([
+    user.role,
+    ...user.userRoles.map(item => item.role),
+  ]))
+  const visibleRoles = roles.filter(role => role !== 'USER')
 
   const series = await prisma.series.findMany({
     where: {
       published: true,
       OR: [
-        {
-          ownerId: user.id,
-        },
-        ...(user.creatorProfile
-          ? [
-              {
-                creatorId: user.creatorProfile.id,
-              },
-            ]
-          : []),
+        { ownerId: user.id },
+        ...(user.creatorProfile ? [{ creatorId: user.creatorProfile.id }] : []),
       ],
     },
     select: {
@@ -94,13 +93,79 @@ export default async function PublicProfilePage({
       is18Plus: true,
       isPremium: true,
     },
-    orderBy: {
-      updatedAt: 'desc',
-    },
+    orderBy: { updatedAt: 'desc' },
     take: 12,
   })
 
+  let canSeeStories = !user.isBanned
+  let isFollowing = false
+
+  if (viewerId && !isOwner) {
+    const [follow, block] = await Promise.all([
+      prisma.follow.findUnique({
+        where: {
+          followerId_followingId: {
+            followerId: viewerId,
+            followingId: user.id,
+          },
+        },
+        select: { id: true },
+      }),
+      prisma.userBlock.findFirst({
+        where: {
+          OR: [
+            { blockerId: viewerId, blockedId: user.id },
+            { blockerId: user.id, blockedId: viewerId },
+          ],
+        },
+        select: { id: true },
+      }),
+    ])
+
+    isFollowing = Boolean(follow)
+    if (block) canSeeStories = false
+  }
+
+  // Prisma membutuhkan array mutable, bukan readonly tuple.
+  const storyVisibility: Prisma.StoryWhereInput['visibility'] = isOwner
+    ? undefined
+    : isFollowing
+      ? { in: ['PUBLIC', 'FOLLOWERS'] }
+      : 'PUBLIC'
+
+  const stories = canSeeStories
+    ? await prisma.story.findMany({
+        where: {
+          userId: user.id,
+          isArchived: false,
+          expiresAt: { gt: new Date() },
+          ...(storyVisibility ? { visibility: storyVisibility } : {}),
+        },
+        select: {
+          id: true,
+          mediaUrl: true,
+          mediaType: true,
+          caption: true,
+          visibility: true,
+          createdAt: true,
+          user: {
+            select: {
+              username: true,
+              displayName: true,
+              avatar: true,
+            },
+          },
+          _count: {
+            select: { views: true },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      })
+    : []
+
   const displayName =
+    user.displayName?.trim() ||
     user.creatorProfile?.displayName ||
     user.translatorProfile?.displayName ||
     user.username
@@ -110,216 +175,164 @@ export default async function PublicProfilePage({
     user.translatorProfile?.bio ||
     user.bio
 
-  const initial =
-    user.username.charAt(0).toUpperCase()
+  const initial = user.username.charAt(0).toUpperCase()
+  const joinedDate = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(user.createdAt)
 
-  const joinedDate = new Intl.DateTimeFormat(
-    'id-ID',
-    {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    },
-  ).format(user.createdAt)
-
-  const roleLabel =
-    user.role === 'FOUNDER'
-      ? 'Founder'
-      : user.role === 'ADMIN'
-        ? 'Admin'
-        : user.role === 'MODERATOR'
-          ? 'Moderator'
-          : user.role === 'CREATOR'
-            ? 'Creator'
-            : user.role === 'TRANSLATOR'
-              ? 'Translator'
-              : 'Reader'
-
-  const expProgress = Math.min(
-    (user.exp % 1000) / 10,
-    100,
-  )
+  const expProgress = Math.min((user.exp % 1000) / 10, 100)
 
   return (
-    <main className="min-h-screen bg-[#05070a] px-4 pb-12 pt-[88px] text-white md:px-6 md:pt-[96px]">
+    <main className="min-h-screen bg-[#192838] px-4 pb-28 pt-[88px] text-white md:px-6 md:pt-[96px]">
       <div className="mx-auto max-w-5xl">
-        {/* BACK */}
         <Link
           href="/search"
-          className="mb-5 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-medium text-white/65 transition hover:border-[#42A5F5]/30 hover:bg-[#42A5F5]/10 hover:text-[#42A5F5]"
+          className="mb-5 inline-flex items-center gap-2 rounded-xl border border-[#A8C9EE]/10 bg-[#22364B]/70 px-3 py-2 text-sm text-white/65 transition hover:border-[#A8C9EE]/30 hover:text-[#D6E8FA]"
         >
           <ArrowLeft className="h-4 w-4" />
           Kembali ke Pencarian
         </Link>
 
-        {/* PROFILE */}
-        <section className="overflow-hidden rounded-3xl border border-white/10 bg-[#0b1016] shadow-2xl">
-          {/* COVER */}
-          <div className="relative h-28 overflow-hidden bg-gradient-to-r from-[#42A5F5]/35 via-[#42A5F5]/10 to-[#0b1016] md:h-36">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(66,165,245,0.28),transparent_35%)]" />
-
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_0%,rgba(66,165,245,0.15),transparent_30%)]" />
+        <section className="overflow-hidden rounded-3xl border border-[#A8C9EE]/15 bg-[#22364B]/85 shadow-xl shadow-black/10 backdrop-blur-xl">
+          <div className="relative h-28 overflow-hidden bg-gradient-to-r from-[#A8C9EE]/25 via-[#A8C9EE]/10 to-[#172A3D] md:h-36">
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(168,201,238,0.22),transparent_35%)]" />
           </div>
 
           <div className="px-5 pb-7 md:px-8">
-            {/* AVATAR */}
             <div className="-mt-11 md:-mt-14">
               {user.avatar ? (
                 <img
                   src={user.avatar}
                   alt={user.username}
-                  className="h-24 w-24 rounded-full border-4 border-[#0b1016] bg-[#111820] object-cover md:h-28 md:w-28"
+                  className="h-24 w-24 rounded-full border-4 border-[#22364B] bg-[#172A3D] object-cover md:h-28 md:w-28"
                 />
               ) : (
-                <div className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-[#0b1016] bg-[#111820] text-3xl font-bold text-[#42A5F5] md:h-28 md:w-28 md:text-4xl">
+                <div className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-[#22364B] bg-[#172A3D] text-3xl font-bold text-[#A8C9EE] md:h-28 md:w-28">
                   {initial}
                 </div>
               )}
             </div>
 
-            {/* USER INFO */}
             <div className="mt-5">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-bold md:text-2xl">
-                  {displayName}
-                </h1>
-
-                {user.role !== 'USER' && (
-                  <span className="rounded-lg border border-[#42A5F5]/20 bg-[#42A5F5]/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#42A5F5]">
-                    {roleLabel}
+                <h1 className="text-xl font-bold md:text-2xl">{displayName}</h1>
+                {visibleRoles.map(role => (
+                  <span
+                    key={role}
+                    className="rounded-lg border border-[#A8C9EE]/20 bg-[#A8C9EE]/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#C3DCF7]"
+                  >
+                    {ROLE_LABELS[role] ?? role}
                   </span>
-                )}
+                ))}
               </div>
 
-              <p className="mt-1 text-sm text-white/40">
-                @{user.username}
-              </p>
+              <p className="mt-1 text-sm text-white/40">@{user.username}</p>
 
               {profileBio ? (
                 <p className="mt-4 max-w-2xl text-sm leading-6 text-white/65">
                   {profileBio}
                 </p>
               ) : (
-                <p className="mt-4 text-sm text-white/30">
-                  Belum ada bio.
-                </p>
+                <p className="mt-4 text-sm text-white/30">Belum ada bio.</p>
               )}
 
-              {/* META */}
               <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/40">
                 <span className="inline-flex items-center gap-1.5">
                   <CalendarDays className="h-3.5 w-3.5" />
                   Bergabung {joinedDate}
                 </span>
-
-                {user.translatorProfile?.languages &&
-                  user.translatorProfile.languages.length > 0 && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Languages className="h-3.5 w-3.5" />
-                      {user.translatorProfile.languages.join(', ')}
-                    </span>
-                  )}
+                {user.translatorProfile?.languages?.length ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Languages className="h-3.5 w-3.5" />
+                    {user.translatorProfile.languages.join(', ')}
+                  </span>
+                ) : null}
               </div>
             </div>
 
-            {/* STATS */}
             <div className="mt-7 grid grid-cols-2 gap-3 md:grid-cols-4">
-              <StatCard
-                icon={<User className="h-3.5 w-3.5" />}
-                label="Level"
-                value={user.level.toLocaleString('id-ID')}
-              />
-
-              <StatCard
-                icon={<FileText className="h-3.5 w-3.5" />}
-                label="EXP"
-                value={user.exp.toLocaleString('id-ID')}
-              />
-
-              <StatCard
-                icon={<Users className="h-3.5 w-3.5" />}
-                label="Following"
-                value={user.followingCount.toLocaleString(
-                  'id-ID',
-                )}
-              />
-
-              <StatCard
-                icon={<Users className="h-3.5 w-3.5" />}
-                label="Followers"
-                value={user.followersCount.toLocaleString(
-                  'id-ID',
-                )}
-              />
+              <StatCard icon={<User className="h-3.5 w-3.5" />} label="Level" value={user.level.toLocaleString('id-ID')} />
+              <StatCard icon={<FileText className="h-3.5 w-3.5" />} label="EXP" value={user.exp.toLocaleString('id-ID')} />
+              <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Following" value={user.followingCount.toLocaleString('id-ID')} />
+              <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Followers" value={user.followersCount.toLocaleString('id-ID')} />
             </div>
 
-            {/* EXP */}
-            <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+            <div className="mt-4 rounded-2xl border border-[#A8C9EE]/10 bg-[#172A3D]/65 p-4">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-white/40">
-                  Level {user.level}
-                </span>
-
-                <span className="text-xs font-semibold text-[#42A5F5]">
+                <span className="text-xs font-medium text-white/45">Level {user.level}</span>
+                <span className="text-xs font-semibold text-[#C3DCF7]">
                   {user.exp.toLocaleString('id-ID')} EXP
                 </span>
               </div>
-
               <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
                 <div
-                  className="h-full rounded-full bg-[#42A5F5] transition-all"
-                  style={{
-                    width: `${expProgress}%`,
-                  }}
+                  className="h-full rounded-full bg-[#A8C9EE] transition-all"
+                  style={{ width: `${expProgress}%` }}
                 />
               </div>
             </div>
           </div>
         </section>
 
-        {/* WORKS */}
+        <ProfileStories
+          stories={stories.map(story => ({
+            ...story,
+            createdAt: story.createdAt.toISOString(),
+          }))}
+          isOwner={isOwner}
+        />
+
+        {isOwner && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link
+              href="/discover/stories/create"
+              className="rounded-xl border border-[#A8C9EE]/20 bg-[#22364B]/70 px-3 py-2 text-xs text-[#C3DCF7]"
+            >
+              Buat Story
+            </Link>
+            <Link
+              href="/settings/story-privacy"
+              className="rounded-xl border border-[#A8C9EE]/20 bg-[#22364B]/70 px-3 py-2 text-xs text-[#C3DCF7]"
+            >
+              Kelola privasi Story
+            </Link>
+          </div>
+        )}
+
         <section className="mt-8">
           <div className="mb-5 flex items-end justify-between gap-4">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#42A5F5]">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#A8C9EE]">
                 Library
               </p>
-
               <h2 className="mt-1 text-lg font-bold md:text-xl">
                 Karya {displayName}
               </h2>
             </div>
-
             <span className="shrink-0 text-xs text-white/35">
               {series.length} karya
             </span>
           </div>
 
           {series.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-[#0b1016] px-5 py-12 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/5">
-                <BookOpen className="h-5 w-5 text-white/30" />
-              </div>
-
-              <h3 className="mt-4 font-semibold text-white/80">
-                Belum ada karya
-              </h3>
-
+            <div className="rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/65 px-5 py-12 text-center">
+              <BookOpen className="mx-auto h-7 w-7 text-white/25" />
+              <h3 className="mt-4 font-semibold text-white/80">Belum ada karya</h3>
               <p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-white/35">
-                User ini belum memiliki karya yang
-                dipublikasikan.
+                User ini belum memiliki karya yang dipublikasikan.
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {series.map((item) => (
+              {series.map(item => (
                 <Link
                   key={item.id}
                   href={`/series/${item.slug}`}
-                  className="group overflow-hidden rounded-2xl border border-white/10 bg-[#0b1016] transition hover:-translate-y-1 hover:border-[#42A5F5]/30 hover:bg-[#0e151d]"
+                  className="group overflow-hidden rounded-2xl border border-[#A8C9EE]/10 bg-[#22364B]/80 transition hover:-translate-y-1 hover:border-[#A8C9EE]/30"
                 >
-                  {/* COVER */}
-                  <div className="relative aspect-[16/9] overflow-hidden bg-[#111820]">
+                  <div className="relative aspect-[16/9] overflow-hidden bg-[#172A3D]">
                     {item.cover ? (
                       <img
                         src={item.cover}
@@ -331,17 +344,14 @@ export default async function PublicProfilePage({
                         <BookOpen className="h-7 w-7 text-white/20" />
                       </div>
                     )}
-
-                    <span className="absolute left-2 top-2 rounded-md bg-black/70 px-2 py-1 text-[9px] font-semibold uppercase text-white/80 backdrop-blur-sm">
+                    <span className="absolute left-2 top-2 rounded-md bg-black/70 px-2 py-1 text-[9px] font-semibold uppercase text-white/80">
                       {item.type}
                     </span>
-
                     {item.is18Plus && (
                       <span className="absolute right-2 top-2 rounded-md bg-red-500/90 px-2 py-1 text-[9px] font-bold text-white">
                         18+
                       </span>
                     )}
-
                     {item.isPremium && (
                       <span className="absolute bottom-2 right-2 rounded-md bg-yellow-400/90 px-2 py-1 text-[9px] font-bold text-black">
                         PREMIUM
@@ -349,29 +359,22 @@ export default async function PublicProfilePage({
                     )}
                   </div>
 
-                  {/* INFO */}
                   <div className="p-3">
-                    <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-white/90 group-hover:text-[#42A5F5]">
+                    <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-white/90 group-hover:text-[#C3DCF7]">
                       {item.title}
                     </h3>
-
-                    <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-white/35">
-                      <span>
-                        {item.status}
-                      </span>
-
+                    <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-white/40">
+                      <span>{item.status}</span>
                       <span className="inline-flex items-center gap-1">
                         <Star className="h-3 w-3 fill-current text-yellow-400" />
                         {item.rating.toFixed(1)}
                       </span>
                     </div>
-
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-white/30">
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-white/35">
                       <span className="inline-flex items-center gap-1">
                         <Eye className="h-3 w-3" />
                         {item.views.toLocaleString('id-ID')}
                       </span>
-
                       <span className="inline-flex items-center gap-1">
                         <BookOpen className="h-3 w-3" />
                         {item.readingCount.toLocaleString('id-ID')}
@@ -383,8 +386,6 @@ export default async function PublicProfilePage({
             </div>
           )}
         </section>
-
-        <div className="h-8" />
       </div>
     </main>
   )
@@ -400,20 +401,13 @@ function StatCard({
   value: string
 }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-[#0b1016] p-4">
+    <div className="rounded-2xl border border-[#A8C9EE]/10 bg-[#172A3D]/65 p-4">
       <div className="flex items-center gap-2">
-        <span className="text-[#42A5F5]/70">
-          {icon}
-        </span>
-
-        <p className="text-xs text-white/40">
-          {label}
-        </p>
+        <span className="text-[#A8C9EE]/80">{icon}</span>
+        <p className="text-xs text-white/45">{label}</p>
       </div>
-
-      <p className="mt-2 text-xl font-bold text-white">
-        {value}
-      </p>
+      <p className="mt-2 text-xl font-bold text-white">{value}</p>
     </div>
   )
 }
+    

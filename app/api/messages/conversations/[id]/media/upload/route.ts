@@ -1,0 +1,201 @@
+
+import { NextResponse } from 'next/server'
+import { randomUUID } from 'crypto'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+import { createDirectMessageUploadUrl } from '@/lib/storage/DirectMessagesUpload'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+type Context = {
+  params: {
+    id: string
+  }
+}
+
+const noStore = {
+  'Cache-Control': 'no-store, max-age=0',
+}
+
+function respond(
+  body: Record<string, unknown>,
+  status = 200
+) {
+  return NextResponse.json(body, {
+    status,
+    headers: noStore,
+  })
+}
+
+const mediaLimits: Record<string, number> = {
+  'image/jpeg': 10 * 1024 * 1024,
+  'image/png': 10 * 1024 * 1024,
+  'image/webp': 10 * 1024 * 1024,
+  'image/gif': 10 * 1024 * 1024,
+  'video/mp4': 50 * 1024 * 1024,
+  'video/webm': 50 * 1024 * 1024,
+}
+
+export async function POST(
+  req: Request,
+  { params }: Context
+) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return respond(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        401
+      )
+    }
+
+    if (session.user.isBanned) {
+      return respond(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        403
+      )
+    }
+
+    const userId = session.user.id
+    const conversationId = params.id
+
+    const requestState = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { requestStatus: true, isGroup: true },
+    })
+
+    if (!requestState || requestState.requestStatus !== 'ACCEPTED') {
+      return respond(
+        { success: false, message: 'Media baru bisa dikirim setelah permintaan pesan diterima.' },
+        403
+      )
+    }
+
+    if (!conversationId) {
+      return respond(
+        { success: false, message: 'Percakapan tidak valid' },
+        400
+      )
+    }
+
+    const participant =
+      await prisma.conversationParticipant.findFirst({
+        where: {
+          conversationId,
+          userId,
+        },
+        select: { id: true },
+      })
+
+    if (!participant) {
+      return respond(
+        { success: false, message: 'Akses percakapan ditolak' },
+        403
+      )
+    }
+
+    const others =
+      await prisma.conversationParticipant.findMany({
+        where: {
+          conversationId,
+          userId: { not: userId },
+        },
+        select: { userId: true },
+        take: 2,
+      })
+
+    if (!requestState.isGroup && others.length !== 1) {
+      return respond(
+        { success: false, message: 'Percakapan tidak valid' },
+        403
+      )
+    }
+
+    const blocked = requestState.isGroup ? null : await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          {
+            blockerId: userId,
+            blockedId: others[0].userId,
+          },
+          {
+            blockerId: others[0].userId,
+            blockedId: userId,
+          },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (blocked) {
+      return respond(
+        { success: false, message: 'Pengiriman media tidak diizinkan' },
+        403
+      )
+    }
+
+    let body: unknown
+
+    try {
+      body = await req.json()
+    } catch {
+      return respond(
+        { success: false, message: 'Format JSON tidak valid' },
+        400
+      )
+    }
+
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return respond(
+        { success: false, message: 'Data upload tidak valid' },
+        400
+      )
+    }
+
+    const mimeType = (body as Record<string, unknown>).mimeType
+
+    if (
+      typeof mimeType !== 'string' ||
+      !Object.prototype.hasOwnProperty.call(mediaLimits, mimeType)
+    ) {
+      return respond(
+        { success: false, message: 'Format media tidak didukung' },
+        400
+      )
+    }
+
+    const storageKey = [
+      'dm',
+      conversationId,
+      userId,
+      randomUUID(),
+    ].join('/')
+
+    const upload = await createDirectMessageUploadUrl(
+      storageKey,
+      mimeType
+    )
+
+    return respond({
+      success: true,
+      data: {
+        uploadUrl: upload.uploadUrl,
+        storageKey: upload.storageKey,
+        mimeType,
+        maxSize: mediaLimits[mimeType],
+        expiresIn: upload.expiresIn,
+      },
+    })
+  } catch (error) {
+    console.error('CREATE_DM_UPLOAD_URL_ERROR:', error)
+
+    return respond(
+      { success: false, message: 'Gagal menyiapkan upload media' },
+      500
+    )
+  }
+}
+    

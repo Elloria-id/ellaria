@@ -1,39 +1,41 @@
+
 'use client'
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   Home,
-  Search,
+  Compass,
+  Plus,
   MessageCircle,
-  Bookmark,
   User,
 } from 'lucide-react'
+import { ROUTES } from '@/lib/routes'
 
 const navItems = [
   {
     label: 'Home',
-    href: '/',
+    href: ROUTES.home,
     icon: Home,
   },
   {
     label: 'Discover',
-    href: '/search',
-    icon: Search,
+    href: ROUTES.discover,
+    icon: Compass,
   },
   {
-    label: 'Community',
-    href: '/community',
+    label: 'Create',
+    href: ROUTES.create,
+    icon: Plus,
+  },
+  {
+    label: 'Chat',
+    href: ROUTES.chat,
     icon: MessageCircle,
   },
   {
-    label: 'Library',
-    href: '/bookmark',
-    icon: Bookmark,
-  },
-  {
     label: 'Profile',
-    href: '/profile',
+    href: ROUTES.profile,
     icon: User,
   },
 ]
@@ -41,106 +43,83 @@ const navItems = [
 export function BottomNav() {
   const pathname = usePathname()
 
+  const isActive = (href: string) => {
+    if (href === ROUTES.home) {
+      return pathname === ROUTES.home
+    }
+
+    if (href === ROUTES.chat) {
+      return (
+        pathname === ROUTES.chat ||
+        pathname.startsWith(`${ROUTES.chat}/`)
+      )
+    }
+
+    return (
+      pathname === href ||
+      pathname.startsWith(`${href}/`)
+    )
+  }
+
+  const isConversationRoom =
+    (pathname.startsWith('/chat/') && pathname !== '/chat/') ||
+    pathname === '/community/chat'
+
+  const hiddenRoutes = [
+    '/reader/',
+    '/login',
+    '/register',
+  ]
+
+  const shouldHide = hiddenRoutes.some((route) =>
+    pathname.startsWith(route)
+  )
+
+  if (shouldHide || isConversationRoom) return null
+
   return (
     <nav
-      className="
-        fixed
-        bottom-0
-        left-0
-        right-0
-        z-50
-        border-t
-        border-white/10
-        bg-[#05070a]/90
-        backdrop-blur-xl
-        md:hidden
-        pb-[env(safe-area-inset-bottom)]
-      "
+      aria-label="Navigasi utama"
+      className="fixed bottom-[calc(10px+env(safe-area-inset-bottom))] left-1/2 z-[90] w-[calc(100%-24px)] max-w-md -translate-x-1/2 overflow-hidden rounded-2xl border border-sky-100/15 bg-[#0c1421]/95 shadow-[0_8px_40px_rgba(0,0,0,0.4)] backdrop-blur-xl md:hidden"
     >
-      <div className="mx-auto flex h-[68px] max-w-md items-center justify-around px-2">
+      <div className="flex h-[66px] items-center justify-around px-1">
         {navItems.map((item) => {
           const Icon = item.icon
-
-          const isActive =
-            item.href === '/'
-              ? pathname === '/'
-              : pathname === item.href ||
-                pathname.startsWith(`${item.href}/`)
+          const active = isActive(item.href)
+          const isCreate = item.label === 'Create'
 
           return (
             <Link
-              key={item.href}
+              key={item.label}
               href={item.href}
-              className={`
-                relative
-                flex
-                h-full
-                min-w-[58px]
-                flex-1
-                flex-col
-                items-center
-                justify-center
-                gap-1
-                transition-all
-                duration-200
-                ${
-                  isActive
-                    ? 'text-[#42A5F5]'
-                    : 'text-white/45 hover:text-white/80'
-                }
-              `}
+              aria-label={item.label}
+              aria-current={active ? 'page' : undefined}
+              className={`relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 ${
+                active ? 'text-sky-100' : 'text-white/50'
+              }`}
             >
-              {isActive && (
-                <span
-                  className="
-                    absolute
-                    top-0
-                    h-[2px]
-                    w-8
-                    rounded-full
-                    bg-[#42A5F5]
-                    shadow-[0_0_12px_#42A5F5]
-                  "
-                />
-              )}
-
-              <div
-                className={`
-                  flex
-                  h-9
-                  w-12
-                  items-center
-                  justify-center
-                  rounded-xl
-                  transition-all
-                  duration-200
-                  ${
-                    isActive
-                      ? 'bg-[#42A5F5]/10'
-                      : 'bg-transparent'
-                  }
-                `}
+              <span
+                className={`flex h-8 w-10 items-center justify-center rounded-xl ${
+                  active
+                    ? 'bg-sky-200/10'
+                    : isCreate
+                      ? 'bg-sky-200/[0.07]'
+                      : ''
+                }`}
               >
                 <Icon
-                  size={21}
-                  strokeWidth={isActive ? 2.4 : 1.8}
+                  size={20}
+                  strokeWidth={active ? 2.3 : 1.7}
                 />
-              </div>
+              </span>
 
-              <span
-                className={`
-                  text-[10px]
-                  font-medium
-                  tracking-wide
-                  ${
-                    isActive
-                      ? 'text-[#42A5F5]'
-                      : 'text-white/45'
-                  }
-                `}
-              >
+              <span className="text-[10px] font-medium">
                 {item.label}
               </span>
+
+              {active && (
+                <span className="absolute bottom-0 h-[2px] w-6 rounded-full bg-sky-200" />
+              )}
             </Link>
           )
         })}
@@ -148,3 +127,4 @@ export function BottomNav() {
     </nav>
   )
 }
+      

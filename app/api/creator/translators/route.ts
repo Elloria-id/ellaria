@@ -1,0 +1,83 @@
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+export async function GET() {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login.' },
+        { status: 401 }
+      )
+    }
+
+    const currentUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        role: true,
+        isBanned: true,
+        userRoles: { select: { role: true } },
+      },
+    })
+
+    if (!currentUser || currentUser.isBanned) {
+      return NextResponse.json(
+        { success: false, message: 'Akun tidak tersedia.' },
+        { status: 403 }
+      )
+    }
+
+    const roles = [
+      currentUser.role,
+      ...currentUser.userRoles.map((item) => item.role),
+    ]
+
+    if (!roles.some((role) =>
+      ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
+    )) {
+      return NextResponse.json(
+        { success: false, message: 'Akses Creator diperlukan.' },
+        { status: 403 }
+      )
+    }
+
+    const translators = await prisma.user.findMany({
+      where: {
+        isBanned: false,
+        OR: [
+          { role: 'TRANSLATOR' },
+          { userRoles: { some: { role: 'TRANSLATOR' } } },
+        ],
+      },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        avatar: true,
+        translatorProfile: {
+          select: {
+            displayName: true,
+            languages: true,
+          },
+        },
+      },
+      orderBy: { username: 'asc' },
+      take: 100,
+    })
+
+    return NextResponse.json({
+      success: true,
+      data: translators,
+    })
+  } catch (error) {
+    console.error('CREATOR_TRANSLATORS_ERROR:', error)
+
+    return NextResponse.json(
+      { success: false, message: 'Gagal memuat daftar Translator.' },
+      { status: 500 }
+    )
+  }
+}

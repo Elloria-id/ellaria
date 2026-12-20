@@ -1,0 +1,308 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { z } from 'zod'
+import { randomUUID } from 'crypto'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+type Context = {
+  params: { id: string }
+}
+
+const userSelect = {
+  id: true,
+  username: true,
+  displayName: true,
+  avatar: true,
+  role: true,
+  level: true,
+}
+
+const mediaSchema = z.object({
+  type: z.enum(['IMAGE', 'GIF', 'STICKER', 'VIDEO']),
+  url: z.string().url().max(2048),
+  altText: z.string().max(300).optional().nullable(),
+  width: z.number().int().positive().max(10000).optional().nullable(),
+  height: z.number().int().positive().max(10000).optional().nullable(),
+  duration: z.number().int().min(0).max(60000).optional().nullable(),
+})
+
+const commentSchema = z.object({
+  content: z.string().trim().max(2000).default(''),
+  parentId: z.string().cuid().optional().nullable(),
+  media: z.array(mediaSchema).max(4).default([]),
+  mentions: z.array(z.string().cuid()).max(20).default([]),
+}).refine(
+  (data) => data.content.length > 0 || data.media.length > 0,
+  { message: 'Komentar harus berisi teks atau media' }
+)
+
+async function canAccessPost(postId: string, userId?: string) {
+  const post = await prisma.post.findUnique({
+    where: { id: postId },
+    select: {
+      id: true,
+      userId: true,
+      visibility: true,
+    },
+  })
+
+  if (!post) return false
+
+  if (userId && post.userId !== userId) {
+    const block = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: post.userId },
+          { blockerId: post.userId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (block) return false
+  }
+
+  if (post.visibility === 'PUBLIC') return true
+  if (!userId) return false
+  if (post.userId === userId) return true
+  if (post.visibility === 'PRIVATE') return false
+
+  const follow = await prisma.follow.findUnique({
+    where: {
+      followerId_followingId: {
+        followerId: userId,
+        followingId: post.userId,
+      },
+    },
+    select: { followerId: true },
+  })
+
+  return Boolean(follow)
+}
+
+export async function GET(req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+    const userId = session?.user?.id
+
+    const allowed = await canAccessPost(params.id, userId)
+
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, message: 'Postingan tidak tersedia' },
+        { status: 404 }
+      )
+    }
+
+    const { searchParams } = new URL(req.url)
+    const limit = Math.min(
+      Math.max(Number(searchParams.get('limit')) || 100, 1),
+      200
+    )
+
+    const comments = await prisma.postComment.findMany({
+      where: { postId: params.id },
+      take: limit,
+      orderBy: { createdAt: 'asc' },
+      include: {
+        user: { select: userSelect },
+        media: {
+          orderBy: { createdAt: 'asc' },
+        },
+        mentions: {
+          include: {
+            mentionedUser: { select: userSelect },
+          },
+        },
+        _count: {
+          select: { likes: true },
+        },
+        ...(userId
+          ? {
+              likes: {
+                where: { userId },
+                select: { id: true },
+              },
+            }
+          : {}),
+        reactions: {
+          include: {
+            user: { select: userSelect },
+          },
+        },
+      },
+    })
+
+    const commentMap = new Map<string, any>()
+
+    for (const comment of comments) {
+      commentMap.set(comment.id, {
+        ...comment,
+        isOwner: Boolean(userId && comment.userId === userId),
+        isLiked: 'likes' in comment ? comment.likes.length > 0 : false,
+        replies: [],
+      })
+    }
+
+    const roots: any[] = []
+
+    for (const comment of comments) {
+      const current = commentMap.get(comment.id)
+
+      if (comment.parentId) {
+        const parent = commentMap.get(comment.parentId)
+
+        if (parent) {
+          parent.replies.push(current)
+        } else {
+          roots.push(current)
+        }
+      } else {
+        roots.push(current)
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      comments: roots,
+      total: comments.length,
+    })
+  } catch (error) {
+    console.error('GET POST COMMENTS ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal mengambil komentar' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function POST(req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        { status: 401 }
+      )
+    }
+
+    const allowed = await canAccessPost(params.id, session.user.id)
+
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, message: 'Postingan tidak tersedia' },
+        { status: 404 }
+      )
+    }
+
+    const body = await req.json()
+    const data = commentSchema.parse(body)
+
+    if (data.parentId) {
+      const parent = await prisma.postComment.findFirst({
+        where: {
+          id: data.parentId,
+          postId: params.id,
+        },
+        select: { id: true },
+      })
+
+      if (!parent) {
+        return NextResponse.json(
+          { success: false, message: 'Komentar induk tidak valid' },
+          { status: 400 }
+        )
+      }
+    }
+
+    if (data.mentions.length > 0) {
+      const uniqueMentionIds = [...new Set(data.mentions)]
+
+      const mentionedUsers = await prisma.user.findMany({
+        where: { id: { in: uniqueMentionIds } },
+        select: { id: true },
+      })
+
+      if (mentionedUsers.length !== uniqueMentionIds.length) {
+        return NextResponse.json(
+          { success: false, message: 'Pengguna yang disebutkan tidak valid' },
+          { status: 400 }
+        )
+      }
+    }
+
+    const comment = await prisma.$transaction(async (tx) => {
+      return tx.postComment.create({
+        data: {
+          id: randomUUID(),
+          postId: params.id,
+          userId: session.user.id,
+          content: data.content,
+          parentId: data.parentId || null,
+          media: {
+            create: data.media.map((item) => ({
+              id: randomUUID(),
+              type: item.type,
+              url: item.url,
+              altText: item.altText || null,
+              width: item.width || null,
+              height: item.height || null,
+              duration: item.duration || null,
+            })),
+          },
+          mentions: {
+            create: [...new Set(data.mentions)].map((mentionedUserId) => ({
+              id: randomUUID(),
+              mentionedUserId,
+            })),
+          },
+        },
+        include: {
+          user: { select: userSelect },
+          media: true,
+          mentions: {
+            include: {
+              mentionedUser: { select: userSelect },
+            },
+          },
+          _count: {
+            select: { likes: true, replies: true },
+          },
+        },
+      })
+    })
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: data.parentId
+          ? 'Balasan berhasil dikirim'
+          : 'Komentar berhasil dikirim',
+        comment: {
+          ...comment,
+          isOwner: true,
+          isLiked: false,
+          replies: [],
+        },
+      },
+      { status: 201 }
+    )
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json(
+        { success: false, message: 'Isi komentar atau media tidak valid' },
+        { status: 400 }
+      )
+    }
+
+    console.error('CREATE POST COMMENT ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal mengirim komentar' },
+      { status: 500 }
+    )
+  }
+}
+    

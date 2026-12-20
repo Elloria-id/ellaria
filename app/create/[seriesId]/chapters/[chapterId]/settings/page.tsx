@@ -1,0 +1,287 @@
+
+'use client'
+
+import { useEffect, useState, type FormEvent } from 'react'
+import { useParams } from 'next/navigation'
+import Link from 'next/link'
+import {
+  ArrowLeft,
+  Save,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react'
+
+type FormData = {
+  chapterNumber: string
+  title: string
+  coinPrice: string
+  isPremium: boolean
+  isLocked: boolean
+  waitEnabled: boolean
+  waitSeconds: string
+}
+
+const initial: FormData = {
+  chapterNumber: '',
+  title: '',
+  coinPrice: '1',
+  isPremium: false,
+  isLocked: false,
+  waitEnabled: false,
+  waitSeconds: '6',
+}
+
+export default function ChapterSettingsPage() {
+  const params = useParams()
+  const seriesId = String(params.seriesId ?? '')
+  const chapterId = String(params.chapterId ?? '')
+
+  const [form, setForm] = useState<FormData>(initial)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    async function load() {
+      try {
+        const response = await fetch(
+          `/api/creator/chapters/${encodeURIComponent(chapterId)}/settings`,
+          { cache: 'no-store' }
+        )
+        const result = await response.json()
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || 'Gagal memuat chapter.')
+        }
+
+        if (active) {
+          const item = result.data
+          setForm({
+            chapterNumber: String(item.chapterNumber),
+            title: item.title ?? '',
+            coinPrice: String(item.coinPrice),
+            isPremium: item.isPremium,
+            isLocked: item.isLocked,
+            waitEnabled: item.waitEnabled,
+            waitSeconds: String(item.waitSeconds),
+          })
+        }
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Gagal memuat chapter.')
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    if (chapterId) void load()
+    return () => { active = false }
+  }, [chapterId])
+
+  function change<K extends keyof FormData>(key: K, value: FormData[K]) {
+    setForm((current) => ({ ...current, [key]: value }))
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setSuccess('')
+
+    const chapterNumber = Number(form.chapterNumber)
+    const coinPrice = Number(form.coinPrice)
+    const waitSeconds = Number(form.waitSeconds)
+
+    if (
+      !Number.isFinite(chapterNumber) || chapterNumber < 0 ||
+      !Number.isInteger(coinPrice) || coinPrice < 0 ||
+      !Number.isInteger(waitSeconds) || waitSeconds < 0
+    ) {
+      setError('Periksa kembali nomor chapter, harga, dan durasi tunggu.')
+      return
+    }
+
+    setSaving(true)
+
+    try {
+      const response = await fetch(
+        `/api/creator/chapters/${encodeURIComponent(chapterId)}/settings`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chapterNumber,
+            title: form.title.trim() || null,
+            coinPrice,
+            isPremium: form.isPremium,
+            isLocked: form.isLocked,
+            waitEnabled: form.waitEnabled,
+            waitSeconds,
+          }),
+        }
+      )
+
+      const result = await response.json()
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Gagal menyimpan pengaturan.')
+      }
+
+      setSuccess(result.message || 'Pengaturan berhasil disimpan.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#192838] text-white">
+        <Loader2 size={28} className="animate-spin text-sky-200" />
+      </main>
+    )
+  }
+
+  return (
+    <main className="min-h-screen bg-[#192838] px-4 pb-28 pt-6 text-white md:pb-12">
+      <div className="mx-auto max-w-2xl">
+        <Link
+          href={`/create/${seriesId}/chapters/${chapterId}`}
+          className="mb-6 inline-flex items-center gap-2 text-sm text-white/55 hover:text-sky-200"
+        >
+          <ArrowLeft size={17} />
+          Kembali ke Editor Chapter
+        </Link>
+
+        <section className="rounded-3xl border border-white/10 bg-[#101d2b]/90 p-5 sm:p-7">
+          <p className="text-xs font-semibold tracking-[0.18em] text-sky-200/60">
+            ELLARIA CREATOR STUDIO
+          </p>
+          <h1 className="mt-2 text-2xl font-bold">Pengaturan Chapter</h1>
+          <p className="mt-2 text-sm text-white/45">
+            Ubah informasi dan akses chapter tanpa mengubah halaman gambar yang sudah diunggah.
+          </p>
+
+          {error && (
+            <div className="mt-5 flex gap-2 rounded-xl border border-red-300/20 bg-red-400/10 p-3 text-sm text-red-100">
+              <AlertCircle size={18} className="shrink-0" />
+              {error}
+            </div>
+          )}
+
+          {success && (
+            <div className="mt-5 flex gap-2 rounded-xl border border-emerald-300/20 bg-emerald-400/10 p-3 text-sm text-emerald-100">
+              <CheckCircle2 size={18} className="shrink-0" />
+              {success}
+            </div>
+          )}
+
+          <form onSubmit={save} className="mt-6 space-y-5">
+            <label className="block text-sm text-white/65">
+              Nomor Chapter
+              <input
+                required
+                type="number"
+                min="0"
+                step="0.1"
+                value={form.chapterNumber}
+                onChange={(e) => change('chapterNumber', e.target.value)}
+                className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+              />
+            </label>
+
+            <label className="block text-sm text-white/65">
+              Judul Chapter
+              <input
+                maxLength={200}
+                value={form.title}
+                onChange={(e) => change('title', e.target.value)}
+                className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+              />
+            </label>
+
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <h2 className="mb-4 font-semibold">Akses dan Premium</h2>
+
+              <label className="flex items-center justify-between gap-4 py-2 text-sm">
+                <span>Chapter Premium</span>
+                <input
+                  type="checkbox"
+                  checked={form.isPremium}
+                  onChange={(e) => change('isPremium', e.target.checked)}
+                  className="h-5 w-5 accent-sky-300"
+                />
+              </label>
+
+              {form.isPremium && (
+                <label className="mt-3 block text-sm text-white/65">
+                  Harga Ellaria Coins
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={form.coinPrice}
+                    onChange={(e) => change('coinPrice', e.target.value)}
+                    className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+                  />
+                </label>
+              )}
+
+              <div className="my-3 border-t border-white/10" />
+
+              <label className="flex items-center justify-between gap-4 py-2 text-sm">
+                <span>Kunci akses chapter</span>
+                <input
+                  type="checkbox"
+                  checked={form.isLocked}
+                  onChange={(e) => change('isLocked', e.target.checked)}
+                  className="h-5 w-5 accent-sky-300"
+                />
+              </label>
+
+              <label className="mt-3 flex items-center justify-between gap-4 py-2 text-sm">
+                <span>Aktifkan sistem tunggu</span>
+                <input
+                  type="checkbox"
+                  checked={form.waitEnabled}
+                  onChange={(e) => change('waitEnabled', e.target.checked)}
+                  className="h-5 w-5 accent-sky-300"
+                />
+              </label>
+
+              {form.waitEnabled && (
+                <label className="mt-3 block text-sm text-white/65">
+                  Durasi tunggu (detik)
+                  <input
+                    type="number"
+                    min="0"
+                    value={form.waitSeconds}
+                    onChange={(e) => change('waitSeconds', e.target.value)}
+                    className="mt-2 w-full rounded-xl border border-white/10 bg-[#192838] px-4 py-3 text-white outline-none focus:border-sky-200/50"
+                  />
+                </label>
+              )}
+            </div>
+
+            <p className="rounded-xl border border-sky-200/10 bg-sky-200/[0.05] p-3 text-xs leading-5 text-white/45">
+              Status publikasi tidak diubah di sini. Gambar, riwayat baca, dan data chapter lainnya tetap dipertahankan.
+            </p>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-200 px-5 py-3.5 text-sm font-bold text-[#102033] disabled:opacity-50"
+            >
+              {saving ? <Loader2 size={17} className="animate-spin" /> : <Save size={17} />}
+              {saving ? 'Menyimpan...' : 'Simpan Pengaturan'}
+            </button>
+          </form>
+        </section>
+      </div>
+    </main>
+  )
+}

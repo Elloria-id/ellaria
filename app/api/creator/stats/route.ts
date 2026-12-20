@@ -1,38 +1,151 @@
+
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 
-export async function GET(req: Request) {
+async function getCurrentUserRoles(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      isBanned: true,
+      role: true,
+      userRoles: { select: { role: true } },
+    },
+  })
+
+  if (!user || user.isBanned) return null
+
+  return Array.from(
+    new Set([
+      user.role,
+      ...user.userRoles.map((item) => item.role),
+    ])
+  )
+}
+
+export async function GET() {
   try {
     const session = await getServerSession(authOptions)
-    if (!session) {
+
+    if (!session?.user?.id) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
         { status: 401 }
       )
     }
 
-    if (!['CREATOR', 'ADMIN', 'FOUNDER'].includes(session.user.role)) {
+    const userId = session.user.id
+    const roles = await getCurrentUserRoles(userId)
+
+    if (!roles) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Akun tidak tersedia atau diblokir',
+        },
+        { status: 403 }
+      )
+    }
+
+    const canViewStats = roles.some((role) =>
+      ['CREATOR', 'ADMIN', 'FOUNDER'].includes(role)
+    )
+
+    if (!canViewStats) {
       return NextResponse.json(
         { success: false, message: 'Forbidden' },
         { status: 403 }
       )
     }
 
-    const [seriesCount, chapterCount, totalViews, totalBookmarks] = await Promise.all([
-      prisma.series.count({ where: { ownerId: session.user.id } }),
+    const [
+      seriesCount,
+      chapterCount,
+      totalViews,
+      totalBookmarks,
+      creatorProfile,
+    ] = await Promise.all([
+      prisma.series.count({
+        where: { ownerId: userId },
+      }),
       prisma.chapter.count({
-        where: { series: { ownerId: session.user.id } },
+        where: { series: { ownerId: userId } },
       }),
       prisma.series.aggregate({
-        where: { ownerId: session.user.id },
+        where: { ownerId: userId },
         _sum: { views: true },
       }),
       prisma.bookmark.count({
-        where: { series: { ownerId: session.user.id } },
+        where: { series: { ownerId: userId } },
+      }),
+      prisma.creatorProfile.findUnique({
+        where: { userId },
+        select: { id: true },
       }),
     ])
+
+    let earnings = {
+      totalTransactions: 0,
+      totalSalesCoins: 0,
+      totalCreatorCoins: 0,
+      availableCreatorCoins: 0,
+      pendingCreatorCoins: 0,
+      reversedCreatorCoins: 0,
+    }
+
+    if (creatorProfile) {
+      const [
+        allEarnings,
+        availableEarnings,
+        pendingEarnings,
+        reversedEarnings,
+      ] = await Promise.all([
+        prisma.creatorEarning.aggregate({
+          where: {
+            creatorProfileId: creatorProfile.id,
+          },
+          _count: { id: true },
+          _sum: {
+            grossCoins: true,
+            creatorCoins: true,
+          },
+        }),
+        prisma.creatorEarning.aggregate({
+          where: {
+            creatorProfileId: creatorProfile.id,
+            status: 'AVAILABLE',
+          },
+          _sum: { creatorCoins: true },
+        }),
+        prisma.creatorEarning.aggregate({
+          where: {
+            creatorProfileId: creatorProfile.id,
+            status: 'PENDING',
+          },
+          _sum: { creatorCoins: true },
+        }),
+        prisma.creatorEarning.aggregate({
+          where: {
+            creatorProfileId: creatorProfile.id,
+            status: 'REVERSED',
+          },
+          _sum: { creatorCoins: true },
+        }),
+      ])
+
+      earnings = {
+        totalTransactions: allEarnings._count.id,
+        totalSalesCoins: allEarnings._sum.grossCoins || 0,
+        totalCreatorCoins: allEarnings._sum.creatorCoins || 0,
+        availableCreatorCoins:
+          availableEarnings._sum.creatorCoins || 0,
+        pendingCreatorCoins:
+          pendingEarnings._sum.creatorCoins || 0,
+        reversedCreatorCoins:
+          reversedEarnings._sum.creatorCoins || 0,
+      }
+    }
 
     return NextResponse.json({
       success: true,
@@ -41,12 +154,19 @@ export async function GET(req: Request) {
         chapterCount,
         totalViews: totalViews._sum.views || 0,
         totalBookmarks,
+        earnings,
       },
     })
   } catch (error) {
+    console.error('GET /api/creator/stats error:', error)
+
     return NextResponse.json(
-      { success: false, message: 'Internal server error' },
+      {
+        success: false,
+        message: 'Internal server error',
+      },
       { status: 500 }
     )
   }
 }
+    

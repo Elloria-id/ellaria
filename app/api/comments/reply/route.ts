@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth/auth'
 import { prisma } from '@/lib/db/prisma'
+import { shouldSendNotification } from '@/lib/notifications/shouldSendNotification'
 import { z } from 'zod'
 
 const schema = z.object({
@@ -32,10 +33,12 @@ export async function POST(req: Request) {
       },
       select: {
         id: true,
+        userId: true,
+        isHidden: true,
       },
     })
 
-    if (!comment) {
+    if (!comment || comment.isHidden) {
       return NextResponse.json(
         {
           success: false,
@@ -55,6 +58,7 @@ export async function POST(req: Request) {
         user: {
           select: {
             id: true,
+            displayName: true,
             username: true,
             avatar: true,
             role: true,
@@ -63,6 +67,28 @@ export async function POST(req: Request) {
         },
       },
     })
+
+    if (comment.userId !== session.user.id) {
+      const shouldNotify = await shouldSendNotification(
+        comment.userId,
+        'COMMENT_REPLY'
+      )
+
+      if (shouldNotify) {
+        await prisma.notification.create({
+          data: {
+            userId: comment.userId,
+            type: 'COMMENT_REPLY',
+            title: 'Balasan komentar baru',
+            message: `${session.user.username ?? 'Seseorang'} membalas komentar Anda`,
+            data: {
+              commentId: comment.id,
+              replyId: reply.id,
+            },
+          },
+        })
+      }
+    }
 
     return NextResponse.json(
       {

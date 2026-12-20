@@ -1,116 +1,205 @@
+
+import { unstable_cache } from 'next/cache'
+import Link from 'next/link'
+
 import Announcement from '@/components/home/Announcement'
 import Banner from '@/components/home/Banner'
-import ContinueReading from '@/components/home/ContinueReading'
+import RankingPodium from '@/components/home/RankingPodium'
+import Community from '@/components/home/Community'
 import Trending from '@/components/home/Trending'
+import NewSeries from '@/components/home/NewSeries'
 import LatestRelease from '@/components/home/LatestRelease'
 import GenreSection from '@/components/home/GenreSection'
+import ContinueReading from '@/components/home/ContinueReading'
 import { prisma } from '@/lib/db/prisma'
 
 export const dynamic = 'force-dynamic'
 
-async function getHomeData() {
-  try {
-    const [banners, series, genres] =
-      await Promise.all([
-        prisma.banner.findMany({
-          where: {
-            isActive: true,
-          },
-          orderBy: {
-            order: 'asc',
-          },
-          take: 10,
-        }),
+const getCachedHomeData = unstable_cache(
+  async () => {
+    const [
+      trendingSeries,
+      newSeries,
+      latestChapters,
+      genres,
+    ] = await Promise.all([
+      prisma.series.findMany({
+        where: { published: true },
+        orderBy: [
+          { readingCount: 'desc' },
+          { views: 'desc' },
+        ],
+        take: 10,
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          cover: true,
+          type: true,
+          is18Plus: true,
+        },
+      }),
 
-        prisma.series.findMany({
-          orderBy: {
-            createdAt: 'desc',
-          },
-          take: 20,
-        }),
+      prisma.series.findMany({
+        where: { published: true },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          cover: true,
+          type: true,
+          description: true,
+          is18Plus: true,
+        },
+      }),
 
-        prisma.genre.findMany({
-          orderBy: {
-            name: 'asc',
+      prisma.chapter.findMany({
+        where: {
+          isPublished: true,
+          series: { published: true },
+        },
+        orderBy: { createdAt: 'desc' },
+        distinct: ['seriesId'],
+        take: 12,
+        select: {
+          id: true,
+          chapterNumber: true,
+          series: {
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              cover: true,
+              type: true,
+              is18Plus: true,
+            },
           },
-          take: 100,
-        }),
-      ])
+        },
+      }),
+
+      prisma.genre.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' },
+        take: 24,
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+        },
+      }),
+    ])
 
     return {
-      banners,
-      series,
+      trendingSeries,
+      newSeries,
+      latestChapters,
       genres,
     }
+  },
+  ['ellaria-home-data-v2'],
+  {
+    revalidate: 60,
+  }
+)
+
+async function getHomeData() {
+  try {
+    return await getCachedHomeData()
   } catch (error) {
-    console.error(
-      'HOME DATA ERROR:',
-      error
-    )
+    console.error('HOME DATA ERROR:', error)
 
     return {
-      banners: [],
-      series: [],
+      trendingSeries: [],
+      newSeries: [],
+      latestChapters: [],
       genres: [],
     }
   }
 }
 
+function GuideSection() {
+  return (
+    <section className="px-3 py-5 sm:px-4">
+      <div className="mx-auto max-w-7xl">
+        <div className="liquid-glass rounded-2xl border border-sky-100/10 bg-sky-100/[0.045] p-4 shadow-sm sm:p-5">
+          <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-sky-200/75">
+            Get started with Ellaria
+          </p>
+
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-white sm:text-lg">
+                Panduan Ellaria
+              </h2>
+              <p className="mt-1 max-w-lg text-[10px] leading-relaxed text-white/55 sm:text-xs">
+                Kenali fitur Ellaria dan pelajari cara membaca,
+                menemukan cerita, serta bergabung dengan komunitas.
+              </p>
+            </div>
+
+            <Link
+              href="/discover"
+              className="liquid-glass shrink-0 rounded-xl border border-sky-100/15 bg-sky-100/[0.08] px-3 py-2 text-[10px] font-semibold text-sky-100 transition hover:bg-sky-100/[0.14]"
+            >
+              Mulai Jelajahi
+            </Link>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export default async function HomePage() {
   const data = await getHomeData()
 
-  const mappedSeries = data.series.map(item => ({
+  const trendingItems = data.trendingSeries.map((item) => ({
     id: item.id,
     title: item.title,
     slug: item.slug,
-    cover:
-      'cover' in item
-        ? String(
-            (item as unknown as {
-              cover?: string
-            }).cover || ''
-          )
-        : null,
-    type: String(
-      (item as unknown as {
-        type?: string
-      }).type || ''
-    ),
+    cover: item.cover || null,
+    type: String(item.type),
+    is18Plus: item.is18Plus,
+  }))
+
+  const newSeriesItems = data.newSeries.map((item) => ({
+    id: item.id,
+    title: item.title,
+    slug: item.slug,
+    cover: item.cover || null,
+    type: String(item.type),
+    description: item.description || null,
+    is18Plus: item.is18Plus,
+  }))
+
+  const latestItems = data.latestChapters.map((chapter) => ({
+    id: chapter.series.id,
+    chapterId: chapter.id,
+    title: chapter.series.title,
+    slug: chapter.series.slug,
+    cover: chapter.series.cover || null,
+    chapter: chapter.chapterNumber,
+    type: String(chapter.series.type),
+    is18Plus: chapter.series.is18Plus,
   }))
 
   return (
-    <main className="min-h-screen bg-[#05070a] text-white">
-
+    <main className="relative z-[1] min-h-screen text-white">
       <Announcement />
+      <Banner />
+      <RankingPodium />
+      <Community />
 
-      <Banner
-  items={data.banners.map(item => ({
-    id: item.id,
-    title: item.title ?? '',
-    image: item.image,
-    link: item.link ?? undefined,
-  }))}
-/>
+      <Trending items={trendingItems} />
+      <NewSeries items={newSeriesItems} />
+      <LatestRelease items={latestItems} />
 
+      <GenreSection genres={data.genres} />
       <ContinueReading />
-
-      <Trending items={mappedSeries.slice(0, 10)} />
-
-      <LatestRelease
-        items={mappedSeries.map(item => ({
-          ...item,
-          chapter: undefined,
-        }))}
-      />
-
-      <GenreSection
-        genres={data.genres.map(item => ({
-          id: item.id,
-          name: item.name,
-          slug: item.slug,
-        }))}
-      />
-
+      <GuideSection />
     </main>
   )
 }
+      

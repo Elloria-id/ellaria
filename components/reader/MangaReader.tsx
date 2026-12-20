@@ -1,15 +1,38 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 type MangaReaderProps = {
+  seriesId: string
   chapterId: string
   title?: string
   images?: string[]
   coinPrice?: number
 }
 
+type ChapterRequestState = {
+  isInFlight: boolean
+  isKeepaliveInFlight: boolean
+  isExiting: boolean
+  queued: {
+    progress: number
+    force: boolean
+  } | null
+  maxProgress: number
+  lastConfirmedProgress: number | null
+}
+
+function clampProgress(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
+
+function makeChapterKey(sId: string, cId: string): string {
+  return `${sId}::${cId}`
+}
+
 export default function MangaReader({
+  seriesId,
   chapterId,
   title = 'Chapter',
   images = [],
@@ -22,36 +45,788 @@ export default function MangaReader({
   const [currentPage, setCurrentPage] = useState(0)
   const [loading, setLoading] = useState(true)
 
+  const scrollContentRef = useRef<HTMLDivElement | null>(null)
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  )
+  const activeSeriesIdRef = useRef<string>(seriesId)
+  const activeChapterIdRef = useRef<string>(chapterId)
+  const isPageExitingRef = useRef<boolean>(false)
+  const chapterStatesRef = useRef<Map<string, ChapterRequestState>>(
+  new Map()
+)
+  const dispatchSaveRef = useRef<
+    (
+      targetSeriesId: string,
+      targetChapterId: string,
+      progressValue: number,
+      force: boolean
+    ) => void
+  >(() => {})
+
+  const getOrCreateChapterState = useCallback(
+    (key: string): ChapterRequestState => {
+      let state = chapterStatesRef.current.get(key)
+      if (!state) {
+        state = {
+          isInFlight: false,
+          isKeepaliveInFlight: false,
+          isExiting: false,
+          queued: null,
+          maxProgress: 0,
+          lastConfirmedProgress: null,
+        }
+        chapterStatesRef.current.set(key, state)
+      }
+      return state
+    },
+    []
+  )
+
+  const clearPendingTimer = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current)
+      debounceTimerRef.current = null
+    }
+  }, [])
+
+  const fireKeepaliveFetch = useCallback(
+    (
+      targetSeriesId: string,
+      targetChapterId: string,
+      progressToSend: number,
+      state: ChapterRequestState
+    ) => {
+      if (!targetSeriesId || !targetChapterId) return
+
+      const clampedProgress = Math.max(
+        state.maxProgress,
+        clampProgress(progressToSend)
+      )
+      state.maxProgress = clampedProgress
+
+      if (state.isInFlight || state.isKeepaliveInFlight) {
+        state.queued = {
+          progress: Math.max(state.queued?.progress ?? 0, clampedProgress),
+          force: true,
+        }
+        return
+      }
+
+      if (
+        state.lastConfirmedProgress !== null &&
+        state.lastConfirmedProgress >= clampedProgress &&
+        !state.queued
+      ) {
+        return
+      }
+
+      state.isKeepaliveInFlight = true
+      let didSucceed = false
+
+      const drainQueuedAfterKeepalive = () => {
+        const next = state.queued
+        if (!next || state.isInFlight || state.isKeepaliveInFlight) return
+
+        const queuedProgress = Math.max(state.maxProgress, next.progress)
+        state.maxProgress = queuedProgress
+        state.queued = null
+
+        if (
+          queuedProgress <= 0 &&
+          state.lastConfirmedProgress === null &&
+          !next.force
+        ) {
+          return
+        }
+
+        if (
+          state.lastConfirmedProgress !== null &&
+          queuedProgress < state.lastConfirmedProgress &&
+          !next.force
+        ) {
+          return
+        }
+
+        if (
+          !next.force &&
+          state.lastConfirmedProgress !== null &&
+          state.lastConfirmedProgress >= queuedProgress
+        ) {
+          return
+        }
+
+        if (state.isExiting) {
+  if (didSucceed && queuedProgress <= clampedProgress) {
+    return
+  }
+}
+dispatchSaveRef.current(
+  targetSeriesId,
+  targetChapterId,
+  queuedProgress,
+  next.force
+)
+      }
+
+      try {
+        fetch('/api/history', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            seriesId: targetSeriesId,
+            chapterId: targetChapterId,
+            progress: clampedProgress,
+          }),
+          keepalive: true,
+        })
+          .then((res: Response) => {
+            if (res.ok) {
+              didSucceed = true
+              state.lastConfirmedProgress = Math.max(
+                state.lastConfirmedProgress ?? 0,
+                clampedProgress
+              )
+            }
+          })
+          .catch(() => {
+            // Abaikan kegagalan pencatatan riwayat agar tidak mengganggu pembacaan
+          })
+          .finally(() => {
+            state.isKeepaliveInFlight = false
+            drainQueuedAfterKeepalive()
+          })
+      } catch {
+        state.isKeepaliveInFlight = false
+        drainQueuedAfterKeepalive()
+      }
+    },
+    []
+  )
+
+  const dispatchSave = useCallback(
+    function runDispatch(
+      targetSeriesId: string,
+      targetChapterId: string,
+      progressValue: number,
+      force: boolean
+    ) {
+      if (!targetSeriesId || !targetChapterId) return
+
+      const key = makeChapterKey(targetSeriesId, targetChapterId)
+      const state = getOrCreateChapterState(key)
+
+      const effectiveProgress = Math.max(
+        state.maxProgress,
+        clampProgress(progressValue)
+      )
+      state.maxProgress = effectiveProgress
+
+      if (state.isInFlight || state.isKeepaliveInFlight) {
+        const existing = state.queued
+        state.queued = {
+          progress: existing
+            ? Math.max(existing.progress, effectiveProgress)
+            : effectiveProgress,
+          force: Boolean(existing?.force || force),
+        }
+        return
+      }
+
+      if (
+        effectiveProgress <= 0 &&
+        state.lastConfirmedProgress === null &&
+        !force
+      ) {
+        if (state.queued) {
+          const next = state.queued
+          state.queued = null
+          runDispatch(targetSeriesId, targetChapterId, next.progress, next.force)
+        }
+        return
+      }
+
+      if (
+        state.lastConfirmedProgress !== null &&
+        effectiveProgress < state.lastConfirmedProgress &&
+        !force
+      ) {
+        if (state.queued) {
+          const next = state.queued
+          state.queued = null
+          runDispatch(targetSeriesId, targetChapterId, next.progress, next.force)
+        }
+        return
+      }
+
+      if (!force && state.lastConfirmedProgress === effectiveProgress) {
+        if (state.queued) {
+          const next = state.queued
+          state.queued = null
+          runDispatch(targetSeriesId, targetChapterId, next.progress, next.force)
+        }
+        return
+      }
+
+      if (state.isExiting) {
+        fireKeepaliveFetch(
+          targetSeriesId,
+          targetChapterId,
+          effectiveProgress,
+          state
+        )
+        return
+      }
+
+      state.isInFlight = true
+
+      fetch('/api/history', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          seriesId: targetSeriesId,
+          chapterId: targetChapterId,
+          progress: effectiveProgress,
+        }),
+      })
+        .then((res: Response) => {
+          if (res.ok) {
+            state.lastConfirmedProgress = Math.max(
+              state.lastConfirmedProgress ?? 0,
+              effectiveProgress
+            )
+          }
+        })
+        .catch(() => {
+          // Abaikan kegagalan pencatatan riwayat
+        })
+        .finally(() => {
+          state.isInFlight = false
+
+          const next = state.queued
+          if (next && !state.isKeepaliveInFlight) {
+            state.queued = null
+            if (state.isExiting) {
+              fireKeepaliveFetch(
+                targetSeriesId,
+                targetChapterId,
+                next.progress,
+                state
+              )
+            } else {
+              runDispatch(
+                targetSeriesId,
+                targetChapterId,
+                next.progress,
+                next.force
+              )
+            }
+          }
+        })
+    },
+    [getOrCreateChapterState, fireKeepaliveFetch]
+  )
+
   useEffect(() => {
+    dispatchSaveRef.current = dispatchSave
+  }, [dispatchSave])
+
+  const sendProgress = useCallback(
+    (
+      progressValue: number,
+      options?: { keepalive?: boolean; force?: boolean },
+      explicitTarget?: { seriesId: string; chapterId: string }
+    ) => {
+      const targetSeriesId = explicitTarget?.seriesId ?? seriesId
+      const targetChapterId = explicitTarget?.chapterId ?? chapterId
+
+      if (!targetSeriesId || !targetChapterId) return
+      if (
+        activeSeriesIdRef.current !== targetSeriesId ||
+        activeChapterIdRef.current !== targetChapterId
+      ) {
+        return
+      }
+
+      const key = makeChapterKey(targetSeriesId, targetChapterId)
+      const state = getOrCreateChapterState(key)
+
+      const effectiveProgress = Math.max(
+        state.maxProgress,
+        clampProgress(progressValue)
+      )
+      state.maxProgress = effectiveProgress
+
+      if (
+        effectiveProgress <= 0 &&
+        state.lastConfirmedProgress === null &&
+        !options?.force &&
+        !options?.keepalive &&
+        !isPageExitingRef.current
+      ) {
+        return
+      }
+
+      if (
+        state.lastConfirmedProgress !== null &&
+        effectiveProgress < state.lastConfirmedProgress &&
+        !options?.force &&
+        !options?.keepalive &&
+        !isPageExitingRef.current
+      ) {
+        return
+      }
+
+      if (options?.keepalive || isPageExitingRef.current) {
+        if (
+          !options?.force &&
+          !isPageExitingRef.current &&
+          state.lastConfirmedProgress === effectiveProgress
+        ) {
+          return
+        }
+
+        if (state.isInFlight || state.isKeepaliveInFlight) {
+          state.queued = {
+            progress: Math.max(state.queued?.progress ?? 0, effectiveProgress),
+            force: Boolean(
+              state.queued?.force || options?.force || isPageExitingRef.current
+            ),
+          }
+          return
+        }
+
+        fireKeepaliveFetch(
+          targetSeriesId,
+          targetChapterId,
+          effectiveProgress,
+          state
+        )
+        return
+      }
+
+      dispatchSave(
+        targetSeriesId,
+        targetChapterId,
+        effectiveProgress,
+        Boolean(options?.force)
+      )
+    },
+    [
+      seriesId,
+      chapterId,
+      getOrCreateChapterState,
+      fireKeepaliveFetch,
+      dispatchSave,
+    ]
+  )
+
+  const scheduleProgressSave = useCallback(
+    (progressValue: number, delayMs = 600, force = false) => {
+      if (!seriesId || !chapterId || isPageExitingRef.current) return
+
+      const scheduledSeriesId = seriesId
+      const scheduledChapterId = chapterId
+      const key = makeChapterKey(scheduledSeriesId, scheduledChapterId)
+      const state = getOrCreateChapterState(key)
+
+      const clampedInput = clampProgress(progressValue)
+      const effectiveProgress = Math.max(state.maxProgress, clampedInput)
+      state.maxProgress = effectiveProgress
+
+      if (
+        effectiveProgress <= 0 &&
+        state.lastConfirmedProgress === null &&
+        !force
+      ) {
+        return
+      }
+
+      if (
+        state.lastConfirmedProgress !== null &&
+        effectiveProgress < state.lastConfirmedProgress &&
+        !force
+      ) {
+        return
+      }
+
+      clearPendingTimer()
+
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null
+        if (
+          isPageExitingRef.current ||
+          activeSeriesIdRef.current !== scheduledSeriesId ||
+          activeChapterIdRef.current !== scheduledChapterId
+        ) {
+          return
+        }
+        const latestState = getOrCreateChapterState(key)
+        if (
+          latestState.maxProgress <= 0 &&
+          latestState.lastConfirmedProgress === null &&
+          !force
+        ) {
+          return
+        }
+        sendProgress(
+          latestState.maxProgress,
+          { force },
+          { seriesId: scheduledSeriesId, chapterId: scheduledChapterId }
+        )
+      }, delayMs)
+    },
+    [seriesId, chapterId, getOrCreateChapterState, clearPendingTimer, sendProgress]
+  )
+
+  const computeScrollProgress = useCallback((): number => {
+    const key = makeChapterKey(seriesId, chapterId)
+    const fallback = chapterStatesRef.current.get(key)?.maxProgress ?? 0
+
+    if (typeof window === 'undefined') return fallback
+    if (images.length === 0) return fallback
+
+    const scrollEl = scrollContentRef.current
+    if (!scrollEl) return fallback
+
+    const rect = scrollEl.getBoundingClientRect()
+    const contentTop = rect.top + window.scrollY
+    const contentHeight = scrollEl.scrollHeight || scrollEl.offsetHeight
+    const viewportHeight = window.innerHeight || 0
+
+    if (contentHeight <= 0 || viewportHeight <= 0) {
+      return fallback
+    }
+
+    const scrollableDistance = Math.max(0, contentHeight - viewportHeight)
+
+    if (scrollableDistance === 0) {
+      const visibleTop = Math.max(rect.top, 0)
+      const visibleBottom = Math.min(rect.bottom, viewportHeight)
+      const visibleHeight = Math.max(0, visibleBottom - visibleTop)
+      return Math.max(
+        fallback,
+        clampProgress((visibleHeight / contentHeight) * 100)
+      )
+    }
+
+    const rawOffset = window.scrollY - contentTop
+    const clampedOffset = Math.max(0, Math.min(rawOffset, scrollableDistance))
+    return Math.max(
+      fallback,
+      clampProgress((clampedOffset / scrollableDistance) * 100)
+    )
+  }, [seriesId, chapterId, images.length])
+
+  const computePagedProgress = useCallback((): number => {
+    const key = makeChapterKey(seriesId, chapterId)
+    const fallback = chapterStatesRef.current.get(key)?.maxProgress ?? 0
+    if (images.length === 0) return fallback
+    return Math.max(
+      fallback,
+      clampProgress(((currentPage + 1) / images.length) * 100)
+    )
+  }, [seriesId, chapterId, currentPage, images.length])
+
+  useEffect(() => {
+    const prevSeriesId = activeSeriesIdRef.current
+    const prevChapterId = activeChapterIdRef.current
+    const hasChapterChanged =
+      prevSeriesId !== seriesId || prevChapterId !== chapterId
+
+    activeSeriesIdRef.current = seriesId
+    activeChapterIdRef.current = chapterId
+    clearPendingTimer()
+
+    if (hasChapterChanged) {
+  isPageExitingRef.current = false
+
+  if (prevSeriesId && prevChapterId) {
+    const prevState = chapterStatesRef.current.get(
+      makeChapterKey(prevSeriesId, prevChapterId)
+    )
+
+    if (prevState) {
+      const pendingProgress = Math.max(
+        prevState.maxProgress,
+        prevState.queued?.progress ?? 0
+      )
+
+      const pendingForce = Boolean(prevState.queued?.force)
+      const alreadyConfirmed = prevState.lastConfirmedProgress ?? 0
+
+      if (pendingProgress > alreadyConfirmed || prevState.queued) {
+        prevState.queued = {
+          progress: pendingProgress,
+          force: pendingForce,
+        }
+
+        if (
+          !prevState.isInFlight &&
+          !prevState.isKeepaliveInFlight
+        ) {
+          prevState.queued = null
+
+          dispatchSaveRef.current(
+            prevSeriesId,
+            prevChapterId,
+            pendingProgress,
+            pendingForce
+          )
+        }
+      }
+    }
+  }
+}
+
+    setCurrentPage(0)
     setLoading(false)
-  }, [chapterId])
+
+    return () => {
+      clearPendingTimer()
+    }
+  }, [seriesId, chapterId, clearPendingTimer])
+
+  useEffect(() => {
+    if (!seriesId || !chapterId || loading || isPageExitingRef.current) return
+
+    if (viewMode === 'paged') {
+      const pagedProgress = computePagedProgress()
+      if (pagedProgress > 0) {
+        scheduleProgressSave(pagedProgress, 300, true)
+      }
+      return
+    }
+
+    let rafId: number | null = null
+    let hasUserInteractedOrScrolled = false
+
+    const evaluateScroll = (allowInitialSave: boolean) => {
+      if (isPageExitingRef.current) return
+      const scrollProgress = computeScrollProgress()
+      if (scrollProgress <= 0 && !allowInitialSave) {
+        return
+      }
+      if (scrollProgress <= 0) {
+        return
+      }
+      scheduleProgressSave(scrollProgress, allowInitialSave ? 250 : 600, false)
+    }
+
+    const handleScrollOrResize = () => {
+      if (rafId !== null || isPageExitingRef.current) return
+      hasUserInteractedOrScrolled = true
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        evaluateScroll(hasUserInteractedOrScrolled)
+      })
+    }
+
+    const scrollEl = scrollContentRef.current
+    const imgs = scrollEl ? Array.from(scrollEl.querySelectorAll('img')) : []
+    const handleImageLoad = () => {
+      handleScrollOrResize()
+    }
+
+    imgs.forEach((img: HTMLImageElement) => {
+      if (!img.complete) {
+        img.addEventListener('load', handleImageLoad, { passive: true })
+      }
+    })
+
+    const initialProgress = computeScrollProgress()
+    if (initialProgress > 0) {
+      scheduleProgressSave(initialProgress, 300, false)
+    }
+
+    window.addEventListener('scroll', handleScrollOrResize, { passive: true })
+    window.addEventListener('resize', handleScrollOrResize, { passive: true })
+
+    return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+      }
+      imgs.forEach((img: HTMLImageElement) => {
+        img.removeEventListener('load', handleImageLoad)
+      })
+      window.removeEventListener('scroll', handleScrollOrResize)
+      window.removeEventListener('resize', handleScrollOrResize)
+    }
+  }, [
+    seriesId,
+    chapterId,
+    loading,
+    viewMode,
+    computePagedProgress,
+    computeScrollProgress,
+    scheduleProgressSave,
+  ])
+
+  useEffect(() => {
+    if (!seriesId || !chapterId) return
+
+    const targetSeriesId = seriesId
+    const targetChapterId = chapterId
+
+    const flushLatestProgress = (markingExit: boolean) => {
+      if (
+        activeSeriesIdRef.current !== targetSeriesId ||
+        activeChapterIdRef.current !== targetChapterId
+      ) {
+        return
+      }
+
+      if (markingExit) {
+        isPageExitingRef.current = true
+      }
+
+      clearPendingTimer()
+
+      const key = makeChapterKey(targetSeriesId, targetChapterId)
+      const state = getOrCreateChapterState(key)
+      if (markingExit) {
+      state.isExiting = true
+      }
+      
+      const computedNow =
+        viewMode === 'scroll' && !loading
+          ? computeScrollProgress()
+          : viewMode === 'paged' && !loading
+            ? computePagedProgress()
+            : state.maxProgress
+
+      const queuedProgress = state.queued?.progress ?? 0
+      const currentValue = Math.max(
+        state.maxProgress,
+        queuedProgress,
+        computedNow
+      )
+      state.maxProgress = currentValue
+
+      if (
+        currentValue <= 0 &&
+        state.lastConfirmedProgress === null &&
+        !state.queued
+      ) {
+        return
+      }
+
+      if (state.isInFlight || state.isKeepaliveInFlight) {
+        const mergedForce = Boolean(state.queued?.force || markingExit)
+        const mergedProgress = Math.max(
+          state.queued?.progress ?? 0,
+          currentValue
+        )
+        state.queued = {
+          progress: mergedProgress,
+          force: mergedForce,
+        }
+        return
+      }
+
+      if (
+        state.lastConfirmedProgress !== null &&
+        state.lastConfirmedProgress >= currentValue &&
+        !state.queued
+      ) {
+        return
+      }
+
+      state.queued = null
+      fireKeepaliveFetch(
+        targetSeriesId,
+        targetChapterId,
+        currentValue,
+        state
+      )
+    }
+
+    const handlePageHide = () => {
+      flushLatestProgress(true)
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushLatestProgress(true)
+      } else if (document.visibilityState === 'visible') {
+  isPageExitingRef.current = false
+
+  const key = makeChapterKey(targetSeriesId, targetChapterId)
+  const state = chapterStatesRef.current.get(key)
+
+  if (state) {
+    state.isExiting = false
+  }
+}
+    }
+
+    window.addEventListener('pagehide', handlePageHide)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [
+    seriesId,
+    chapterId,
+    viewMode,
+    loading,
+    clearPendingTimer,
+    getOrCreateChapterState,
+    computeScrollProgress,
+    computePagedProgress,
+    fireKeepaliveFetch,
+  ])
+
+  function handleSelectScrollMode() {
+    if (viewMode === 'scroll') return
+    const key = makeChapterKey(seriesId, chapterId)
+    const state = getOrCreateChapterState(key)
+    const currentPagedValue = computePagedProgress()
+    state.maxProgress = Math.max(state.maxProgress, currentPagedValue)
+    setViewMode('scroll')
+  }
+
+  function handleSelectPagedMode() {
+    if (viewMode === 'paged') return
+    const key = makeChapterKey(seriesId, chapterId)
+    const state = getOrCreateChapterState(key)
+    const currentScrollValue = computeScrollProgress()
+    state.maxProgress = Math.max(state.maxProgress, currentScrollValue)
+    setViewMode('paged')
+  }
 
   function nextPage() {
-    setCurrentPage(current =>
+    setCurrentPage((current: number) =>
       Math.min(current + 1, images.length - 1)
     )
   }
 
   function previousPage() {
-    setCurrentPage(current =>
+    setCurrentPage((current: number) =>
       Math.max(current - 1, 0)
     )
   }
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-black text-gray-400">
+      <div className="flex min-h-screen items-center justify-center bg-[#142638] text-white/55">
         Memuat chapter...
       </div>
     )
   }
 
   return (
-    <main className="min-h-screen bg-black text-white">
+    <main className="min-h-screen bg-[#142638] text-white">
 
       {/* READER HEADER */}
 
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-black/90 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-50 border-b border-sky-100/10 bg-[#142638]/90 px-4 py-3 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
 
           <div className="min-w-0">
@@ -59,7 +834,7 @@ export default function MangaReader({
               {title}
             </p>
 
-            <p className="text-[10px] text-gray-500">
+            <p className="text-[10px] text-white/45">
               {viewMode === 'scroll'
                 ? 'Continuous Scroll'
                 : `Page ${currentPage + 1} / ${images.length}`}
@@ -69,26 +844,24 @@ export default function MangaReader({
           <div className="flex items-center gap-2">
 
             <button
-              onClick={() =>
-                setViewMode('scroll')
-              }
+              type="button"
+              onClick={handleSelectScrollMode}
               className={`rounded-lg px-3 py-2 text-xs ${
                 viewMode === 'scroll'
-                  ? 'bg-[#42A5F5] text-black'
-                  : 'bg-white/10'
+                  ? 'bg-sky-200 text-black'
+                  : 'bg-white/[0.06]'
               }`}
             >
               Scroll
             </button>
 
             <button
-              onClick={() =>
-                setViewMode('paged')
-              }
+              type="button"
+              onClick={handleSelectPagedMode}
               className={`rounded-lg px-3 py-2 text-xs ${
                 viewMode === 'paged'
-                  ? 'bg-[#42A5F5] text-black'
-                  : 'bg-white/10'
+                  ? 'bg-sky-200 text-black'
+                  : 'bg-white/[0.06]'
               }`}
             >
               Page
@@ -101,10 +874,10 @@ export default function MangaReader({
 
       {/* CONTROLS */}
 
-      <div className="sticky top-[53px] z-40 border-b border-white/5 bg-black/80 px-4 py-2 backdrop-blur">
+      <div className="sticky top-[53px] z-40 border-b border-white/5 bg-[#142638]/80 px-4 py-2 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center gap-3">
 
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-white/45">
             Brightness
           </span>
 
@@ -116,10 +889,10 @@ export default function MangaReader({
             onChange={event =>
               setBrightness(Number(event.target.value))
             }
-            className="w-32 accent-[#42A5F5]"
+            className="w-32 accent-sky-200"
           />
 
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-white/45">
             {brightness}%
           </span>
 
@@ -135,12 +908,12 @@ export default function MangaReader({
       >
 
         {images.length === 0 ? (
-          <div className="mx-auto flex min-h-[70vh] max-w-3xl items-center justify-center px-5 text-center text-sm text-gray-500">
+          <div className="mx-auto flex min-h-[70vh] max-w-3xl items-center justify-center px-5 text-center text-sm text-white/45">
             Belum ada halaman chapter.
           </div>
         ) : viewMode === 'scroll' ? (
 
-          <div className="mx-auto max-w-4xl">
+          <div ref={scrollContentRef} className="mx-auto max-w-4xl">
 
             {images.map((image, index) => (
               <img
@@ -156,15 +929,15 @@ export default function MangaReader({
 
         ) : (
 
-          <div className="flex min-h-[80vh] items-center justify-center px-3">
+          <div className="flex min-h-[80vh] w-full items-center justify-center px-0">
 
-            <img
-              src={images[currentPage]}
-              alt={`${title} page ${currentPage + 1}`}
-              className="max-h-[80vh] max-w-full object-contain"
-            />
+  <img
+    src={images[currentPage]}
+    alt={`${title} page ${currentPage + 1}`}
+    className="max-h-[calc(100vh-140px)] w-full max-w-4xl object-contain"
+  />
 
-          </div>
+</div>
 
         )}
 
@@ -173,27 +946,29 @@ export default function MangaReader({
       {/* PAGE NAVIGATION */}
 
       {viewMode === 'paged' && images.length > 0 && (
-        <div className="sticky bottom-0 border-t border-white/10 bg-black/90 p-4 backdrop-blur">
+        <div className="sticky bottom-0 border-t border-sky-100/10 bg-[#142638]/90 p-4 backdrop-blur">
           <div className="mx-auto flex max-w-4xl items-center justify-between">
 
             <button
+              type="button"
               onClick={previousPage}
               disabled={currentPage === 0}
-              className="rounded-xl bg-white/10 px-5 py-3 text-sm disabled:opacity-30"
+              className="rounded-xl bg-white/[0.06] px-5 py-3 text-sm disabled:opacity-30"
             >
               Sebelumnya
             </button>
 
-            <span className="text-xs text-gray-400">
+            <span className="text-xs text-white/55">
               {currentPage + 1} / {images.length}
             </span>
 
             <button
+              type="button"
               onClick={nextPage}
               disabled={
                 currentPage >= images.length - 1
               }
-              className="rounded-xl bg-[#42A5F5] px-5 py-3 text-sm font-semibold text-black disabled:opacity-30"
+              className="rounded-xl bg-sky-200 px-5 py-3 text-sm font-semibold text-black disabled:opacity-30"
             >
               Berikutnya
             </button>
@@ -205,7 +980,7 @@ export default function MangaReader({
       {/* COIN INFO */}
 
       {coinPrice > 0 && (
-        <div className="border-t border-white/10 bg-[#05070a] px-4 py-5 text-center text-xs text-gray-500">
+        <div className="border-t border-sky-100/10 bg-[#102235] px-4 py-5 text-center text-xs text-white/45">
           Chapter premium · {coinPrice} Coin
         </div>
       )}

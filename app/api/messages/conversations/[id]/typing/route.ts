@@ -1,0 +1,157 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+import { publishConversationEvent } from '@/lib/realtime/ably'
+
+export const dynamic = 'force-dynamic'
+
+type Context = {
+  params: {
+    id: string
+  }
+}
+
+const noStore = {
+  'Cache-Control': 'no-store, max-age=0',
+}
+
+function jsonResponse(
+  body: Record<string, unknown>,
+  status = 200
+) {
+  return NextResponse.json(body, {
+    status,
+    headers: noStore,
+  })
+}
+
+export async function POST(req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return jsonResponse(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        401
+      )
+    }
+
+    if (session.user.isBanned) {
+      return jsonResponse(
+        { success: false, message: 'Akun Anda dibatasi dan tidak dapat menggunakan pesan pribadi' },
+        403
+      )
+    }
+
+    const userId = session.user.id
+    const conversationId = params.id
+
+    const participant = await prisma.conversationParticipant.findFirst({
+      where: {
+        conversationId,
+        userId,
+      },
+      select: {
+        id: true,
+      },
+    })
+
+    if (!participant) {
+      return jsonResponse(
+        { success: false, message: 'Akses percakapan ditolak' },
+        403
+      )
+    }
+
+    const otherParticipants =
+      await prisma.conversationParticipant.findMany({
+        where: {
+          conversationId,
+          userId: { not: userId },
+        },
+        select: {
+          userId: true,
+        },
+        take: 2,
+      })
+
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { isGroup: true },
+    })
+
+    if (!conversation || (!conversation.isGroup && otherParticipants.length !== 1)) {
+      return jsonResponse(
+        { success: false, message: 'Percakapan tidak valid' },
+        403
+      )
+    }
+
+    const blocked = conversation.isGroup ? null : await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: otherParticipants[0].userId },
+          { blockerId: otherParticipants[0].userId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (blocked) {
+      return jsonResponse(
+        { success: false, message: 'Akses percakapan ditolak' },
+        403
+      )
+    }
+
+    let body: unknown
+
+    try {
+      body = await req.json()
+    } catch {
+      return jsonResponse(
+        { success: false, message: 'Format JSON tidak valid' },
+        400
+      )
+    }
+
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      typeof (body as Record<string, unknown>).isTyping !== 'boolean'
+    ) {
+      return jsonResponse(
+        { success: false, message: 'Status mengetik tidak valid' },
+        400
+      )
+    }
+
+    const isTyping = (body as Record<string, boolean>).isTyping
+
+    await publishConversationEvent(
+      conversationId,
+      'typing:update',
+      {
+        userId,
+        isTyping,
+        updatedAt: new Date().toISOString(),
+      }
+    )
+
+    return jsonResponse({
+      success: true,
+      data: { conversationId, userId, isTyping },
+    })
+  } catch (error) {
+    console.error('UPDATE_TYPING_STATUS_ERROR:', error)
+
+    return jsonResponse(
+      { success: false, message: 'Gagal memperbarui status mengetik' },
+      500
+    )
+  }
+}
+    

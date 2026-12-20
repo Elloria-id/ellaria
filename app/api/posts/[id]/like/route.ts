@@ -1,0 +1,142 @@
+
+import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/auth'
+import { prisma } from '@/lib/db/prisma'
+
+type Context = {
+  params: { id: string }
+}
+
+async function canAccessPost(postId: string, userId: string) {
+  const post = await prisma.post.findUnique({
+    where: { id: postId },
+    select: {
+      id: true,
+      userId: true,
+      visibility: true,
+    },
+  })
+
+  if (!post) {
+    return { allowed: false, status: 404, post: null }
+  }
+
+  if (post.userId !== userId) {
+    const block = await prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: post.userId },
+          { blockerId: post.userId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    })
+
+    if (block) {
+      return { allowed: false, status: 403, post }
+    }
+  }
+
+  if (post.userId === userId || post.visibility === 'PUBLIC') {
+    return { allowed: true, status: 200, post }
+  }
+
+  if (post.visibility === 'PRIVATE') {
+    return { allowed: false, status: 403, post }
+  }
+
+  const follow = await prisma.follow.findUnique({
+    where: {
+      followerId_followingId: {
+        followerId: userId,
+        followingId: post.userId,
+      },
+    },
+    select: { id: true },
+  })
+
+  return {
+    allowed: !!follow,
+    status: follow ? 200 : 403,
+    post,
+  }
+}
+
+export async function POST(req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        { status: 401 }
+      )
+    }
+
+    const access = await canAccessPost(params.id, session.user.id)
+
+    if (!access.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            access.status === 404
+              ? 'Postingan tidak ditemukan'
+              : 'Postingan tidak tersedia',
+        },
+        { status: access.status }
+      )
+    }
+
+    await prisma.postLike.upsert({
+      where: {
+        postId_userId: {
+          postId: params.id,
+          userId: session.user.id,
+        },
+      },
+      create: {
+        postId: params.id,
+        userId: session.user.id,
+      },
+      update: {},
+    })
+
+    return NextResponse.json({ success: true, liked: true })
+  } catch (error) {
+    console.error('LIKE POST ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal menyukai postingan' },
+      { status: 500 }
+    )
+  }
+}
+
+export async function DELETE(req: Request, { params }: Context) {
+  try {
+    const session = await getServerSession(authOptions)
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: 'Silakan login terlebih dahulu' },
+        { status: 401 }
+      )
+    }
+
+    await prisma.postLike.deleteMany({
+      where: {
+        postId: params.id,
+        userId: session.user.id,
+      },
+    })
+
+    return NextResponse.json({ success: true, liked: false })
+  } catch (error) {
+    console.error('UNLIKE POST ERROR:', error)
+    return NextResponse.json(
+      { success: false, message: 'Gagal membatalkan suka' },
+      { status: 500 }
+    )
+  }
+}

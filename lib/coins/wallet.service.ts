@@ -1,26 +1,26 @@
+
 import { prisma } from '@/lib/db/prisma'
 import type { Prisma, TransactionType } from '@prisma/client'
 
-export async function getWallet(userId: string) {
-  let wallet = await prisma.coinWallet.findUnique({
-    where: { userId },
-  })
-
-  if (!wallet) {
-    wallet = await prisma.coinWallet.create({
-      data: {
-        userId,
-        balance: 0,
-      },
-    })
+function validateAmount(amount: number) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new Error('Jumlah coin tidak valid')
   }
+}
 
-  return wallet
+export async function getWallet(userId: string) {
+  return prisma.coinWallet.upsert({
+    where: { userId },
+    create: {
+      userId,
+      balance: 0,
+    },
+    update: {},
+  })
 }
 
 export async function getCoinBalance(userId: string) {
   const wallet = await getWallet(userId)
-
   return wallet.balance
 }
 
@@ -31,33 +31,26 @@ export async function addCoins(
   description?: string,
   referenceId?: string
 ) {
-  if (!Number.isInteger(amount) || amount <= 0) {
-    throw new Error('Jumlah coin tidak valid')
-  }
+  validateAmount(amount)
 
   return prisma.$transaction(async (tx) => {
-    const wallet = await tx.coinWallet.upsert({
+    await tx.coinWallet.upsert({
       where: { userId },
-      create: {
-        userId,
-        balance: 0,
-      },
+      create: { userId, balance: 0 },
       update: {},
     })
-
-    const newBalance = wallet.balance + amount
 
     const updatedWallet = await tx.coinWallet.update({
       where: { userId },
       data: {
-        balance: newBalance,
+        balance: { increment: amount },
       },
     })
 
     await tx.user.update({
       where: { id: userId },
       data: {
-        coins: newBalance,
+        coins: { increment: amount },
       },
     })
 
@@ -66,7 +59,7 @@ export async function addCoins(
         userId,
         type,
         amount,
-        balance: newBalance,
+        balance: updatedWallet.balance,
         description,
         referenceId,
       },
@@ -83,36 +76,36 @@ export async function removeCoins(
   description?: string,
   referenceId?: string
 ) {
-  if (!Number.isInteger(amount) || amount <= 0) {
-    throw new Error('Jumlah coin tidak valid')
-  }
+  validateAmount(amount)
 
   return prisma.$transaction(async (tx) => {
+    const updated = await tx.coinWallet.updateMany({
+      where: {
+        userId,
+        balance: { gte: amount },
+      },
+      data: {
+        balance: { decrement: amount },
+      },
+    })
+
+    if (updated.count !== 1) {
+      throw new Error('Coin tidak cukup atau wallet tidak ditemukan')
+    }
+
     const wallet = await tx.coinWallet.findUnique({
       where: { userId },
+      select: { balance: true },
     })
 
     if (!wallet) {
       throw new Error('Wallet tidak ditemukan')
     }
 
-    if (wallet.balance < amount) {
-      throw new Error('Coin tidak cukup')
-    }
-
-    const newBalance = wallet.balance - amount
-
-    const updatedWallet = await tx.coinWallet.update({
-      where: { userId },
-      data: {
-        balance: newBalance,
-      },
-    })
-
     await tx.user.update({
       where: { id: userId },
       data: {
-        coins: newBalance,
+        coins: { decrement: amount },
       },
     })
 
@@ -121,13 +114,13 @@ export async function removeCoins(
         userId,
         type,
         amount: -amount,
-        balance: newBalance,
+        balance: wallet.balance,
         description,
         referenceId,
       },
     })
 
-    return updatedWallet
+    return wallet
   })
 }
 
@@ -137,7 +130,13 @@ export async function transferCoins(
   description?: string,
   referenceId?: string
 ) {
-  return removeCoins(userId, amount, 'PURCHASE', description, referenceId)
+  return removeCoins(
+    userId,
+    amount,
+    'PURCHASE',
+    description,
+    referenceId
+  )
 }
 
 export async function refundCoins(
@@ -146,14 +145,15 @@ export async function refundCoins(
   description?: string,
   referenceId?: string
 ) {
-  return addCoins(userId, amount, 'REFUND', description, referenceId)
+  return addCoins(
+    userId,
+    amount,
+    'REFUND',
+    description,
+    referenceId
+  )
 }
 
-/**
- * Add coins inside an existing Prisma transaction client.
- * This is used by PaymentService when running inside prisma.$transaction to
- * atomically update wallet and create transaction entries.
- */
 export async function addCoinsInTransaction(
   tx: Prisma.TransactionClient,
   userId: string,
@@ -162,26 +162,26 @@ export async function addCoinsInTransaction(
   referenceId?: string,
   description?: string
 ) {
-  if (!Number.isInteger(amount) || amount <= 0) {
-    throw new Error('Jumlah coin tidak valid')
-  }
+  validateAmount(amount)
 
-  const wallet = await tx.coinWallet.upsert({
+  await tx.coinWallet.upsert({
     where: { userId },
     create: { userId, balance: 0 },
     update: {},
   })
 
-  const newBalance = wallet.balance + amount
-
-  await tx.coinWallet.update({
+  const updatedWallet = await tx.coinWallet.update({
     where: { userId },
-    data: { balance: newBalance },
+    data: {
+      balance: { increment: amount },
+    },
   })
 
   await tx.user.update({
     where: { id: userId },
-    data: { coins: newBalance },
+    data: {
+      coins: { increment: amount },
+    },
   })
 
   await tx.coinTransaction.create({
@@ -189,16 +189,15 @@ export async function addCoinsInTransaction(
       userId,
       type,
       amount,
-      balance: newBalance,
+      balance: updatedWallet.balance,
       description,
       referenceId,
     },
   })
 
-  return newBalance
+  return updatedWallet.balance
 }
 
-// Keep default export WalletService wrapper to satisfy imports expecting default
 const WalletService = {
   getWallet,
   getCoinBalance,
@@ -209,7 +208,7 @@ const WalletService = {
   addCoinsInTransaction,
 }
 
-// Also export named WalletService to satisfy consumers importing { WalletService }
 export { WalletService }
 
 export default WalletService
+    

@@ -1,3 +1,4 @@
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,10 +9,6 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-// ============================================================
-// USER & AUTH
-// ============================================================
-
 enum Role {
   USER
   TRANSLATOR
@@ -21,9 +18,16 @@ enum Role {
   FOUNDER
 }
 
+enum CreatorEarningStatus {
+  PENDING
+  AVAILABLE
+  REVERSED
+}
+    
 model User {
   id             String   @id @default(cuid())
   username       String   @unique
+  displayName    String?
   email          String   @unique
   passwordHash   String
   avatar         String?
@@ -34,6 +38,7 @@ model User {
   level          Int      @default(1)
   isBanned       Boolean  @default(false)
   show18Plus     Boolean  @default(false)
+  storyArchiveEnabled Boolean @default(true)
   lastActiveAt   DateTime?
   timezone       String   @default("Asia/Jakarta")
   followersCount Int      @default(0)
@@ -41,42 +46,83 @@ model User {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  accounts          Account[]
-  sessions          Session[]
-  bookmarks         Bookmark[]
-  history           ReadingHistory[]
-  progress          ReadingProgress[]
-  comments          Comment[]
-  commentLikes      CommentLike[]
-  commentReplies    CommentReply[]
-  commentReports    CommentReport[]
-  reports           Report[]
-  notifications     Notification[]
-  wallet            CoinWallet?
-  transactions      CoinTransaction[]
-  vip               UserVIP?
-  badges            UserBadge[]
-  titles            UserTitle[]
-  frames            UserAvatarFrame[]
-  inventory         UserInventory[]
-  missions          UserMission[]
-  rewards           UserDailyReward[]
-  entitlements      ChapterEntitlement[]
-  payments          Payment[]
-  requests          Request[]
-  communityMembers  CommunityMember[]
-  chatMessages      ChatMessage[]
-  auditLogs         AuditLog[]
-  follows           Follow[] @relation("UserFollows")
-  followers         Follow[] @relation("UserFollowers")
-  creatorProfile    CreatorProfile?
-  translatorProfile TranslatorProfile?
-  seriesOwned       Series[] @relation("OwnerSeries")
-  leaderboardEntries LeaderboardEntry[]
-  voucherRedemptions VoucherRedemption[]
-  chapterWaits ChapterWait[]
-loginAttempts LoginAttempt[] @relation("LoginAttemptUser")
+  blocksMade     UserBlock[] @relation("UserBlocksMade")
+  blocksReceived UserBlock[] @relation("UserBlocksReceived")
+
+  stories       Story[]
+  storySaves    StorySave[]
+  storyViews    StoryView[]
+
+  accounts               Account[]
+  userRoles              UserRole[]
+  sessions               Session[]
+  bookmarks              Bookmark[]
+  history                ReadingHistory[]
+  progress               ReadingProgress[]
+  comments               Comment[]
+  commentLikes           CommentLike[]
+  commentReplies         CommentReply[]
+  commentReports         CommentReport[]
+  reports                Report[]
+  notifications          Notification[]
+  wallet                 CoinWallet?
+  transactions           CoinTransaction[]
+  vip                    UserVIP?
+  badges                 UserBadge[]
+  titles                 UserTitle[]
+  frames                 UserAvatarFrame[]
+  inventory              UserInventory[]
+  missions               UserMission[]
+  rewards                UserDailyReward[]
+  entitlements           ChapterEntitlement[]
+  payments               Payment[]
+  requests               Request[]
+  communityMembers       CommunityMember[]
+  chatMessages           ChatMessage[]
+  auditLogs              AuditLog[]
+  follows                Follow[] @relation("UserFollows")
+  posts                  Post[]
+  postLikes              PostLike[]
+  postBookmarks          PostBookmark[]
+  postComments           PostComment[]
+  postCommentLikes       PostCommentLike[]
+  postCommentMentions    PostCommentMention[] @relation("PostCommentMentionedUser")
+  postCommentReactions   PostCommentReaction[]
+  followers              Follow[] @relation("UserFollowers")
+  creatorProfile         CreatorProfile?
+  creatorEarnings CreatorEarning[]
+  translatorProfile      TranslatorProfile?
+  seriesOwned            Series[] @relation("OwnerSeries")
+  leaderboardEntries     LeaderboardEntry[]
+  voucherRedemptions     VoucherRedemption[]
+  chapterWaits           ChapterWait[]
+  loginAttempts          LoginAttempt[] @relation("LoginAttemptUser")
+  createdSharingGiveaways SharingGiveaway[] @relation("SharingGiveawayCreator")
+  sharingClaims          SharingClaim[] @relation("SharingClaimant")
+  sharingDeliveriesSent  SharingDelivery[] @relation("SharingDeliverySender")
+  sharingDeliveriesRecv  SharingDelivery[] @relation("SharingDeliveryRecipient")
+  transfersSent          InventoryTransfer[] @relation("InventoryTransferSender")
+  transfersReceived      InventoryTransfer[] @relation("InventoryTransferRecipient")
+
+  translationAssignments TranslationAssignment[]
+  conversationParticipants ConversationParticipant[]
+  directMessagesSent       DirectMessage[] @relation("DirectMessageSender")
+  directMessageReactions   DirectMessageReaction[]
+  conversationStreakDays   ConversationStreakDay[]
 }
+
+model UserRole {
+  id        String   @id @default(cuid())
+  userId    String
+  role      Role
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@index([role])
+}
+
 model Account {
   id                String  @id @default(cuid())
   userId            String
@@ -105,10 +151,6 @@ model Session {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-// ============================================================
-// FOLLOW
-// ============================================================
-
 model Follow {
   id          String   @id @default(cuid())
   followerId  String
@@ -121,10 +163,6 @@ model Follow {
   @@unique([followerId, followingId])
   @@index([followingId])
 }
-
-// ============================================================
-// CONTENT
-// ============================================================
 
 enum SeriesType {
   MANGA
@@ -175,6 +213,7 @@ model Series {
   genres     SeriesGenre[]
   chapters   Chapter[]
   bookmarks  Bookmark[]
+  creatorEarnings CreatorEarning[]
   history    ReadingHistory[]
   progress   ReadingProgress[]
   comments   Comment[]
@@ -210,15 +249,12 @@ model SeriesGenre {
   @@id([seriesId, genreId])
 }
 
-// ============================================================
-// CHAPTER
-// ============================================================
-
 model Chapter {
   id            String   @id @default(cuid())
   seriesId      String
   chapterNumber Float
   title         String?
+  content       String?  @db.Text
   contentType   String   @default("IMAGE")
   wordCount     Int      @default(0)
   coinPrice     Int      @default(1)
@@ -227,10 +263,12 @@ model Chapter {
   waitEnabled   Boolean  @default(false)
   waitSeconds   Int      @default(6)
   isPublished   Boolean  @default(true)
+  creatorEarnings CreatorEarning[]
   views         Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  translations TranslationAssignment[]
   series       Series               @relation(fields: [seriesId], references: [id], onDelete: Cascade)
   images       ChapterImage[]
   progress     ReadingProgress[]
@@ -255,6 +293,7 @@ model ChapterImage {
   chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, pageNumber])
+  @@unique([storageKey])
 }
 
 model ChapterWait {
@@ -268,10 +307,6 @@ model ChapterWait {
 
   @@unique([userId, chapterId])
 }
-
-// ============================================================
-// READING
-// ============================================================
 
 model Bookmark {
   id        String   @id @default(cuid())
@@ -317,10 +352,6 @@ model ReadingProgress {
   @@unique([userId, seriesId, chapterId])
 }
 
-// ============================================================
-// COIN & WALLET
-// ============================================================
-
 model CoinWallet {
   id      String @id @default(cuid())
   userId  String @unique
@@ -350,6 +381,8 @@ model CoinTransaction {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+creatorEarning CreatorEarning?
+    
   @@index([userId, createdAt])
 }
 
@@ -376,10 +409,6 @@ model ChapterEntitlement {
 
   @@unique([userId, chapterId])
 }
-
-// ============================================================
-// PAYMENT
-// ============================================================
 
 enum PaymentStatus {
   PENDING
@@ -412,10 +441,6 @@ model Payment {
   @@index([providerRef])
 }
 
-// ============================================================
-// VIP
-// ============================================================
-
 model VIPPlan {
   id          String   @id @default(cuid())
   name        String
@@ -439,10 +464,6 @@ model UserVIP {
   user User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan VIPPlan @relation(fields: [planId], references: [id])
 }
-
-// ============================================================
-// GAMIFICATION
-// ============================================================
 
 model Badge {
   id          String   @id @default(cuid())
@@ -515,15 +536,17 @@ model UserAvatarFrame {
 }
 
 model InventoryItem {
-  id          String   @id @default(cuid())
-  name        String
-  description String?
-  type        String
-  itemId      String?
-  value       String?
-  createdAt   DateTime @default(now())
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  type          String
+  itemId        String?
+  value         String?
+  isTransferable Boolean @default(false)
+  createdAt     DateTime @default(now())
 
-  userItems UserInventory[]
+  userItems        UserInventory[]
+  sharingGiveaways SharingGiveaway[]
 }
 
 model UserInventory {
@@ -536,12 +559,12 @@ model UserInventory {
   user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   item InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, itemId])
-}
+  deliveriesForCopy  SharingDelivery[]   @relation("DeliveryInventoryCopy")
+  transfersForCopy   InventoryTransfer[] @relation("TransferInventoryCopy")
 
-// ============================================================
-// MISSIONS & DAILY REWARDS
-// ============================================================
+  @@index([userId, itemId])
+  @@index([userId, acquiredAt])
+}
 
 model Mission {
   id           String   @id @default(cuid())
@@ -588,17 +611,15 @@ model UserDailyReward {
   id        String   @id @default(cuid())
   userId    String
   rewardId  String
+  claimDate DateTime @db.Date
   claimedAt DateTime @default(now())
 
   user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   reward DailyReward @relation(fields: [rewardId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, rewardId])
+  @@unique([userId, claimDate])
+  @@index([userId, claimedAt])
 }
-
-// ============================================================
-// LEADERBOARD
-// ============================================================
 
 model Leaderboard {
   id          String   @id @default(cuid())
@@ -628,10 +649,6 @@ model LeaderboardEntry {
   @@unique([leaderboardId, userId])
   @@index([leaderboardId, rank])
 }
-
-// ============================================================
-// COMMUNITY & CHAT
-// ============================================================
 
 model Community {
   id          String   @id @default(cuid())
@@ -676,9 +693,6 @@ model ChatMessage {
   @@index([communityId, createdAt])
 }
 
-// ============================================================
-// REQUEST
-// ============================================================
 model Request {
   id        String     @id @default(cuid())
   userId    String
@@ -699,10 +713,6 @@ model Request {
   @@index([status])
 }
 
-// ============================================================
-// NOTIFICATIONS
-// ============================================================
-
 model Notification {
   id        String   @id @default(cuid())
   userId    String
@@ -717,10 +727,6 @@ model Notification {
 
   @@index([userId, isRead, createdAt])
 }
-
-// ============================================================
-// BANNERS & ANNOUNCEMENTS
-// ============================================================
 
 model Banner {
   id        String   @id @default(cuid())
@@ -744,10 +750,6 @@ model Announcement {
 
   @@index([isActive])
 }
-
-// ============================================================
-// COMMENTS
-// ============================================================
 
 model Comment {
   id        String   @id @default(cuid())
@@ -811,10 +813,6 @@ model CommentReport {
   @@index([status])
 }
 
-// ============================================================
-// REPORT
-// ============================================================
-
 model Report {
   id         String   @id @default(cuid())
   userId     String
@@ -832,25 +830,51 @@ model Report {
   @@index([status])
 }
 
-// ============================================================
-// CREATOR / TRANSLATOR
-// ============================================================
 
 model CreatorProfile {
-  id          String   @id @default(cuid())
-  userId      String   @unique
-  displayName String?
-  bio         String?
-  website     String?
-  socialLinks Json?
-  stats       Json?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  displayName      String?
+  bio              String?
+  website          String?
+  socialLinks      Json?
+  stats            Json?
+  revenueSchemeKey String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  series Series[] @relation("CreatorSeries")
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  series   Series[]         @relation("CreatorSeries")
+  earnings CreatorEarning[]
 }
 
+model CreatorEarning {
+  id                  String               @id @default(cuid())
+  creatorProfileId    String
+  buyerId             String
+  chapterId           String
+  seriesId            String
+  sourceTransactionId String               @unique
+  grossCoins          Int
+  creatorCoins        Int
+  platformCoins       Int
+  creatorSharePercent Decimal              @db.Decimal(5, 2)
+  status              CreatorEarningStatus @default(AVAILABLE)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  creatorProfile   CreatorProfile  @relation(fields: [creatorProfileId], references: [id], onDelete: Restrict)
+  buyer            User            @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  chapter          Chapter         @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  series           Series          @relation(fields: [seriesId], references: [id], onDelete: Restrict)
+  sourceTransaction CoinTransaction @relation(fields: [sourceTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([creatorProfileId, createdAt])
+  @@index([buyerId, createdAt])
+  @@index([seriesId, createdAt])
+  @@index([status, createdAt])
+}
+    
 model TranslatorProfile {
   id          String   @id @default(cuid())
   userId      String   @unique
@@ -863,10 +887,6 @@ model TranslatorProfile {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
-
-// ============================================================
-// SITE SETTINGS & AUDIT
-// ============================================================
 
 model SiteSetting {
   id        String   @id @default(cuid())
@@ -890,10 +910,6 @@ model AuditLog {
 
   @@index([userId, createdAt])
 }
-
-// ============================================================
-// VOUCHER
-// ============================================================
 
 model Voucher {
   id          String   @id @default(cuid())
@@ -921,14 +937,10 @@ model VoucherRedemption {
   @@unique([voucherId, userId])
 }
 
-// ============================================================
-// NEW: LOGIN ATTEMPT (bruteforce protection)
-// ============================================================
-
 model LoginAttempt {
   id          String   @id @default(cuid())
   ipAddress   String
-  identifier  String?  // email or username
+  identifier  String?
   userId      String?
   attempts    Int      @default(0)
   lastAttempt DateTime @default(now())
@@ -940,10 +952,6 @@ model LoginAttempt {
   @@index([ipAddress])
 }
 
-// ============================================================
-// NEW: BACKUP RECORD
-// ============================================================
-
 model BackupRecord {
   id        String   @id @default(cuid())
   key       String   @unique
@@ -952,9 +960,484 @@ model BackupRecord {
   createdAt DateTime @default(now())
 }
 
-// ============================================================
-// (rest of file remains unchanged)
+model ModeratorApplication {
+  id           String    @id @default(cuid())
+  userId       String
+  motivation   String
+  experience   String?
+  availability String
+  status       String    @default("PENDING")
+  reviewerId   String?
+  reviewedAt   DateTime?
+  reviewNote   String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-// ============================================================
-// PRIVATE CHAT 1-ON-1
-// ============================================================
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+enum PostVisibility {
+  PUBLIC
+  FOLLOWERS
+  PRIVATE
+}
+
+enum PostType {
+  TEXT
+  IMAGE
+  MIXED
+  SHOP_SHARE
+}
+
+enum StoryVisibility {
+  PUBLIC
+  FOLLOWERS
+  PRIVATE
+}
+
+enum StoryMediaType {
+  IMAGE
+  VIDEO
+}
+
+model Post {
+  id         String         @id @default(cuid())
+  userId     String
+  type       PostType       @default(TEXT)
+  content    String?        @db.Text
+  mediaUrls  String[]       @default([])
+  visibility PostVisibility @default(PUBLIC)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes           PostLike[]
+  bookmarks       PostBookmark[]
+  comments        PostComment[]
+  sharingGiveaway SharingGiveaway?
+
+  @@index([userId, createdAt])
+  @@index([visibility, createdAt])
+}
+
+model Story {
+  id          String          @id @default(cuid())
+  userId      String
+  mediaUrl    String
+  mediaType   StoryMediaType  @default(IMAGE)
+  caption     String?         @db.Text
+  visibility  StoryVisibility @default(PUBLIC)
+  allowSave   Boolean         @default(false)
+  isArchived  Boolean         @default(false)
+  expiresAt   DateTime
+  createdAt   DateTime        @default(now())
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  saves StorySave[]
+  views StoryView[]
+
+  @@index([userId, createdAt])
+  @@index([visibility, expiresAt])
+}
+
+model StorySave {
+  id        String   @id @default(cuid())
+  storyId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
+  @@index([userId, createdAt])
+}
+
+model StoryView {
+  id        String   @id @default(cuid())
+  storyId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
+  @@index([userId, createdAt])
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId, createdAt])
+}
+
+model PostBookmark {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId, createdAt])
+}
+
+enum PostCommentMediaType {
+  IMAGE
+  GIF
+  STICKER
+  VIDEO
+}
+
+enum PostCommentReactionType {
+  LIKE
+  LOVE
+  LAUGH
+  WOW
+  SAD
+  SUPPORT
+}
+
+model PostComment {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  parentId  String?
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  post      Post                    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent    PostComment?            @relation("PostCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   PostComment[]           @relation("PostCommentReplies")
+  likes     PostCommentLike[]
+  media     PostCommentMedia[]
+  mentions  PostCommentMention[]
+  reactions PostCommentReaction[]
+
+  @@index([postId, createdAt])
+  @@index([parentId, createdAt])
+}
+
+model PostCommentLike {
+  id        String   @id @default(cuid())
+  commentId String
+  userId    String
+  createdAt DateTime @default(now())
+
+  comment PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
+  @@index([userId, createdAt])
+}
+
+model PostCommentMedia {
+  id        String               @id
+  commentId String
+  type      PostCommentMediaType
+  url       String
+  altText   String?
+  width     Int?
+  height    Int?
+  duration  Int?
+  createdAt DateTime             @default(now())
+
+  comment PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([commentId, createdAt])
+}
+
+model PostCommentMention {
+  id              String   @id
+  commentId       String
+  mentionedUserId String
+  createdAt       DateTime @default(now())
+
+  comment      PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  mentionedUser User      @relation("PostCommentMentionedUser", fields: [mentionedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, mentionedUserId])
+  @@index([mentionedUserId, createdAt])
+}
+
+model PostCommentReaction {
+  id        String                  @id
+  commentId String
+  userId    String
+  reaction  PostCommentReactionType
+  createdAt DateTime                @default(now())
+
+  comment PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
+  @@index([userId, createdAt])
+}
+
+model UserBlock {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("UserBlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("UserBlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId, createdAt])
+}
+
+model SharingGiveaway {
+  id              String                @id @default(cuid())
+  postId          String?               @unique
+  creatorId       String
+  inventoryItemId String
+  claimLimit      Int
+  status          SharingGiveawayStatus @default(OPEN)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  post          Post?             @relation(fields: [postId], references: [id], onDelete: SetNull)
+  creator       User              @relation("SharingGiveawayCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem     @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  claims        SharingClaim[]
+  deliveries    SharingDelivery[]
+  transfers     InventoryTransfer[]
+
+  @@index([creatorId, status])
+  @@index([inventoryItemId])
+  @@index([status, createdAt])
+}
+
+enum SharingGiveawayStatus {
+  OPEN
+  CLOSED
+  CANCELLED
+  COMPLETED
+}
+
+enum SharingClaimStatus {
+  CLAIMED
+  SELECTED
+  NOT_SELECTED
+  CANCELLED
+}
+
+enum SharingDeliveryStatus {
+  WAITING_FOR_ITEM
+  READY_TO_SEND
+  SENT
+  COMPLETED
+  CANCELLED
+}
+
+model SharingClaim {
+  id         String             @id @default(cuid())
+  giveawayId String
+  userId     String
+  status     SharingClaimStatus @default(CLAIMED)
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  giveaway SharingGiveaway  @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
+  user     User             @relation("SharingClaimant", fields: [userId], references: [id], onDelete: Cascade)
+  delivery SharingDelivery?
+
+  @@unique([giveawayId, userId])
+  @@index([giveawayId, status])
+  @@index([userId, createdAt])
+}
+
+model SharingDelivery {
+  id                  String                @id @default(cuid())
+  giveawayId          String
+  claimId             String                @unique
+  senderId            String
+  recipientId         String
+  userInventoryId     String?
+  inventoryTransferId String?               @unique
+  status              SharingDeliveryStatus @default(WAITING_FOR_ITEM)
+  sentAt              DateTime?
+  completedAt         DateTime?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  giveaway          SharingGiveaway    @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
+  claim             SharingClaim       @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  sender            User               @relation("SharingDeliverySender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient         User               @relation("SharingDeliveryRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  userInventory     UserInventory?     @relation("DeliveryInventoryCopy", fields: [userInventoryId], references: [id], onDelete: SetNull)
+  inventoryTransfer InventoryTransfer? @relation(fields: [inventoryTransferId], references: [id], onDelete: SetNull)
+
+  @@index([giveawayId, status])
+  @@index([senderId, status])
+  @@index([recipientId, status])
+}
+
+model InventoryTransfer {
+  id              String   @id @default(cuid())
+  senderId        String
+  recipientId     String
+  userInventoryId String
+  giveawayId      String?
+  transferredAt   DateTime @default(now())
+
+  sender        User             @relation("InventoryTransferSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient     User             @relation("InventoryTransferRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  userInventory UserInventory    @relation("TransferInventoryCopy", fields: [userInventoryId], references: [id], onDelete: Restrict)
+  giveaway      SharingGiveaway? @relation(fields: [giveawayId], references: [id], onDelete: SetNull)
+  delivery      SharingDelivery?
+
+  @@index([senderId, transferredAt])
+  @@index([recipientId, transferredAt])
+  @@index([userInventoryId])
+  @@index([giveawayId])
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  lastMessageAt DateTime?
+  requestStatus String   @default("ACCEPTED")
+  requesterId   String?
+  isGroup       Boolean  @default(false)
+  groupName     String?
+  createdById   String?
+
+  participants ConversationParticipant[]
+  messages     DirectMessage[]
+  streak       ConversationStreak?
+  streakDays   ConversationStreakDay[]
+}
+
+model ConversationParticipant {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String
+  role           String   @default("MEMBER")
+  lastReadAt     DateTime?
+  joinedAt       DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, joinedAt])
+}
+
+model DirectMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String   @db.Text
+  replyToId      String?
+  messageType    String   @default("TEXT")
+  isEdited       Boolean  @default(false)
+  isDeleted      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("DirectMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo      DirectMessage? @relation("DirectMessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      DirectMessage[] @relation("DirectMessageReplies")
+  media        DirectMessageMedia[]
+  reactions    DirectMessageReaction[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId, createdAt])
+}
+
+model DirectMessageMedia {
+  id           String   @id @default(cuid())
+  messageId    String
+  type         String
+  url          String
+  thumbnailUrl String?
+  width        Int?
+  height       Int?
+  duration     Int?
+  createdAt    DateTime @default(now())
+
+  message DirectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, createdAt])
+}
+
+model DirectMessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  reaction  String
+  createdAt DateTime @default(now())
+
+  message DirectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, reaction])
+  @@index([messageId, createdAt])
+}
+
+model ConversationStreak {
+  id                String   @id @default(cuid())
+  conversationId    String   @unique
+  currentStreak     Int      @default(0)
+  longestStreak     Int      @default(0)
+  lastQualifiedDate DateTime? @db.Date
+  isActive          Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+model ConversationStreakDay {
+  id                    String   @id @default(cuid())
+  conversationId        String
+  userId                String
+  localDate             DateTime @db.Date
+  qualifiedMessageCount Int      @default(0)
+  createdAt             DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId, localDate])
+  @@index([conversationId, localDate])
+}
+    
+model TranslationAssignment {
+  id                String   @id @default(cuid())
+  chapterId         String
+  translatorId      String
+  assignedById      String
+  sourceLanguage    String   @default("Indonesian")
+  targetLanguage    String
+  sourceSnapshot    String   @db.Text
+  translatedContent String   @default("") @db.Text
+  status            String   @default("ASSIGNED")
+  reviewNote        String?  @db.Text
+  assignedAt        DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  submittedAt       DateTime?
+
+  chapter    Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  translator User    @relation(fields: [translatorId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, translatorId])
+  @@index([translatorId, status])
+  @@index([chapterId])
+}
