@@ -65,6 +65,7 @@ export async function POST(req: Request) {
       data: {
         isGroup: true,
         groupName: name,
+        createdById: userId,
         requestStatus: 'ACCEPTED',
         participants: {
           create: [
