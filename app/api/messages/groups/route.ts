@@ -19,18 +19,23 @@ export async function POST(req: Request) {
     if (!userId) return json({ success: false, message: 'Silakan login terlebih dahulu.' }, 401)
     if (session?.user?.isBanned) return json({ success: false, message: 'Akun Anda dibatasi.' }, 403)
 
-    const body = await req.json().catch(() => null)
-    const name = typeof body?.name === 'string' ? body.name.trim() : ''
-    const rawUsernames = Array.isArray(body?.usernames) ? body.usernames : []
+    const body: unknown = await req.json().catch(() => null)
+    const payload = body && typeof body === 'object' && !Array.isArray(body)
+      ? body as Record<string, unknown>
+      : {}
+    const name = typeof payload.name === 'string' ? payload.name.trim() : ''
+    const rawUsernames: unknown[] = Array.isArray(payload.usernames) ? payload.usernames : []
 
     if (!name || name.length > 60) {
       return json({ success: false, message: 'Nama grup wajib diisi (maksimal 60 karakter).' }, 400)
     }
 
-    const usernames = [...new Set(rawUsernames
-      .filter((value: unknown): value is string => typeof value === 'string')
-      .map((value: string) => value.trim().replace(/^@/, '').toLowerCase())
-      .filter(Boolean))]
+    const usernames: string[] = Array.from(new Set(
+      rawUsernames
+        .filter((value): value is string => typeof value === 'string')
+        .map((value) => value.trim().replace(/^@/, '').toLowerCase())
+        .filter((value) => value.length > 0)
+    ))
 
     if (usernames.length < 2 || usernames.length > 19) {
       return json({ success: false, message: 'Masukkan 2 sampai 19 username anggota.' }, 400)
@@ -38,7 +43,9 @@ export async function POST(req: Request) {
 
     const users = await prisma.user.findMany({
       where: {
-        OR: usernames.map((username) => ({ username: { equals: username, mode: 'insensitive' as const } })),
+        OR: usernames.map((username: string) => ({
+          username: { equals: username, mode: 'insensitive' as const },
+        })),
         isBanned: false,
       },
       select: { id: true, username: true, displayName: true, avatar: true },
