@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Loader2, Users' from 'lucide-react'
+import { Loader2, Users } from 'lucide-react'
 import GroupDialogShell from './GroupDialogShell'
 import { createGroup } from './group-api'
 
