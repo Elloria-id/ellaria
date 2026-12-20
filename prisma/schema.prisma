@@ -1316,6 +1316,7 @@ model Conversation {
   requesterId   String?
   isGroup       Boolean  @default(false)
   groupName     String?
+  createdById   String?
 
   participants ConversationParticipant[]
   messages     DirectMessage[]
