@@ -1,6 +1,7 @@
 'use client'
 import { useState } from 'react'
-import { Loader2, Users } from 'lucide-react'
+import type { FormEvent } from 'react'
+import { Loader2, Users' from 'lucide-react'
 import GroupDialogShell from './GroupDialogShell'
 import { createGroup } from './group-api'
 
@@ -10,7 +11,7 @@ export default function GroupCreateModal({ open, onClose, onCreated }: { open: b
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   if(!open) return null
-  const submit=async(event:React.FormEvent)=>{event.preventDefault();setBusy(true);setError('');try{const values=usernames.split(',').map(v=>v.trim()).filter(Boolean);const result=await createGroup(name.trim(),values);onCreated(result.id)}catch(cause){setError(cause instanceof Error?cause.message:'Grup gagal dibuat.')}finally{setBusy(false)}}
+  const submit=async(event:FormEvent)=>{event.preventDefault();setBusy(true);setError('');try{const values=usernames.split(',').map(v=>v.trim()).filter(Boolean);const result=await createGroup(name.trim(),values);onCreated(result.id)}catch(cause){setError(cause instanceof Error?cause.message:'Grup gagal dibuat.')}finally{setBusy(false)}}
   return <GroupDialogShell title="Buat grup baru" subtitle="Ajak teman memulai percakapan bersama" onClose={onClose}>
     <form onSubmit={submit} className="space-y-4">
       <div className="flex items-center gap-3 rounded-2xl border border-sky-100/10 bg-sky-100/[0.05] p-4"><span className="flex h-11 w-11 items-center justify-center rounded-full bg-sky-100/10 text-sky-100"><Users size={20}/></span><p className="text-xs leading-5 text-white/55">Grup dapat berisi maksimal 20 anggota, termasuk kamu.</p></div>
