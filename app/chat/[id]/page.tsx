@@ -878,6 +878,72 @@ export default function DirectMessagePage() {
     }
   }
 
+  async function manageGroup() {
+    if (!conversation?.isGroup) {
+      if (user?.username) router.push(`/profile/${encodeURIComponent(user.username)}`)
+      return
+    }
+
+    const action = window.prompt(
+      'Kelola grup:\n1. Ubah nama\n2. Tambah anggota\n3. Keluarkan anggota\n4. Keluar dari grup\n\nMasukkan angka tindakan'
+    )
+    if (!action) return
+
+    try {
+      let response: Response
+      if (action === '1') {
+        const name = window.prompt('Nama grup baru:', conversation.groupName || '')
+        if (!name?.trim()) return
+        response = await fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/group`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name.trim() }),
+        })
+      } else if (action === '2') {
+        const usernames = window.prompt('Masukkan username anggota, pisahkan dengan koma:')
+        if (!usernames?.trim()) return
+        response = await fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/group`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usernames: usernames.split(',').map((value) => value.trim()) }),
+        })
+      } else if (action === '3') {
+        const username = window.prompt('Username anggota yang akan dikeluarkan:')
+        if (!username?.trim()) return
+        response = await fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/group`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: username.trim() }),
+        })
+      } else if (action === '4') {
+        if (!window.confirm('Yakin ingin keluar dari grup?')) return
+        response = await fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/group`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ leave: true }),
+        })
+        if (response.ok) {
+          router.push('/chat')
+          return
+        }
+      } else {
+        return
+      }
+
+      const result = await response.json()
+      if (!response.ok || !result.success) throw new Error(result.message || 'Pengaturan grup gagal diperbarui.')
+      if (result.data?.groupName) {
+        setConversation((current) => current ? { ...current, groupName: result.data.groupName } : current)
+      }
+      if (result.data?.members) {
+        setConversation((current) => current ? { ...current, members: result.data.members, memberCount: result.data.members.length } : current)
+      }
+      window.alert(result.message || 'Pengaturan grup berhasil diperbarui.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Pengaturan grup gagal diperbarui.')
+    }
+  }
+
   const user = conversation?.otherUser
   const conversationTitle = conversation?.isGroup ? (conversation.groupName || 'Grup Ellaria') : nameOf(user)
   const isIncomingPending = conversation?.requestStatus === 'PENDING' && conversation.requesterId !== ownId
@@ -999,10 +1065,7 @@ export default function DirectMessagePage() {
         <button
           type="button"
           aria-label="Info percakapan"
-          onClick={() => {
-            if (conversation.isGroup) return
-            if (user?.username) router.push(`/profile/${encodeURIComponent(user.username)}`)
-          }}
+          onClick={() => void manageGroup()}
           className="rounded-lg p-2 text-white/45 hover:bg-white/[0.06]"
         >
           <MoreVertical size={18} />
