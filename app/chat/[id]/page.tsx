@@ -885,59 +885,44 @@ export default function DirectMessagePage() {
     }
 
     const action = window.prompt(
-      'Kelola grup:\n1. Ubah nama\n2. Tambah anggota\n3. Keluarkan anggota\n4. Keluar dari grup\n\nMasukkan angka tindakan'
+      'Kelola grup:\n1. Ubah nama\n2. Tambah anggota\n3. Keluarkan anggota\n4. Keluar dari grup\n5. Jadikan admin\n6. Cabut admin\n7. Pindahkan kepemilikan grup\n\nMasukkan angka tindakan'
     )
     if (!action) return
 
     try {
       let response: Response
+      const endpoint = `/api/messages/conversations/${encodeURIComponent(conversationId)}/group`
       if (action === '1') {
         const name = window.prompt('Nama grup baru:', conversation.groupName || '')
         if (!name?.trim()) return
-        response = await fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/group`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: name.trim() }),
-        })
+        response = await fetch(endpoint, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim() }) })
       } else if (action === '2') {
         const usernames = window.prompt('Masukkan username anggota, pisahkan dengan koma:')
         if (!usernames?.trim()) return
-        response = await fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/group`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ usernames: usernames.split(',').map((value) => value.trim()) }),
-        })
+        response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usernames: usernames.split(',').map((value) => value.trim()) }) })
       } else if (action === '3') {
         const username = window.prompt('Username anggota yang akan dikeluarkan:')
         if (!username?.trim()) return
-        response = await fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/group`, {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: username.trim() }),
-        })
+        response = await fetch(endpoint, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username.trim() }) })
       } else if (action === '4') {
         if (!window.confirm('Yakin ingin keluar dari grup?')) return
-        response = await fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/group`, {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ leave: true }),
-        })
-        if (response.ok) {
-          router.push('/chat')
-          return
-        }
+        response = await fetch(endpoint, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leave: true }) })
+        if (response.ok) { router.push('/chat'); return }
+      } else if (action === '5' || action === '6' || action === '7') {
+        const username = window.prompt('Username anggota yang dipilih:')
+        if (!username?.trim()) return
+        const actionName = action === '5' ? 'promoteAdmin' : action === '6' ? 'demoteAdmin' : 'transferOwnership'
+        if (action === '7' && !window.confirm(`Pindahkan kepemilikan grup ke @${username}? Kamu akan menjadi admin.`)) return
+        response = await fetch(endpoint, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: actionName, username: username.trim() }) })
+        if (action === '7' && response.ok) { router.push('/chat'); return }
       } else {
         return
       }
 
       const result = await response.json()
       if (!response.ok || !result.success) throw new Error(result.message || 'Pengaturan grup gagal diperbarui.')
-      if (result.data?.groupName) {
-        setConversation((current) => current ? { ...current, groupName: result.data.groupName } : current)
-      }
-      if (result.data?.members) {
-        setConversation((current) => current ? { ...current, members: result.data.members, memberCount: result.data.members.length } : current)
-      }
+      if (result.data?.groupName) setConversation((current) => current ? { ...current, groupName: result.data.groupName } : current)
+      if (result.data?.members) setConversation((current) => current ? { ...current, members: result.data.members, memberCount: result.data.members.length } : current)
       window.alert(result.message || 'Pengaturan grup berhasil diperbarui.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Pengaturan grup gagal diperbarui.')
